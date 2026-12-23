@@ -58,20 +58,28 @@ def export_workbook(data):
     recorded = wb.active
     recorded.title = "Recorded exercises"
     exercise_headers = ["Cycle", "Set position", "Planned / actual date", "Solve time (seconds)",
-                        "Score", "Maximum points", "Note / motif", "Set ID", "Set name"]
+                        "Score", "Maximum points", "Legacy note / motif", "Set ID", "Set name",
+                        "Motifs (JSON array)"]
     recorded.append(exercise_headers)
     cycles = wb.create_sheet("Cycles")
     cycles.append(["Cycle", "Target days", "Start date", "Actual finish date", "Set ID", "Set name"])
     exercises = wb.create_sheet("Exercises")
     exercises.append(exercise_headers)
     for training_set in sets:
+        legacy_motifs = {}
+        for item in sorted(training_set["exercises"], key=lambda exercise: exercise.get("cycle", 0)):
+            note = item.get("note")
+            if isinstance(note, str) and note.strip() and item.get("position") not in legacy_motifs:
+                legacy_motifs[item.get("position")] = [note.strip()]
         for cycle in training_set["cycles"]:
             cycles.append([cycle.get("cycle"), cycle.get("targetDays"), cycle.get("start"),
                            cycle.get("finish"), training_set["id"], training_set["name"]])
         for item in training_set["exercises"]:
+            motifs = training_set.get("motifs", {}).get(str(item.get("position")),
+                                                        legacy_motifs.get(item.get("position"), []))
             row = [item.get("cycle"), item.get("position"), item.get("date"), item.get("seconds"),
                    item.get("score"), item.get("maximum"), item.get("note"),
-                   training_set["id"], training_set["name"]]
+                   training_set["id"], training_set["name"], json.dumps(motifs, ensure_ascii=False)]
             exercises.append(row)
             if any(item.get(key) is not None for key in ("seconds", "score", "maximum")) or item.get("note"):
                 recorded.append(row)

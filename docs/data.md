@@ -9,7 +9,7 @@ Records are local and unencrypted. Anyone who can access that directory or the l
 ## Backups and exports
 
 - **Export backup** downloads a JSON copy suitable for restoring the app state.
-- **Export XLSX** creates a workbook containing all sets' cycles and exercises, Rapid games, and rating snapshots. The first sheet, **Recorded exercises**, contains rows with a solve time, score, maximum, or note; **Exercises** also includes planned and empty rows. Cycle and exercise rows include the set ID and name.
+- **Export XLSX** creates a workbook containing all sets' cycles and exercises, Rapid games, and rating snapshots. The first sheet, **Recorded exercises**, contains rows with a solve time, score, maximum, or legacy note; **Exercises** also includes planned and empty rows. Cycle and exercise rows include the set ID and name. Exercise rows retain their original per-cycle notes and include the shared puzzle motifs as a JSON array, including any legacy fallback.
 - **Restore backup** replaces current app data after confirmation. It accepts a JSON backup, not the XLSX export.
 
 Export filenames include the local date (`DDMMYY`), the selected cycle, and its scored exercise ranges in the selected set. For example, `E00010008` means Easy exercises 1–8; `I` and `A` identify Intermediate and Advanced exercises, and `X` denotes numbers outside the book's ranges. Separate ranges are listed individually; very long lists end in `more`. A score of zero counts as scored. If none are scored, the name says `no-scored`. The filename describes the selected set and cycle only: **both exports still include all sets and cycles**.

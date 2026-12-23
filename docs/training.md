@@ -31,7 +31,11 @@ When you open or reload the app, it selects the first cycle with an unscored exe
 2. Enter the actual date on which the exercise was attempted.
 3. Enter solve time in seconds, or choose a **Puzzle limit (minutes)** and use **Start** and **Stop** for that row. The limit defaults to two minutes each time you open or reload the page.
 4. Enter the points earned and the maximum points available.
-5. Add an optional note or motif, then select **Save exercises**.
+5. After solving, select **Show** in the **Motif** column, choose any applicable motifs, and select **Save exercises**. Motifs are hidden by default for each puzzle so they do not reveal its theme before you solve it. Select a motif again to remove it. Enter a custom motif and select **Add motif** if it is not listed. Custom motifs become available elsewhere in the set after saving.
+
+Motifs belong to a puzzle within a set and are shared across its cycles. M1 through M5 mean mate in one through five. Existing note text is preserved per cycle. For puzzles without an explicitly saved motif selection, the earliest non-empty cycle note is treated as one legacy motif, without splitting or changing the text. Show the motifs to review and replace it with standard selections if appropriate; clearing the selection prevents the legacy text from reappearing as a motif.
+
+Open **Show motif analysis** when you want to review the selected set. It groups scored attempts by motif and cycle, with points and percentage where every attempt has a maximum. An attempt with multiple motifs contributes its full score to each motif, so rows overlap. An unscored puzzle does not count as an attempt. Missing maxima hide the percentage rather than implying a result. Small samples and repeated puzzles may not represent general strengths or weaknesses. Analysis uses saved data and is hidden until opened.
 
 **Start** begins a countdown for that puzzle. Only one timer can run at a time. Stop it when you settle on an answer or give up, before consulting the solution. At the limit, the timer stops automatically, records the limit in solve seconds, and displays a time-up message. It does not enter or change your score or save automatically; check the solution, enter your score, and select **Save exercises**.
 

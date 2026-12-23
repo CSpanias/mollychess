@@ -14,6 +14,26 @@ from woodpecker_tracker.server import Handler, export_workbook
 
 
 class ExportTests(unittest.TestCase):
+    def test_export_shared_motifs_with_legacy_fallback_and_preserved_notes(self):
+        data = {"version": 2, "sets": [
+            {"id": "set", "name": "Set", "cycles": [], "motifs": {"2": ["Fork", "M3"], "3": []},
+             "exercises": [
+                 {"cycle": 2, "position": 1, "note": "Later"},
+                 {"cycle": 1, "position": 1, "note": "Pin", "score": 0},
+                 {"cycle": 2, "position": 2, "note": "Kept", "score": 1},
+                 {"cycle": 1, "position": 3, "note": "Old", "score": 0},
+             ]},
+        ], "profiles": {}}
+        workbook = load_workbook(io.BytesIO(export_workbook(data)), data_only=False)
+        sheet = workbook["Exercises"]
+        self.assertEqual(sheet["J1"].value, "Motifs (JSON array)")
+        self.assertEqual(json.loads(sheet["J2"].value), ["Pin"])
+        self.assertEqual(json.loads(sheet["J3"].value), ["Pin"])
+        self.assertEqual(json.loads(sheet["J4"].value), ["Fork", "M3"])
+        self.assertEqual(json.loads(sheet["J5"].value), [])
+        self.assertEqual(sheet["G4"].value, "Kept")
+        self.assertEqual(sheet["J4"].data_type, "s")
+
     def test_export_preserves_records_and_treats_notes_as_text(self):
         data = {
             "version": 1,

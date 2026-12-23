@@ -4,6 +4,9 @@ const $ = (selector) => document.querySelector(selector);
 const DAY = 86400000;
 const GROUP_SIZE = 8;
 const USERNAME = /^[A-Za-z0-9_-]{1,50}$/;
+const DEFAULT_MOTIFS = ["Advantage", "Fork", "Pin", "Skewer", "Discovered Attack", "Discovered Check",
+  "Double Check", "Deflection", "Decoy", "Removal of the Defender", "Overloading", "Interference",
+  "Zwischenzug", "Trapped Piece", "Promotion", "M1", "M2", "M3", "M4", "M5"];
 let state;
 let cycleNo = 1;
 let groupNo = 0;
@@ -11,6 +14,7 @@ let activeUser = "";
 let loading = false;
 let revision = null;
 let timer = null;
+const legacyMotifCache = new WeakMap();
 
 const escapeHTML = (value) => String(value ?? "").replace(/[&<>"']/g, (c) =>
   ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[c]);
@@ -106,6 +110,12 @@ function validateData(data) {
         !Array.isArray(set.exercises) || !set.exercises.length) {
       throw new Error("Backup contains an invalid set.");
     }
+    if (set.motifs !== undefined && (!set.motifs || typeof set.motifs !== "object" || Array.isArray(set.motifs) ||
+        Object.entries(set.motifs).some(([position, motifs]) => !/^[1-9]\d*$/.test(position) ||
+          !Array.isArray(motifs) || motifs.some((motif) => typeof motif !== "string" || !motif.trim()) ||
+          new Set(motifs.map((motif) => motif.toLowerCase())).size !== motifs.length))) {
+      throw new Error("Backup contains invalid puzzle motifs.");
+    }
     setIds.add(set.id);
     const cycleIds = new Set(set.cycles.map((c) => c.cycle));
     if (cycleIds.size !== 7 || [...cycleIds].some((c) => !isInteger(c, 1) || c > 7)) {
@@ -136,6 +146,51 @@ function selectedSet(data = state) { return data.sets.find((set) => set.id === d
 function chosenCycle() { return selectedSet().cycles.find((c) => c.cycle === cycleNo); }
 function exercisesFor(cycle) {
   return selectedSet().exercises.filter((e) => e.cycle === cycle).sort((a, b) => a.position - b.position);
+}
+function motifsFor(set, position) {
+  if (set.motifs && Object.hasOwn(set.motifs, position)) return set.motifs[position];
+  if (!legacyMotifCache.has(set)) {
+    const earliest = new Map();
+    for (const item of set.exercises) {
+      if (typeof item.note !== "string" || !item.note.trim()) continue;
+      const previous = earliest.get(item.position);
+      if (!previous || item.cycle < previous.cycle) earliest.set(item.position, item);
+    }
+    legacyMotifCache.set(set, earliest);
+  }
+  const legacy = legacyMotifCache.get(set).get(position);
+  return legacy ? [legacy.note.trim()] : [];
+}
+function motifOptions(set, selected) {
+  const options = [...DEFAULT_MOTIFS];
+  for (const motif of [...Object.values(set.motifs || {}).flat(), ...selected]) {
+    if (!options.some((option) => option.toLowerCase() === motif.toLowerCase())) options.push(motif);
+  }
+  return options;
+}
+function selectedMotifs(row) {
+  return [...row.querySelectorAll(".motif-options input:checked")].map((input) => input.value);
+}
+function sameMotifs(a, b) {
+  return a.length === b.length && a.every((value) => b.some((other) => other.toLowerCase() === value.toLowerCase()));
+}
+function renderMotifAnalysis() {
+  const set = selectedSet(), rows = new Map();
+  for (const item of set.exercises) {
+    if (item.score === null) continue;
+    for (const motif of motifsFor(set, item.position)) {
+      const key = `${item.cycle}\0${motif.toLowerCase()}`;
+      if (!rows.has(key)) rows.set(key, {motif, cycle: item.cycle, attempts: 0, points: 0, maximum: 0, missing: 0});
+      const row = rows.get(key);
+      row.attempts++;
+      row.points += item.score;
+      if (item.maximum === null) row.missing++; else row.maximum += item.maximum;
+    }
+  }
+  $("#motif-analysis-rows").innerHTML = [...rows.values()]
+    .sort((a, b) => a.motif.localeCompare(b.motif) || a.cycle - b.cycle)
+    .map((row) => `<tr><td>${escapeHTML(row.motif)}</td><td>${row.cycle}</td><td>${row.attempts}</td><td>${row.missing ? "—" : `${row.points} / ${row.maximum}`}</td><td>${row.missing ? `— (${row.missing} missing maximum)` : `${(100 * row.points / row.maximum).toFixed(1)}%`}</td></tr>`)
+    .join("") || '<tr><td colspan="5" class="muted">No scored exercises with motifs yet.</td></tr>';
 }
 function elapsedDays(c) {
   if (!c.start || !c.finish) return null;
@@ -202,6 +257,7 @@ function renderTraining() {
     return `<tr><td>${escapeHTML(date)}</td><td>${daily.length}</td><td>${data.scored.length}</td><td>${(data.seconds / 60).toFixed(1)} min</td><td>${points}</td></tr>`;
   }).join("") || '<tr><td colspan="5" class="muted">No exercise dates set for this cycle.</td></tr>';
   renderExercises(items);
+  renderMotifAnalysis();
 }
 function renderExercises(items) {
   const groups = Math.ceil(items.length / GROUP_SIZE);
@@ -210,13 +266,17 @@ function renderExercises(items) {
   $("#group-label").textContent = groups ? `Group ${groupNo + 1} of ${groups}` : "No exercises";
   $("#prev-group").disabled = groupNo === 0;
   $("#next-group").disabled = groupNo >= groups - 1;
-  $("#exercise-rows").innerHTML = subset.map((e) => `<tr data-position="${e.position}">
+  $("#exercise-rows").innerHTML = subset.map((e) => {
+    const selected = motifsFor(selectedSet(), e.position);
+    const options = motifOptions(selectedSet(), selected);
+    return `<tr data-position="${e.position}">
     <td class="exercise-number">#${e.position}</td>
     <td><input data-field="date" type="date" aria-label="Exercise ${e.position} date" value="${escapeHTML(e.date)}"></td>
     <td><input data-field="seconds" type="number" min="0" step="1" aria-label="Exercise ${e.position} solve seconds" value="${escapeHTML(e.seconds ?? "")}"></td>
     <td><input data-field="score" type="number" min="0" step="1" aria-label="Exercise ${e.position} score" value="${escapeHTML(e.score ?? "")}"></td>
     <td><input data-field="maximum" type="number" min="1" step="1" aria-label="Exercise ${e.position} maximum" value="${escapeHTML(e.maximum ?? "")}"></td>
-    <td><input class="note" data-field="note" aria-label="Exercise ${e.position} note" value="${escapeHTML(e.note)}" placeholder="Optional"></td><td><button class="button secondary timer-button" type="button" aria-label="Start timer for exercise ${e.position}">Start</button><span class="timer-remaining" role="timer" aria-label="Exercise ${e.position} time remaining"></span></td></tr>`).join("");
+    <td><details class="motif-picker"><summary><span class="motif-show">Show</span><span class="motif-hide">Hide</span><span class="sr-only"> motifs for exercise ${e.position}</span></summary><div class="motif-options">${options.map((motif) => `<label><input type="checkbox" value="${escapeHTML(motif)}"${selected.some((value) => value.toLowerCase() === motif.toLowerCase()) ? " checked" : ""}>${escapeHTML(motif)}</label>`).join("")}</div><label>Custom motif<input class="custom-motif" maxlength="100" aria-label="Custom motif for exercise ${e.position}"></label><button class="button secondary add-motif" type="button">Add motif</button></details></td><td><button class="button secondary timer-button" type="button" aria-label="Start timer for exercise ${e.position}">Start</button><span class="timer-remaining" role="timer" aria-label="Exercise ${e.position} time remaining"></span></td></tr>`;
+  }).join("");
 }
 function updatePuzzleTimer() {
   const elapsed = Math.max(0, performance.now() - timer.started);
@@ -244,7 +304,9 @@ function stopPuzzleTimer(expired = false) {
 function dirtyExerciseRows() {
   return [...$("#exercise-rows").querySelectorAll("tr")].some((row) => {
     const item = selectedSet().exercises.find((e) => e.cycle === cycleNo && e.position === Number(row.dataset.position));
-    return [...row.querySelectorAll("input")].some((input) => {
+    return !!row.querySelector(".custom-motif").value.trim() ||
+      !sameMotifs(selectedMotifs(row), motifsFor(selectedSet(), item.position)) ||
+      [...row.querySelectorAll("input[data-field]")].some((input) => {
       const old = item[input.dataset.field];
       return input.value !== String(old ?? "");
     });
@@ -559,6 +621,21 @@ function registerEvents() {
   $("#prev-group").addEventListener("click", () => { if (canLeaveGroup() && canLeaveCycle()) { groupNo--; renderTraining(); } });
   $("#next-group").addEventListener("click", () => { if (canLeaveGroup() && canLeaveCycle()) { groupNo++; renderTraining(); } });
   $("#exercise-rows").addEventListener("click", (event) => {
+    const button = event.target.closest(".add-motif");
+    if (!button) return;
+    const row = button.closest("tr"), input = row.querySelector(".custom-motif"), value = input.value.trim();
+    if (!value) { notify("Enter a custom motif before adding it.", true); return; }
+    const options = row.querySelector(".motif-options");
+    let checkbox = [...options.querySelectorAll("input")].find((item) => item.value.toLowerCase() === value.toLowerCase());
+    if (!checkbox) {
+      const label = document.createElement("label");
+      checkbox = document.createElement("input"); checkbox.type = "checkbox"; checkbox.value = value;
+      label.append(checkbox, document.createTextNode(value)); options.append(label);
+    }
+    checkbox.checked = true;
+    input.value = "";
+  });
+  $("#exercise-rows").addEventListener("click", (event) => {
     const button = event.target.closest(".timer-button");
     if (!button) return;
     const input = button.closest("tr").querySelector('[data-field="seconds"]');
@@ -626,7 +703,13 @@ function registerEvents() {
         item.seconds = readNumber(row.querySelector('[data-field="seconds"]'), 0);
         item.score = readNumber(row.querySelector('[data-field="score"]'), 0);
         item.maximum = readNumber(row.querySelector('[data-field="maximum"]'), 1);
-        item.note = row.querySelector('[data-field="note"]').value;
+        if (row.querySelector(".custom-motif").value.trim()) throw new Error(`Exercise ${item.position}: add or clear the custom motif before saving.`);
+        const motifs = selectedMotifs(row);
+        const set = selectedSet(next);
+        if (!sameMotifs(motifs, motifsFor(set, item.position))) {
+          set.motifs ||= {};
+          set.motifs[item.position] = motifs;
+        }
         if (item.score !== null && !item.date) throw new Error(`Exercise ${item.position}: a scored exercise needs its actual date.`);
         if (item.score !== null && item.maximum !== null && item.score > item.maximum) throw new Error(`Exercise ${item.position}: score cannot exceed maximum.`);
       }

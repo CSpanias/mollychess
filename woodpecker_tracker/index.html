@@ -78,8 +78,14 @@
           <div class="group-nav"><button id="prev-group" class="icon-button" aria-label="Previous group">←</button><span id="group-label"></span><button id="next-group" class="icon-button" aria-label="Next group">→</button></div>
         </div>
         <label class="inline-label">Puzzle limit (minutes)<input id="puzzle-limit" type="number" min="1" step="1" value="2" required></label>
-        <div class="table-wrap"><table><thead><tr><th>Exercise</th><th>Planned / actual date</th><th>Solve seconds</th><th>Score</th><th>Maximum</th><th>Note / motif</th><th>Timer</th></tr></thead><tbody id="exercise-rows"></tbody></table></div>
+        <div class="table-wrap"><table><thead><tr><th>Exercise</th><th>Planned / actual date</th><th>Solve seconds</th><th>Score</th><th>Maximum</th><th>Motif</th><th>Timer</th></tr></thead><tbody id="exercise-rows"></tbody></table></div>
         <div class="exercise-footer"><p class="hint">Start begins the countdown. Stop when you have an answer, before checking the solution. At the limit, timing stops automatically without changing your score. Save the group before navigating away.</p><button id="save-exercises" class="button primary">Save exercises</button></div>
+      </section>
+      <section class="card">
+        <details id="motif-analysis"><summary><strong>Show motif analysis</strong></summary>
+          <p class="hint">Scored attempts in the selected set, grouped by motif and cycle. Each selected motif receives the puzzle's full score. Percentages are hidden when a maximum is missing. Small samples and repeated puzzles do not establish a general weakness.</p>
+          <div class="table-wrap"><table><thead><tr><th>Motif</th><th>Cycle</th><th>Scored attempts</th><th>Points</th><th>Score</th></tr></thead><tbody id="motif-analysis-rows"></tbody></table></div>
+        </details>
       </section>
       <section class="card">
         <div class="card-heading"><div><p class="eyebrow">YOUR DAYS</p><h3>Session totals</h3><p class="subtle">Planned dates include unscored exercises. Times are the sum of individual solves.</p></div></div>

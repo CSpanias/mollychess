@@ -216,7 +216,30 @@ function renderExercises(items) {
     <td><input data-field="seconds" type="number" min="0" step="1" aria-label="Exercise ${e.position} solve seconds" value="${escapeHTML(e.seconds ?? "")}"></td>
     <td><input data-field="score" type="number" min="0" step="1" aria-label="Exercise ${e.position} score" value="${escapeHTML(e.score ?? "")}"></td>
     <td><input data-field="maximum" type="number" min="1" step="1" aria-label="Exercise ${e.position} maximum" value="${escapeHTML(e.maximum ?? "")}"></td>
-    <td><input class="note" data-field="note" aria-label="Exercise ${e.position} note" value="${escapeHTML(e.note)}" placeholder="Optional"></td><td><button class="button secondary timer-button" type="button" aria-label="Start timer for exercise ${e.position}">Start</button></td></tr>`).join("");
+    <td><input class="note" data-field="note" aria-label="Exercise ${e.position} note" value="${escapeHTML(e.note)}" placeholder="Optional"></td><td><button class="button secondary timer-button" type="button" aria-label="Start timer for exercise ${e.position}">Start</button><span class="timer-remaining" role="timer" aria-label="Exercise ${e.position} time remaining"></span></td></tr>`).join("");
+}
+function updatePuzzleTimer() {
+  const elapsed = Math.max(0, performance.now() - timer.started);
+  const total = timer.startValue + elapsed / 1000;
+  timer.input.value = Math.min(timer.limit, Math.round(total));
+  const remaining = Math.max(0, Math.ceil(timer.limit - total));
+  timer.display.textContent = `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")} left`;
+  if (total >= timer.limit) stopPuzzleTimer(true);
+}
+function stopPuzzleTimer(expired = false) {
+  const {button, input, display, interval} = timer;
+  clearInterval(interval);
+  timer = null;
+  input.readOnly = false;
+  $("#puzzle-limit").disabled = false;
+  button.textContent = "Start";
+  button.setAttribute("aria-label", `Start timer for exercise ${button.closest("tr").dataset.position}`);
+  if (expired) {
+    display.textContent = "0:00 - Time up";
+    notify(`Time is up for exercise ${button.closest("tr").dataset.position}. Check the solution, enter your score, and save exercises.`);
+  } else {
+    display.textContent = "";
+  }
 }
 function dirtyExerciseRows() {
   return [...$("#exercise-rows").querySelectorAll("tr")].some((row) => {
@@ -541,16 +564,23 @@ function registerEvents() {
     const input = button.closest("tr").querySelector('[data-field="seconds"]');
     if (timer && timer.button !== button) { notify("Stop the current exercise timer first.", true); return; }
     if (timer) {
-      input.value = timer.startValue + Math.max(0, Math.round((performance.now() - timer.started) / 1000));
-      clearInterval(timer.interval); timer = null; button.textContent = "Start"; return;
+      updatePuzzleTimer();
+      if (timer) stopPuzzleTimer();
+      return;
     }
     try {
       const startValue = readNumber(input, 0) ?? 0;
-      const started = performance.now();
-      timer = {button, started, startValue, interval: setInterval(() => {
-        input.value = startValue + Math.max(0, Math.round((performance.now() - started) / 1000));
-      }, 250)};
+      const minutes = readNumber($("#puzzle-limit"), 1);
+      if (minutes === null || !Number.isSafeInteger(minutes * 60)) throw new Error("Enter a puzzle limit in whole minutes of at least 1.");
+      const limit = minutes * 60;
+      if (startValue >= limit) throw new Error("Solve time has reached the puzzle limit. Clear solve seconds for a new attempt or increase the limit.");
+      timer = {button, input, display: button.closest("tr").querySelector(".timer-remaining"),
+        started: performance.now(), startValue, limit, interval: setInterval(updatePuzzleTimer, 250)};
+      input.readOnly = true;
+      $("#puzzle-limit").disabled = true;
       button.textContent = "Stop";
+      button.setAttribute("aria-label", `Stop timer for exercise ${button.closest("tr").dataset.position}`);
+      updatePuzzleTimer();
     } catch (error) { notify(error.message, true); }
   });
   $("#cycle-form").addEventListener("submit", async (event) => {

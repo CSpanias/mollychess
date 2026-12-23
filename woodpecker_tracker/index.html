@@ -77,8 +77,9 @@
         <div class="card-heading"><div><p class="eyebrow">YOUR SESSION</p><h3>Exercise log</h3><p class="subtle">Enter each solve directly here. Dates are editable plans until you record a score.</p></div>
           <div class="group-nav"><button id="prev-group" class="icon-button" aria-label="Previous group">←</button><span id="group-label"></span><button id="next-group" class="icon-button" aria-label="Next group">→</button></div>
         </div>
+        <label class="inline-label">Puzzle limit (minutes)<input id="puzzle-limit" type="number" min="1" step="1" value="2" required></label>
         <div class="table-wrap"><table><thead><tr><th>Exercise</th><th>Planned / actual date</th><th>Solve seconds</th><th>Score</th><th>Maximum</th><th>Note / motif</th><th>Timer</th></tr></thead><tbody id="exercise-rows"></tbody></table></div>
-        <div class="exercise-footer"><p class="hint">Stop the timer when you have an answer, before checking the solution. Save the group before navigating away.</p><button id="save-exercises" class="button primary">Save exercises</button></div>
+        <div class="exercise-footer"><p class="hint">Start begins the countdown. Stop when you have an answer, before checking the solution. At the limit, timing stops automatically without changing your score. Save the group before navigating away.</p><button id="save-exercises" class="button primary">Save exercises</button></div>
       </section>
       <section class="card">
         <div class="card-heading"><div><p class="eyebrow">YOUR DAYS</p><h3>Session totals</h3><p class="subtle">Planned dates include unscored exercises. Times are the sum of individual solves.</p></div></div>

@@ -29,11 +29,15 @@ When you open or reload the app, it selects the first cycle with an unscored exe
 
 1. Choose the set and cycle and use the arrows to navigate groups of eight.
 2. Enter the actual date on which the exercise was attempted.
-3. Enter solve time in seconds, or use **Start** and **Stop** for that row.
+3. Enter solve time in seconds, or choose a **Puzzle limit (minutes)** and use **Start** and **Stop** for that row. The limit defaults to two minutes each time you open or reload the page.
 4. Enter the points earned and the maximum points available.
 5. Add an optional note or motif, then select **Save exercises**.
 
-Stop the timer when you settle on an answer or give up, before consulting the solution. Research, solution review, and breaks are excluded. Session time is the sum of the exercise solve times recorded for that date.
+**Start** begins a countdown for that puzzle. Only one timer can run at a time. Stop it when you settle on an answer or give up, before consulting the solution. At the limit, the timer stops automatically, records the limit in solve seconds, and displays a time-up message. It does not enter or change your score or save automatically; check the solution, enter your score, and select **Save exercises**.
+
+Restarting a stopped timer includes any seconds already entered for that puzzle, rather than granting another full allowance. Clear solve seconds for a fresh attempt or increase the limit if the recorded time has already reached it. The limit and active solve-seconds field cannot be edited while timing. Manually entered times and historical records are not capped.
+
+Research, solution review, and breaks are excluded. Session time is the sum of the exercise solve times recorded for that date.
 
 The timer is not a background timer: stop it before navigating away, closing the page, or saving. Unsaved changes and an active timer are not included in exports.
 

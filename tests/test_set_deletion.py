@@ -901,7 +901,8 @@ class TrackerBrowserTests(unittest.TestCase):
                     "line": "Test line", "description": "Pawn to d4", "cp": 25, "mate": None}
             self.assertEqual(payload["depth"], 16)
             played = {"type": "played", "depth": 12, "move": "e2e4", "cp": 10, "mate": None}
-            records = [line] + ([played] if not moves else []) + [{"complete": True, "depth": 12}]
+            after = {"type": "after", "depth": 12, "cp": 5, "mate": None}
+            records = [line] + ([played, after] if not moves else []) + [{"complete": True, "depth": 12}]
             route.fulfill(status=200, content_type="application/x-ndjson",
                           body="".join(json.dumps(item) + "\n" for item in records))
 
@@ -917,7 +918,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(stream_requests[-1], ["e2e4"])
         self.page.locator('[data-explorer="back"]').click()
         self.page.wait_for_function("document.querySelector('.explorer-history').textContent === 'Starting position'")
-        self.page.locator('.explorer-line[data-line="1"] button').click()
+        self.page.locator('.explorer-line[data-line="1"] [data-explorer-line]').click()
         self.assertIn("Starting position", self.page.locator(".explorer-history").inner_text())
         self.page.locator('[data-explorer="next"]').click()
         self.page.wait_for_function("document.querySelector('.explorer-history').textContent.includes('d4')")
@@ -985,7 +986,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.wait_for_function("document.querySelector('.explorer-depth').textContent === '(depth 13 / 16)'")
         self.assertEqual(self.page.locator(".explorer-line:visible").count(), 3)
         self.assertNotIn("depth", self.page.locator(".explorer-lines").inner_text())
-        self.page.locator('.explorer-line[data-line="1"] button').click()
+        self.page.locator('.explorer-line[data-line="1"] [data-explorer-line]').click()
         self.page.evaluate("""() => window.sendEngineLine(
           {index: 1, depth: 14, move: "d2d4", moves: ["d2d4"], line: "1. d4", description: "Pawn to d4", cp: 30, mate: null})""")
         self.page.wait_for_function("document.querySelector('.explorer-depth').textContent === '(depth 14 / 16)'")
@@ -1019,8 +1020,11 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertGreater(self.page.locator(".explorer-board").bounding_box()["width"], 320)
         notes = self.page.locator(".review-notes").bounding_box()
         board = self.page.locator(".explorer-board").bounding_box()
-        self.assertGreater(notes["x"], board["x"] + board["width"])
-        self.assertAlmostEqual(notes["y"], board["y"], delta=1)
+        suggestions = self.page.locator(".game-continuation").bounding_box()
+        self.assertGreaterEqual(notes["y"], board["y"] + board["height"])
+        self.assertAlmostEqual(notes["x"], board["x"], delta=1)
+        self.assertGreater(notes["width"], 320)
+        self.assertGreater(suggestions["x"], board["x"] + board["width"])
         self.page.set_viewport_size({"width": 390, "height": 844})
         self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"),
                              self.page.evaluate("document.documentElement.clientWidth"))
@@ -1059,11 +1063,14 @@ class TrackerBrowserTests(unittest.TestCase):
 
         def stream(route):
             payload = route.request.post_data_json
-            info = {"index": 1, "depth": 16, "move": "d2d4", "moves": ["d2d4"],
-                    "line": "1. d4", "description": "Pawn to d4", "cp": 20, "mate": None}
+            info = {"index": 1, "depth": 16, "move": "d2d4", "moves": ["d2d4", "d7d5", "c2c4"],
+                    "line": "1. d4 d5 2. c4", "description": "Pawn to d4", "cp": 20, "mate": None}
+            if payload["moves"] == ["e2e4"]:
+                info.update(move="c7c5", moves=["c7c5", "g1f3"], line="1...c5 2. Nf3")
             played = {"type": "played", "depth": 16, "move": "e2e4", "moves": ["e2e4", "c7c5"],
                       "line": "1. e4 c5", "cp": 10, "mate": None}
-            records = [info] + ([played] if not payload["moves"] else []) + [{"complete": True, "depth": 16}]
+            after = {"type": "after", "depth": 16, "cp": 5, "mate": None}
+            records = [info] + ([played, after] if not payload["moves"] else []) + [{"complete": True, "depth": 16}]
             route.fulfill(status=200, content_type="application/x-ndjson",
                           body="".join(json.dumps(item) + "\n" for item in records))
 
@@ -1071,13 +1078,37 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.wait_for_function("document.querySelector('.game-continuation-line').textContent === '1. e4 e5'")
         self.page.locator('[data-explorer="reveal"]').click()
         self.page.wait_for_function("document.querySelector('.explorer-status').textContent === 'Analysis complete'")
+        self.page.locator('[data-line="1"] summary').click()
+        self.page.get_by_role("button", name="Play through d5").click()
+        self.page.wait_for_function("document.querySelector('.explorer-history').textContent === 'Exploring: d4 d5'")
+        self.assertIn("black pawn", self.page.locator('[data-square="d5"]').get_attribute("aria-label"))
+        self.page.locator('[data-explorer="next"]').click()
+        self.page.wait_for_function("document.querySelector('.explorer-history').textContent === 'Exploring: d4 d5 c4'")
+        self.page.locator('[data-explorer="back"]').click()
+        self.page.wait_for_function("document.querySelector('.explorer-history').textContent === 'Exploring: d4 d5'")
+        self.page.locator('[data-explorer="back"]').click()
+        self.page.wait_for_function("document.querySelector('.explorer-history').textContent === 'Exploring: d4'")
+        self.page.locator('[data-explorer="reset"]').click()
+        self.page.wait_for_function("document.querySelector('.explorer-status').textContent === 'Analysis complete'")
         self.page.locator(".played-result summary").click()
         self.assertEqual(self.page.locator(".played-line").inner_text(), "1. e4 c5")
+        self.page.get_by_role("button", name="Play through c5").click()
+        self.page.wait_for_function("document.querySelector('.explorer-history').textContent === 'Exploring: e4 c5'")
+        self.page.locator('[data-explorer="reset"]').click()
+        self.page.wait_for_function("document.querySelector('.explorer-status').textContent === 'Analysis complete'")
+        if not self.page.locator(".played-result details").evaluate("(details) => details.open"):
+            self.page.locator(".played-result summary").click()
         self.page.locator('[data-explorer="played-line"]').click()
         self.page.locator('[data-explorer="next"]').click()
         self.page.wait_for_function("document.querySelector('.explorer-history').textContent.includes('e4')")
-        self.page.locator('[data-explorer="next"]').click()
-        self.page.wait_for_function("document.querySelector('.explorer-history').textContent.includes('c5')")
+        self.page.wait_for_function("document.querySelector('.explorer-status').textContent === 'Analysis complete'")
+        if not self.page.locator('[data-line="1"] details').evaluate("(details) => details.open"):
+            self.page.locator('[data-line="1"] summary').click()
+        self.page.get_by_role("button", name="Play through Nf3").click()
+        self.page.wait_for_function("document.querySelector('.explorer-history').textContent === 'Exploring: e4 c5 Nf3'")
+        self.assertIn("white knight", self.page.locator('[data-square="f3"]').get_attribute("aria-label"))
+        self.page.locator('[data-explorer="back"]').click()
+        self.page.wait_for_function("document.querySelector('.explorer-history').textContent === 'Exploring: e4 c5'")
         self.page.locator('[data-explorer="game"]').click()
         self.page.wait_for_function("document.querySelector('.explorer-history').textContent === 'Exploring: e4'")
         self.page.locator('[data-explorer="next"]').click()
@@ -1171,7 +1202,9 @@ class TrackerBrowserTests(unittest.TestCase):
                     "line": "1... e5", "description": "Pawn from e7 to e5", "cp": -125, "mate": None}
             route.fulfill(status=200, content_type="application/x-ndjson",
                           body="".join(json.dumps(item) + "\n" for item in
-                                       (info, {**info, "type": "played"}, {"complete": True, "depth": 18})))
+                                       (info, {**info, "type": "played"},
+                                        {"type": "after", "depth": 18, "cp": -100, "mate": None},
+                                        {"complete": True, "depth": 18})))
 
         self.page.route("**/api/stream-position", line)
         self.page.locator("#analysis-workspace-button").click()
@@ -1211,7 +1244,10 @@ class TrackerBrowserTests(unittest.TestCase):
             sign = 1 if payload["fen"].split()[1] == "w" else -1
             records = []
             for index, cp in enumerate((100, 30, -50), 1):
-                info = {"index": index, "depth": 16, "move": "d2d4", "moves": ["d2d4"],
+                is_match = mode[0] == f"rank-{index}" or (mode[0] == "stale" and index == 3)
+                move = "e2e4" if is_match else ("g1f3" if index == 2 else "d2d4")
+                info = {"index": index, "depth": 15 if mode[0] == "stale" and index == 3 else 16,
+                        "move": move, "moves": [move],
                         "line": "1. d4", "description": f"Option {index}", "cp": cp * sign, "mate": None}
                 if mode[0] == "mate" and index < 3:
                     info.update(cp=None, mate=(3 if index == 1 else 5) * sign,
@@ -1221,8 +1257,16 @@ class TrackerBrowserTests(unittest.TestCase):
                       "move": "e2e4", "cp": -20 * sign, "mate": None}
             if mode[0] == "mate":
                 played.update(cp=None, mate=2 * sign, mateWinner="white" if sign == 1 else "black")
+            after = {"type": "after", "depth": 15 if mode[0] == "mismatch" else 16,
+                     "cp": -35 * sign, "mate": None}
+            if mode[0] == "mate":
+                after.update(cp=None, mate=-2 * sign, mateWinner="black" if sign == 1 else "white")
             if not payload["moves"]:
                 records.append(played)
+                if mode[0] == "error":
+                    records.append({"error": "Evaluation failed"})
+                elif mode[0] != "missing":
+                    records.append(after)
             records.append({"complete": True, "depth": 16})
             route.fulfill(status=200, content_type="application/x-ndjson",
                           body="".join(json.dumps(item) + "\n" for item in records))
@@ -1234,6 +1278,8 @@ class TrackerBrowserTests(unittest.TestCase):
                 self.page.locator("#analysis-select").select_option(color)
                 self.page.wait_for_selector(".explorer-board button")
                 self.assertFalse(self.page.locator(".explorer-suggestions").is_visible())
+                self.assertTrue(self.page.locator(".played-rank").is_hidden())
+                self.assertTrue(self.page.locator(".played-change").is_hidden())
                 self.page.locator('[data-explorer="reveal"]').click()
                 self.page.wait_for_function("document.querySelector('.explorer-status').textContent === 'Analysis complete'")
                 self.assertEqual(requests[-1]["played"], "e4" if color == "white" else "e5")
@@ -1244,11 +1290,30 @@ class TrackerBrowserTests(unittest.TestCase):
                 self.assertIn("1.20 pawns worse for you", self.page.locator(".played-comparison").inner_text())
                 self.assertIn("0.70 pawns worse for you", self.page.locator('[data-line="2"] .line-comparison').inner_text())
                 self.assertIn("1.50 pawns worse for you", self.page.locator('[data-line="3"] .line-comparison').inner_text())
+                self.assertIn("+1.00 → -0.35", self.page.locator(".played-change").inner_text())
+                self.assertIn("Change: -1.35 pawns", self.page.locator(".played-change").inner_text())
+                self.assertTrue(self.page.locator(".played-rank").is_hidden())
+
+                for rank, label in ((1, "1st"), (2, "2nd"), (3, "3rd")):
+                    mode[0] = f"rank-{rank}"
+                    self.page.locator('[data-explorer="restart"]').click()
+                    self.page.wait_for_function(
+                        f"document.querySelector('.played-rank').textContent.includes('{label} choice')")
+                self.page.locator('[data-explorer="reveal"]').click()
+                self.assertTrue(self.page.locator(".played-rank").is_hidden())
+                self.assertTrue(self.page.locator(".played-change").is_hidden())
+                self.page.locator('[data-explorer="reveal"]').click()
+                self.page.wait_for_function("document.querySelector('.explorer-status').textContent === 'Analysis complete'")
+                mode[0] = "stale"
+                self.page.locator('[data-explorer="restart"]').click()
+                self.page.wait_for_function("document.querySelector('.explorer-status').textContent === 'Analysis complete'")
+                self.assertTrue(self.page.locator(".played-rank").is_hidden())
 
                 mode[0] = "mismatch"
                 self.page.locator('[data-explorer="restart"]').click()
                 self.page.wait_for_function("document.querySelector('.played-comparison').textContent.includes('different search levels')")
                 self.assertNotIn("pawns worse", self.page.locator(".played-comparison").inner_text())
+                self.assertIn("different search levels", self.page.locator(".played-change").inner_text())
 
                 mode[0] = "mate"
                 self.page.locator('[data-explorer="restart"]').click()
@@ -1259,6 +1324,16 @@ class TrackerBrowserTests(unittest.TestCase):
                 self.assertIn("1 move faster", self.page.locator(".played-comparison").inner_text())
                 self.assertIn("2 moves slower", self.page.locator('[data-line="2"] .line-comparison').inner_text())
                 self.assertIn("cannot be compared in pawns", self.page.locator('[data-line="3"] .line-comparison').inner_text())
+                self.assertIn("+M3 → -M2", self.page.locator(".played-change").inner_text())
+                self.assertIn("Mate scores are not pawn values", self.page.locator(".played-change").inner_text())
+
+                for failure in ("missing", "error"):
+                    mode[0] = failure
+                    self.page.locator('[data-explorer="restart"]').click()
+                    self.page.wait_for_function("document.querySelector('.explorer-status').textContent.includes('Analysis failed')")
+                    self.assertIn("Evaluation change unavailable", self.page.locator(".played-change").inner_text())
+
+        mode[0] = "numeric"
 
         for color in ("white", "black"):
             for winner in ("white", "black"):

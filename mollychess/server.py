@@ -310,6 +310,31 @@ def stream_position(handler, fen, moves, engine_path, depth=EXPLORER_DEPTH, play
                             handler.wfile.flush()
                     if not played_depth:
                         raise chess.engine.EngineError("No evaluation was returned for your move.")
+                handler.wfile.write((json.dumps({"type": "phase", "phase": "after"}) + "\n").encode("utf-8"))
+                handler.wfile.flush()
+                after = board.copy()
+                after.push(played_move)
+                if after.is_game_over():
+                    outcome = after.outcome()
+                    result = {"type": "after", "depth": top["depth"] if top else achieved,
+                              "cp": 0, "mate": None, "mateWinner": None}
+                    if outcome.winner is not None:
+                        result.update(cp=None, mate=0, mateWinner="white" if outcome.winner else "black")
+                    handler.wfile.write((json.dumps(result) + "\n").encode("utf-8"))
+                    handler.wfile.flush()
+                else:
+                    after_depth = 0
+                    with engine.analysis(after, chess.engine.Limit(depth=depth)) as analysis:
+                        for info in analysis:
+                            if "score" not in info or "depth" not in info or info.get("lowerbound") or info.get("upperbound"):
+                                continue
+                            after_depth = max(after_depth, info["depth"])
+                            result = {"type": "after", "depth": info["depth"],
+                                      **score_details(info["score"].white())}
+                            handler.wfile.write((json.dumps(result) + "\n").encode("utf-8"))
+                            handler.wfile.flush()
+                    if not after_depth:
+                        raise chess.engine.EngineError("No evaluation was returned for the position after your move.")
             handler.wfile.write((json.dumps({"complete": True, "depth": achieved}) + "\n").encode("utf-8"))
             handler.wfile.flush()
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):

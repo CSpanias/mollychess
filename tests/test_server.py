@@ -212,6 +212,8 @@ class AnalysisTests(unittest.TestCase):
         class FakeEngine:
             def __init__(self):
                 self.calls = []
+                self.after_fens = []
+                self.empty_after = False
 
             def __enter__(self):
                 return self
@@ -224,6 +226,12 @@ class AnalysisTests(unittest.TestCase):
                 if root_moves:
                     return FakeAnalysis([{"depth": limit.depth, "pv": root_moves,
                                           "score": chess.engine.PovScore(chess.engine.Cp(-50), chess.WHITE)}])
+                if multipv is None:
+                    self.after_fens.append(board.fen())
+                    if self.empty_after:
+                        return FakeAnalysis([])
+                    return FakeAnalysis([{"depth": limit.depth,
+                                          "score": chess.engine.PovScore(chess.engine.Cp(-35), chess.WHITE)}])
                 return FakeAnalysis([
                     {"depth": limit.depth, "multipv": 1, "pv": [chess.Move.from_uci("e2e4")],
                      "score": chess.engine.PovScore(chess.engine.Cp(100), chess.WHITE)},
@@ -251,22 +259,93 @@ class AnalysisTests(unittest.TestCase):
         with patch("mollychess.server.chess.engine.SimpleEngine.popen_uci", return_value=engine):
             stream_position(handler, chess.STARTING_FEN, [], "engine", 18, "Nf3")
         records = [json.loads(line) for line in handler.wfile.getvalue().splitlines()]
-        self.assertEqual(engine.calls, [(18, 3, None), (18, None, [chess.Move.from_uci("g1f3")])])
+        self.assertEqual(engine.calls, [(18, 3, None), (18, None, [chess.Move.from_uci("g1f3")]), (18, None, None)])
         self.assertEqual([(item.get("type"), item.get("cp")) for item in records],
-                         [(None, 100), (None, 30), ("phase", None), ("played", -50), (None, None)])
+                         [(None, 100), (None, 30), ("phase", None), ("played", -50),
+                          ("phase", None), ("after", -35), (None, None)])
         self.assertEqual((records[3]["line"], records[3]["moves"]), ("1. Nf3", ["g1f3"]))
+        self.assertEqual(engine.after_fens, [exploration_position(chess.STARTING_FEN, ["g1f3"])["fen"]])
 
         engine, handler = FakeEngine(), FakeHandler()
         with patch("mollychess.server.chess.engine.SimpleEngine.popen_uci", return_value=engine):
             stream_position(handler, chess.STARTING_FEN, [], "engine", 18, "d4")
         records = [json.loads(line) for line in handler.wfile.getvalue().splitlines()]
-        self.assertEqual(len(engine.calls), 1)
+        self.assertEqual(len(engine.calls), 2)
         self.assertEqual([(item["depth"], item["cp"]) for item in records if item.get("type") == "played"], [(18, 30)])
+        self.assertEqual([(item["depth"], item["cp"]) for item in records if item.get("type") == "after"], [(18, -35)])
+        engine, handler = FakeEngine(), FakeHandler()
+        engine.empty_after = True
+        with patch("mollychess.server.chess.engine.SimpleEngine.popen_uci", return_value=engine):
+            stream_position(handler, chess.STARTING_FEN, [], "engine", 18, "d4")
+        records = [json.loads(line) for line in handler.wfile.getvalue().splitlines()]
+        self.assertIn("No evaluation was returned for the position after your move", records[-1]["error"])
+        self.assertFalse(any(item.get("complete") for item in records))
         for invalid in ("--", "e5", 42):
             with self.subTest(played=invalid), self.assertRaisesRegex(ValueError, "saved move"):
                 stream_position(FakeHandler(), chess.STARTING_FEN, [], "engine", 16, invalid)
         self.assertEqual(score_details(chess.engine.MateGiven)["mateWinner"], "white")
         self.assertEqual(score_details(chess.engine.Mate(0))["mateWinner"], "black")
+
+    def test_terminal_position_after_played_move_has_exact_score(self):
+        class FakeEngine:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                pass
+
+            def analysis(self, board, limit, multipv=None, root_moves=None):
+                move = next(iter(board.legal_moves))
+                info = {"depth": limit.depth, "pv": [move],
+                        "score": chess.engine.PovScore(chess.engine.Cp(0), chess.WHITE)}
+                if root_moves:
+                    info["pv"] = root_moves
+                return self.Analysis([info])
+
+            class Analysis:
+                def __init__(self, info):
+                    self.info = info
+
+                def __enter__(self):
+                    return iter(self.info)
+
+                def __exit__(self, *args):
+                    pass
+
+            def quit(self):
+                pass
+
+        class FakeHandler:
+            def __init__(self):
+                self.wfile = io.BytesIO()
+
+            def send_response(self, status):
+                pass
+
+            def send_header(self, *args):
+                pass
+
+            def end_headers(self):
+                pass
+
+        board = chess.Board()
+        for san in ("f3", "e5", "g4"):
+            board.push_san(san)
+        examples = [
+            (board.fen(), "Qh4#", None, 0, "black"),
+            ("7k/8/5KQ1/8/8/8/8/8 w - - 0 1", "Qg7#", None, 0, "white"),
+            ("7k/8/5KQ1/8/8/8/8/8 w - - 0 1", "Qf7", 0, None, None),
+        ]
+        for fen, played, cp, mate, winner in examples:
+            with self.subTest(played=played):
+                engine, handler = FakeEngine(), FakeHandler()
+                with patch("mollychess.server.chess.engine.SimpleEngine.popen_uci", return_value=engine):
+                    stream_position(handler, fen, [], "engine", 12, played)
+                records = [json.loads(line) for line in handler.wfile.getvalue().splitlines()]
+                after = next(item for item in records if item.get("type") == "after")
+                self.assertEqual((after["depth"], after["cp"], after["mate"], after["mateWinner"]),
+                                 (12, cp, mate, winner))
+                self.assertTrue(records[-1]["complete"])
 
     def test_streams_engine_lines_and_releases_engine_on_disconnect(self):
         class FakeAnalysis:

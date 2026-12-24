@@ -303,6 +303,48 @@ function comparisonLabel(info, top, color) {
   }
   return "Mate scores cannot be compared in pawns.";
 }
+function positionChangeLabel(before, after, color) {
+  if (!before || !after) return "Analysing the evaluation after your move…";
+  if (before.depth !== after.depth) return "Evaluation change unavailable: different search levels.";
+  const score = (info) => {
+    if (info.mate !== null) {
+      const winner = info.mateWinner ?? (info.mate > 0 ? "white" : "black");
+      return `${winner === color ? "+" : "-"}M${Math.abs(info.mate)}`;
+    }
+    const value = info.cp * (color === "white" ? 1 : -1) / 100;
+    return `${value >= 0 ? "+" : ""}${value.toFixed(2)}`;
+  };
+  const values = `Evaluation before → after: ${score(before)} → ${score(after)}.`;
+  if (before.mate !== null || after.mate !== null) return `${values} Mate scores are not pawn values.`;
+  const difference = (after.cp - before.cp) * (color === "white" ? 1 : -1) / 100;
+  return `${values} Change: ${difference >= 0 ? "+" : ""}${difference.toFixed(2)} pawns.`;
+}
+function renderVariation(element, line, moves) {
+  element.replaceChildren();
+  const tokens = (line || "").split(/(\d+\.(?:\.\.)?|\s+)/).filter(Boolean);
+  const notation = tokens.filter((token) => !/^\s+$/.test(token) && !/^\d+\.(?:\.\.)?$/.test(token));
+  if (!moves?.length || notation.length !== moves.length) {
+    element.textContent = line || "Stockfish did not return a continuation for your move.";
+    return;
+  }
+  let index = 0;
+  for (const token of tokens) {
+    if (/^\s+$/.test(token) || /^\d+\.(?:\.\.)?$/.test(token)) {
+      element.append(document.createTextNode(token));
+      continue;
+    }
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "variation-move";
+    button.dataset.explorer = "jump-line";
+    button.dataset.moves = JSON.stringify(moves.slice(0, index + 1).map((uci, i) => ({uci, san: notation[i]})));
+    button.dataset.remaining = JSON.stringify(moves.slice(index + 1));
+    button.textContent = token;
+    button.setAttribute("aria-label", `Play through ${token}`);
+    element.append(button);
+    index++;
+  }
+}
 async function loadExplorerPosition(move, history, variation = []) {
   const current = explorer;
   current.controller?.abort();
@@ -316,6 +358,8 @@ async function loadExplorerPosition(move, history, variation = []) {
   panel.querySelector(".played-evaluation").textContent = "Analysing your move…";
   panel.querySelector(".played-comparison").textContent = "";
   panel.querySelector(".played-line").textContent = "Analysing…";
+  panel.querySelector(".played-rank").hidden = true;
+  panel.querySelector(".played-change").hidden = true;
   panel.querySelector('[data-explorer="played-line"]').disabled = true;
   panel.querySelector(".explorer-position").innerHTML = "";
   panel.querySelector('[data-explorer="back"]').disabled = true;
@@ -349,11 +393,13 @@ async function loadExplorerPosition(move, history, variation = []) {
     const targetDepth = state.analysisSettings?.explorerDepth ?? DEFAULT_EXPLORER_DEPTH;
     const originalPosition = moves.length === 0;
     panel.querySelector(".played-result").hidden = !originalPosition;
+    panel.querySelector(".played-change").hidden = !originalPosition;
+    panel.querySelector(".played-change").textContent = "Analysing the evaluation after your move…";
     const payload = {fen: history[0].fen, moves, depth: targetDepth};
     if (originalPosition) payload.played = selectedReview().moves[current.index].played;
     const stream = await request("/api/stream-position", payload, controller.signal);
     const reader = stream.body.getReader(), decoder = new TextDecoder();
-    let pending = "", depth = 0, completed = false, playedInfo = null;
+    let pending = "", depth = 0, completed = false, playedInfo = null, afterInfo = null, playedVariation = "";
     const lines = new Map();
     function renderComparisons() {
       const top = lines.get(1), color = selectedReview().color;
@@ -362,14 +408,24 @@ async function loadExplorerPosition(move, history, variation = []) {
           index === 1 ? "" : comparisonLabel(info, top, color);
       }
       if (playedInfo) {
+        const rank = [...lines.entries()].find(([, info]) =>
+          top && info.depth === top.depth && info.move === playedInfo.move)?.[0];
+        const rankLabel = panel.querySelector(".played-rank");
+        rankLabel.hidden = !rank;
+        if (rank) rankLabel.textContent = `Stockfish's ${["", "1st", "2nd", "3rd"][rank]} choice`;
         panel.querySelector(".played-evaluation").textContent = evaluationLabel(playedInfo, color);
         panel.querySelector(".played-comparison").textContent = comparisonLabel(playedInfo, top, color);
         const playedLine = panel.querySelector(".played-line");
-        playedLine.textContent = playedInfo.line || "Stockfish did not return a continuation for your move.";
+        const variation = JSON.stringify([playedInfo.line, playedInfo.moves]);
+        if (variation !== playedVariation) {
+          renderVariation(playedLine, playedInfo.line, playedInfo.moves);
+          playedVariation = variation;
+        }
         const follow = panel.querySelector('[data-explorer="played-line"]');
         follow.disabled = !playedInfo.moves?.length;
         follow.dataset.variation = JSON.stringify(playedInfo.moves || []);
       }
+      if (originalPosition) panel.querySelector(".played-change").textContent = positionChangeLabel(top, afterInfo, color);
     }
     while (true) {
       const {value, done} = await reader.read();
@@ -384,6 +440,15 @@ async function loadExplorerPosition(move, history, variation = []) {
         if (info.complete) { completed = true; depth = info.depth; continue; }
         if (info.type === "phase" && info.phase === "played") {
           explorerStatus("Evaluating your move", false, true);
+          continue;
+        }
+        if (info.type === "phase" && info.phase === "after") {
+          explorerStatus("Evaluating the position after your move", false, true);
+          continue;
+        }
+        if (info.type === "after") {
+          afterInfo = info;
+          renderComparisons();
           continue;
         }
         if (info.type === "played") {
@@ -402,7 +467,7 @@ async function loadExplorerPosition(move, history, variation = []) {
         button.querySelector("strong").textContent = info.description;
         button.querySelector(".line-evaluation").textContent = evaluationLabel(info, selectedReview().color);
         button.dataset.variation = JSON.stringify(info.moves);
-        line.querySelector(".line-notation").textContent = info.line;
+        renderVariation(line.querySelector(".line-notation"), info.line, info.moves);
         line.hidden = false;
         renderComparisons();
       }
@@ -410,13 +475,16 @@ async function loadExplorerPosition(move, history, variation = []) {
     }
     if (!controller.signal.aborted) {
       if (!completed) throw new Error("Engine analysis ended unexpectedly.");
+      if (!lines.has(1)) throw new Error("No top-choice evaluation was returned.");
       if (originalPosition && !playedInfo) throw new Error("No evaluation was returned for your move.");
+      if (originalPosition && !afterInfo) throw new Error("No evaluation was returned for the position after your move.");
       explorerStatus("Analysis complete", false, false, `(depth ${depth} / ${targetDepth})`);
     }
   } catch (error) {
     if (error.name !== "AbortError" && explorer === current && !controller.signal.aborted) {
       if (current.position) renderExplorerPosition();
       if (!current.playedReady) panel.querySelector(".played-evaluation").textContent = "Your move could not be evaluated.";
+      if (!panel.querySelector(".played-change").hidden) panel.querySelector(".played-change").textContent = "Evaluation change unavailable.";
       explorerStatus(`Analysis failed: ${error.message}`, true);
     }
   } finally {
@@ -536,8 +604,17 @@ function renderReviewPosition() {
     <div class="explorer-controls"><button type="button" class="button secondary" data-explorer="back">Back</button>
     <button type="button" class="button secondary" data-explorer="next" disabled>Next move</button>
     <button type="button" class="button secondary" data-explorer="reset">Reset board</button></div>
-    <p class="explorer-history"></p><p class="explorer-choice" role="status"></p></div><div>
-    <p>You played: <strong>${escapeHTML(move.played)}</strong></p>
+    <p class="explorer-history"></p><p class="explorer-choice" role="status"></p>
+    <div class="review-notes"><strong>Review notes</strong><p class="review-question-count">Question 1 of 3</p>
+    <label data-question-index="0">Why did I play this move?<textarea data-index="${index}" data-field="whyPlayed" rows="4">${escapeHTML(move.whyPlayed)}</textarea></label>
+    <label data-question-index="1" hidden>What can I learn from the engine's suggestions?<textarea data-index="${index}" data-field="whyBetter" rows="4">${escapeHTML(move.whyBetter)}</textarea></label>
+    <label data-question-index="2" hidden>Takeaways: How can I prevent this in the future?<textarea data-index="${index}" data-field="takeaways" rows="4">${escapeHTML(move.takeaways ?? "")}</textarea></label>
+    <div class="review-question-controls"><button type="button" class="button secondary" data-question="previous" disabled>Previous question</button>
+    <button type="button" class="button secondary" data-question="next">Next question</button></div>
+    <details class="review-study"><summary>Link journal notes</summary><div id="review-study-links"></div></details>
+    <button id="save-review" class="button primary" type="button">Save review notes</button></div></div><div>
+    <p>You played: <strong>${escapeHTML(move.played)}</strong> <span class="played-rank" hidden></span></p>
+    <p class="played-change" hidden></p>
     <div class="game-continuation"><strong>Game continuation</strong><p class="game-continuation-line">${Number.isInteger(move.ply) ? "Loading…" : "Unavailable for this saved review."}</p></div>
     <button type="button" class="button secondary" data-explorer="game" ${Number.isInteger(move.ply) ? "" : "disabled"}>See what happened</button>
     <p class="hint">Play the game continuation, try your own moves, or explore Stockfish's suggestions.</p>
@@ -553,15 +630,7 @@ function renderReviewPosition() {
       <details><summary>Full line</summary><p class="line-notation"></p></details></div>`).join("")}</div>
     <p class="hint">Evaluations and differences are estimates from your perspective; a positive score favours you. M5 means mate in five moves, not a pawn score. Comparisons use matching search depths. Select a line, then use Next move.</p>
     <div class="explorer-controls"><button type="button" class="button secondary" data-explorer="restart">Restart engine</button>
-    <button type="button" class="button secondary" data-explorer="stop">Stop engine</button></div></div></div>
-    <div class="review-notes"><strong>Review notes</strong><p class="review-question-count">Question 1 of 3</p>
-    <label data-question-index="0">Why did I play this move?<textarea data-index="${index}" data-field="whyPlayed" rows="4">${escapeHTML(move.whyPlayed)}</textarea></label>
-    <label data-question-index="1" hidden>What can I learn from the engine's suggestions?<textarea data-index="${index}" data-field="whyBetter" rows="4">${escapeHTML(move.whyBetter)}</textarea></label>
-    <label data-question-index="2" hidden>Takeaways: How can I prevent this in the future?<textarea data-index="${index}" data-field="takeaways" rows="4">${escapeHTML(move.takeaways ?? "")}</textarea></label>
-    <div class="review-question-controls"><button type="button" class="button secondary" data-question="previous" disabled>Previous question</button>
-    <button type="button" class="button secondary" data-question="next">Next question</button></div>
-    <details class="review-study"><summary>Link journal notes</summary><div id="review-study-links"></div></details>
-    <button id="save-review" class="button primary" type="button">Save review notes</button></div></div></section></article>`;
+    <button type="button" class="button secondary" data-explorer="stop">Stop engine</button></div></div></div></div></section></article>`;
   renderStudyLinks();
   startExplorer(index);
 }
@@ -1405,10 +1474,21 @@ function registerEvents() {
         renderExplorerPosition();
         return;
       }
+      if (action === "jump-line" && explorer.position) {
+        const moves = JSON.parse(event.target.dataset.moves);
+        const remaining = JSON.parse(event.target.dataset.remaining);
+        const line = event.target.closest(".explorer-line");
+        explorer.choice = line ? line.querySelector("strong").textContent : "Stockfish continuation for your move";
+        loadExplorerPosition(null, [...explorer.history, ...moves], remaining);
+        return;
+      }
       if (action === "stop") {
         explorer.controller?.abort();
         if (explorer.position) renderExplorerPosition();
         if (!explorer.playedReady) panel.querySelector(".played-evaluation").textContent = "Your move was not evaluated. Restart analysis to compare.";
+        if (!panel.querySelector(".played-change").hidden && panel.querySelector(".played-change").textContent.includes("Analysing")) {
+          panel.querySelector(".played-change").textContent = "Evaluation change unavailable. Restart analysis to compare.";
+        }
         panel.querySelector('[data-explorer="stop"]').disabled = true;
         explorerStatus("Engine stopped. Restart analysis to continue.");
         return;

@@ -225,8 +225,9 @@ function evaluationLabel(info, color) {
   const sign = color === "white" ? 1 : -1;
   if (info.mate !== null) {
     const winner = info.mateWinner ?? (info.mate > 0 ? "white" : "black");
-    const side = winner === color ? "for you" : "against you";
-    return info.mate === 0 ? `Checkmate ${side}` : `Mate ${side} in ${Math.abs(info.mate)}`;
+    const forYou = winner === color, side = forYou ? "for you" : "against you";
+    const description = info.mate === 0 ? `Checkmate ${side}` : `Mate ${side} in ${Math.abs(info.mate)}`;
+    return `${description} (${forYou ? "+" : "-"}M${Math.abs(info.mate)})`;
   }
   const score = info.cp * sign / 100;
   const magnitude = Math.abs(score);
@@ -419,7 +420,7 @@ function renderReviewPosition() {
     <div class="explorer-lines">${[1, 2, 3].map((n) => `<div class="explorer-line" data-line="${n}" hidden>
       <button type="button" data-explorer-line><span>${n === 1 ? "Stockfish's top choice" : "Another option"}</span><strong></strong><span class="line-evaluation"></span><span class="line-comparison"></span></button>
       <details><summary>Full line</summary><p class="line-notation"></p></details></div>`).join("")}</div>
-    <p class="hint">Evaluations and differences are estimates from your perspective. Comparisons use matching search depths; mate scores are separate from pawn values. Select a line, then use Next move.</p>
+    <p class="hint">Evaluations and differences are estimates from your perspective; a positive score favors you. M5 means mate in five moves, not a pawn score. Comparisons use matching search depths. Select a line, then use Next move.</p>
     <div class="explorer-controls"><button type="button" class="button secondary" data-explorer="restart">Restart engine</button>
     <button type="button" class="button secondary" data-explorer="stop">Stop engine</button></div></div></div></div></section>
     <div class="review-notes"><label>Why did I play this move?<textarea data-index="${index}" data-field="whyPlayed" rows="3">${escapeHTML(move.whyPlayed)}</textarea></label>

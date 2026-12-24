@@ -630,6 +630,10 @@ class TrackerBrowserTests(unittest.TestCase):
                 self.page.locator('[data-explorer="reveal"]').click()
                 self.page.wait_for_function("document.querySelector('.explorer-status').textContent === 'Analysis complete'")
                 self.assertEqual(requests[-1]["played"], "e4" if color == "white" else "e5")
+                self.assertIn("(-0.20)", self.page.locator(".played-evaluation").inner_text())
+                self.assertIn("(+1.00)", self.page.locator('[data-line="1"] .line-evaluation').inner_text())
+                self.assertIn("(+0.30)", self.page.locator('[data-line="2"] .line-evaluation').inner_text())
+                self.assertIn("(-0.50)", self.page.locator('[data-line="3"] .line-evaluation').inner_text())
                 self.assertIn("1.20 pawns worse for you", self.page.locator(".played-comparison").inner_text())
                 self.assertIn("0.70 pawns worse for you", self.page.locator('[data-line="2"] .line-comparison').inner_text())
                 self.assertIn("1.50 pawns worse for you", self.page.locator('[data-line="3"] .line-comparison').inner_text())
@@ -642,9 +646,24 @@ class TrackerBrowserTests(unittest.TestCase):
                 mode[0] = "mate"
                 self.page.locator('[data-explorer="restart"]').click()
                 self.page.wait_for_function("document.querySelector('.played-comparison').textContent.includes('faster')")
+                self.assertIn("Mate for you in 2 (+M2)", self.page.locator(".played-evaluation").inner_text())
+                self.assertIn("Mate for you in 3 (+M3)", self.page.locator('[data-line="1"] .line-evaluation').inner_text())
+                self.assertIn("Mate for you in 5 (+M5)", self.page.locator('[data-line="2"] .line-evaluation').inner_text())
                 self.assertIn("1 move faster", self.page.locator(".played-comparison").inner_text())
                 self.assertIn("2 moves slower", self.page.locator('[data-line="2"] .line-comparison').inner_text())
                 self.assertIn("cannot be compared in pawns", self.page.locator('[data-line="3"] .line-comparison').inner_text())
+
+        for color in ("white", "black"):
+            for winner in ("white", "black"):
+                for distance in (0, 5):
+                    with self.subTest(color=color, winner=winner, distance=distance):
+                        score = {"cp": None, "mate": distance if winner == "white" else -distance,
+                                 "mateWinner": winner}
+                        label = self.page.evaluate("([score, color]) => evaluationLabel(score, color)", [score, color])
+                        side = "for you" if winner == color else "against you"
+                        sign = "+" if winner == color else "-"
+                        expected = f"Checkmate {side}" if distance == 0 else f"Mate {side} in {distance}"
+                        self.assertEqual(label, f"{expected} ({sign}M{distance})")
 
         self.page.locator('[data-square="e7"]').click()
         self.page.locator('[data-square="e5"]').click()

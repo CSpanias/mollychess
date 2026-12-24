@@ -259,6 +259,13 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.wait_for_function("document.querySelector('#analysis-status').textContent.includes('complete')")
         self.assertEqual(self.page.locator(".analysis-board span").count(), 64)
         self.assertEqual(self.saved_data()["sets"], self.data["sets"])
+        self.page.locator("#home-workspace-button").click()
+        self.assertTrue(self.page.locator("#home-workspace").is_visible())
+        self.page.locator("#analysis-workspace-button").click()
+        self.page.locator('[data-field="takeaways"]').fill("Check the opponent's threats first.")
+        self.page.once("dialog", lambda dialog: dialog.dismiss())
+        self.page.locator("#home-workspace-button").click()
+        self.assertTrue(self.page.locator("#game-analysis").is_visible())
         self.page.locator('[data-field="whyPlayed"]').fill("I expected a tactic.")
         self.page.locator('[data-field="whyBetter"]').fill("It keeps the centre.")
         stream_requests = []
@@ -299,13 +306,64 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.wait_for_function("document.querySelector('#notice').textContent.includes('Game review saved')")
         self.assertTrue(self.page.locator("#position-explorer").is_visible())
         self.assertEqual(self.saved_data()["gameReviews"][0]["moves"][0]["whyPlayed"], "I expected a tactic.")
+        self.assertEqual(self.saved_data()["gameReviews"][0]["moves"][0]["takeaways"], "Check the opponent's threats first.")
         self.page.reload()
         self.page.wait_for_selector("#set-select option", state="attached")
         self.page.locator("#analysis-workspace-button").click()
         review_id = self.saved_data()["gameReviews"][0]["id"]
         self.page.locator("#analysis-select").select_option(review_id)
         self.assertEqual(self.page.locator('[data-field="whyBetter"]').input_value(), "It keeps the centre.")
+        self.assertEqual(self.page.locator('[data-field="takeaways"]').input_value(), "Check the opponent's threats first.")
         self.assertEqual(self.page.locator(".analysis-board span").count(), 64)
+
+    def test_live_depth_and_activity_reset_for_each_position(self):
+        self.data["gameReviews"] = [{
+            "id": "review", "pgn": "1. e4 e5 1-0", "color": "white",
+            "white": "A", "black": "B", "result": "1-0", "engine": "Test engine", "depth": 12,
+            "moves": [{"fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                       "moveNumber": 1, "played": "e4", "best": "d4", "line": "1. d4",
+                       "bestEvaluation": "+50", "playedEvaluation": "+10",
+                       "whyPlayed": "", "whyBetter": ""}],
+        }]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.locator("#analysis-workspace-button").click()
+        self.page.locator("#analysis-select").select_option("review")
+        self.page.evaluate("""() => {
+          const original = window.fetch.bind(window);
+          window.fetch = (url, options) => {
+            if (url !== "/api/stream-position") return original(url, options);
+            return Promise.resolve(new Response(new ReadableStream({
+              start(controller) {
+                window.sendEngineLine = (info) => controller.enqueue(new TextEncoder().encode(JSON.stringify(info) + "\\n"));
+                options.signal.addEventListener("abort", () => controller.error(new DOMException("Aborted", "AbortError")), {once: true});
+              }
+            }), {headers: {"Content-Type": "application/x-ndjson"}}));
+          };
+        }""")
+        self.page.locator('[data-explore="0"]').click()
+        self.page.locator(".explorer-progress").wait_for()
+        self.assertIsNone(self.page.locator(".explorer-progress").get_attribute("value"))
+        self.page.evaluate("""() => {
+          for (const [index, depth] of [[1, 13], [2, 12], [3, 12]]) {
+            window.sendEngineLine({index, depth, move: "e2e4", moves: ["e2e4"], line: "1. e4", cp: 25, mate: null});
+          }
+        }""")
+        self.page.wait_for_function("document.querySelector('.explorer-depth').textContent === '(depth 13)'")
+        self.assertEqual(self.page.locator(".explorer-line:visible").count(), 3)
+        self.assertNotIn("depth", self.page.locator(".explorer-lines").inner_text())
+        self.page.locator('[data-square="e2"]').click()
+        self.page.locator('[data-square="e4"]').click()
+        self.page.wait_for_function("document.querySelector('.explorer-history').textContent.includes('e4')")
+        self.page.locator(".explorer-progress").wait_for()
+        self.assertEqual(self.page.locator(".explorer-depth").inner_text(), "")
+        self.page.evaluate("""() => window.sendEngineLine(
+          {index: 1, depth: 5, move: "e7e5", moves: ["e7e5"], line: "1... e5", cp: 20, mate: null})""")
+        self.page.wait_for_function("document.querySelector('.explorer-depth').textContent === '(depth 5)'")
+        self.page.locator('[data-explorer="stop"]').click()
+        self.assertFalse(self.page.locator(".explorer-progress").is_visible())
+        self.assertIn("Engine stopped", self.page.locator(".explorer-status").inner_text())
 
     def test_analysis_reports_missing_engine(self):
         self.page.locator("#analysis-workspace-button").click()

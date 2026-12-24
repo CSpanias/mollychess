@@ -151,7 +151,8 @@ function validateData(data) {
         typeof review.pgn !== "string" || !["white", "black"].includes(review.color) ||
         !Array.isArray(review.moves) || review.moves.some((move) =>
           !move || typeof move.fen !== "string" || typeof move.whyPlayed !== "string" ||
-          typeof move.whyBetter !== "string")))) {
+          typeof move.whyBetter !== "string" ||
+          (move.takeaways !== undefined && typeof move.takeaways !== "string"))))) {
     throw new Error("Backup contains invalid game reviews.");
   }
 }
@@ -160,7 +161,7 @@ function dirtyReview() {
   const review = selectedReview();
   if (!review) return false;
   return [...$("#analysis-review").querySelectorAll("textarea")].some((input) =>
-    input.value !== review.moves[Number(input.dataset.index)][input.dataset.field]);
+    input.value !== (review.moves[Number(input.dataset.index)][input.dataset.field] ?? ""));
 }
 function canLeaveReview() {
   return !dirtyReview() || window.confirm("Discard unsaved game review notes?");
@@ -207,10 +208,14 @@ function renderExplorerPosition() {
   panel.querySelector('[data-explorer="reset"]').disabled = explorer.history.length < 2;
   panel.querySelector('[data-explorer="next"]').disabled = !explorer.variation.length;
 }
-function explorerStatus(message, error = false) {
+function explorerStatus(message, error = false, active = false) {
   const status = $("#position-explorer .explorer-status");
   status.textContent = message;
   status.classList.toggle("error-text", error);
+  const depth = $("#position-explorer .explorer-depth");
+  depth.textContent = "";
+  depth.hidden = !active;
+  $("#position-explorer .explorer-progress").hidden = !active;
 }
 async function loadExplorerPosition(move, history, variation = []) {
   const current = explorer;
@@ -241,10 +246,10 @@ async function loadExplorerPosition(move, history, variation = []) {
       panel.querySelector('[data-explorer="stop"]').disabled = true;
       return;
     }
-    explorerStatus("Stockfish is analyzing. Select a line or move pieces on the board.");
+    explorerStatus("Stockfish is analyzing", false, true);
     const stream = await request("/api/stream-position", {fen: history[0].fen, moves}, controller.signal);
     const reader = stream.body.getReader(), decoder = new TextDecoder();
-    let pending = "";
+    let pending = "", depth = 0;
     while (true) {
       const {value, done} = await reader.read();
       pending += decoder.decode(value || new Uint8Array(), {stream: !done});
@@ -257,9 +262,11 @@ async function loadExplorerPosition(move, history, variation = []) {
         if (explorer !== current || controller.signal.aborted) return;
         const line = panel.querySelector(`.explorer-line[data-line="${info.index}"]`);
         if (!line) continue;
+        depth = Math.max(depth, info.depth);
+        panel.querySelector(".explorer-depth").textContent = `(depth ${depth})`;
         const evaluation = info.mate !== null ? `Mate ${info.mate}` :
           `${info.cp >= 0 ? "+" : ""}${(info.cp / 100).toFixed(2)}`;
-        line.textContent = `${evaluation} · depth ${info.depth} · ${info.line}`;
+        line.textContent = `${evaluation} · ${info.line}`;
         line.dataset.move = info.move;
         line.dataset.variation = JSON.stringify(info.moves);
         line.hidden = false;
@@ -292,7 +299,8 @@ function startExplorer(index) {
     <div class="explorer-controls"><button type="button" class="button secondary" data-explorer="back">Back</button>
     <button type="button" class="button secondary" data-explorer="reset">Reset</button>
     <button type="button" class="button secondary" data-explorer="next" disabled>Next line move</button></div></div>
-    <div><p class="explorer-history"></p><p class="explorer-status" role="status"></p>
+    <div><p class="explorer-history"></p><div class="explorer-activity"><span class="explorer-status" role="status"></span>
+    <span class="explorer-depth" aria-live="off" hidden></span><progress class="explorer-progress" aria-label="Stockfish analysis in progress" hidden></progress></div>
     <div class="explorer-lines">${[1, 2, 3].map((n) => `<button type="button" class="explorer-line" data-line="${n}" hidden></button>`).join("")}</div>
     <div class="explorer-controls"><button type="button" class="button secondary" data-explorer="restart">Restart engine</button>
     <button type="button" class="button secondary" data-explorer="stop">Stop engine</button>
@@ -317,6 +325,7 @@ function renderReviews() {
       <button type="button" class="button secondary" data-explore="${index}">Explore with engine</button>
       <label>Why did I play this move?<textarea data-index="${index}" data-field="whyPlayed" rows="3">${escapeHTML(move.whyPlayed)}</textarea></label>
       <label>Why was the engine move better?<textarea data-index="${index}" data-field="whyBetter" rows="3">${escapeHTML(move.whyBetter)}</textarea></label>
+      <label>Takeaways: How can I prevent this in the future?<textarea data-index="${index}" data-field="takeaways" rows="3">${escapeHTML(move.takeaways ?? "")}</textarea></label>
       </div></div></article>`).join("") + '<button id="save-review" class="button primary" type="button">Save review notes</button>';
 }
 function renderHome() {

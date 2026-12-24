@@ -71,7 +71,7 @@ def analyse_game(pgn, color, engine_path):
                     "moveNumber": board.fullmove_number, "played": board.san(move),
                     "best": board.san(best_move), "line": board.variation_san(best["pv"]),
                     "bestEvaluation": str(best_score), "playedEvaluation": str(played_score),
-                    "loss": loss, "whyPlayed": "", "whyBetter": "",
+                    "loss": loss, "whyPlayed": "", "whyBetter": "", "takeaways": "",
                 })
             board.push(move)
     if not candidates:

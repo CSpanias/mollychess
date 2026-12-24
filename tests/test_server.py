@@ -41,7 +41,8 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual([move["ply"] for move in result["moves"]], [6, 4, 2])
         self.assertEqual([move["played"] for move in result["moves"]], ["Nf6", "Nc6", "e5"])
         self.assertEqual([move["loss"] for move in result["moves"]], [50, 30, 10])
-        self.assertTrue(all(move["whyPlayed"] == "" and move["whyBetter"] == "" for move in result["moves"]))
+        self.assertTrue(all(move["whyPlayed"] == "" and move["whyBetter"] == "" and move["takeaways"] == ""
+                            for move in result["moves"]))
 
     def test_rejects_bad_games_and_missing_engine(self):
         for pgn in ("", "1. e4 e5 *", self.pgn + "\n\n" + self.pgn,

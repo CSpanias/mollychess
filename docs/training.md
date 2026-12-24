@@ -37,13 +37,13 @@ Motifs belong to a puzzle within a set and are shared across its cycles. M1 thro
 
 Open **Show motif analysis** when you want to review the selected set. It groups scored attempts by motif and cycle, with points and percentage where every attempt has a maximum. An attempt with multiple motifs contributes its full score to each motif, so rows overlap. An unscored puzzle does not count as an attempt. Missing maxima hide the percentage rather than implying a result. Small samples and repeated puzzles may not represent general strengths or weaknesses. Analysis uses saved data and is hidden until opened.
 
-**Start** begins a countdown for that puzzle. Only one timer can run at a time. Stop it when you settle on an answer or give up, before consulting the solution. At the limit, the timer stops automatically, records the limit in solve seconds, and displays a time-up message. It does not enter or change your score or save automatically; check the solution, enter your score, and select **Save exercises**.
+**Start** begins a countdown for that puzzle. Only one timer can run at a time. Stop it when you settle on an answer or give up, before consulting the solution. At the limit, an alarm sounds, the timer stops automatically, records the limit in solve seconds, and displays a time-up message. It does not enter or change your score or save automatically; check the solution, enter your score, and select **Save exercises**.
 
 Restarting a stopped timer includes any seconds already entered for that puzzle, rather than granting another full allowance. Clear solve seconds for a fresh attempt or increase the limit if the recorded time has already reached it. The limit and active solve-seconds field cannot be edited while timing. Manually entered times and historical records are not capped.
 
 Research, solution review, and breaks are excluded. Session time is the sum of the exercise solve times recorded for that date.
 
-The timer is not a background timer: stop it before navigating away, closing the page, or saving. Unsaved changes and an active timer are not included in exports.
+The alarm is scheduled when you select **Start**, so you can switch to another browser tab while solving. Keep the tracker tab open and audible, and prevent your computer from sleeping; muted tabs, sound settings, browser restrictions, or sleep can prevent or delay the alarm. Browsers may also delay the visual update in a background tab. Stop the timer before leaving the training group, closing the page, or saving. Unsaved changes and an active timer are not included in exports.
 
 ## Scores and totals
 

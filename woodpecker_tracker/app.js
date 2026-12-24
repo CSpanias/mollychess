@@ -14,6 +14,7 @@ let activeUser = "";
 let loading = false;
 let revision = null;
 let timer = null;
+let audioContext = null;
 const legacyMotifCache = new WeakMap();
 
 const escapeHTML = (value) => String(value ?? "").replace(/[&<>"']/g, (c) =>
@@ -286,9 +287,44 @@ function updatePuzzleTimer() {
   timer.display.textContent = `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")} left`;
   if (total >= timer.limit) stopPuzzleTimer(true);
 }
+function schedulePuzzleAlarm(activeTimer) {
+  try {
+    const Audio = window.AudioContext || window.webkitAudioContext;
+    if (!Audio) throw new Error("Audio is not supported by this browser.");
+    if (!audioContext || audioContext.state === "closed") audioContext = new Audio();
+    const ready = audioContext.state === "running" ? Promise.resolve() : audioContext.resume();
+    ready.then(() => {
+      if (timer !== activeTimer) return;
+      if (audioContext.state !== "running") throw new Error("Audio could not be started.");
+      const delay = Math.max(0, activeTimer.limit - activeTimer.startValue -
+        (performance.now() - activeTimer.started) / 1000);
+      const oscillator = audioContext.createOscillator(), gain = audioContext.createGain();
+      const start = audioContext.currentTime + delay;
+      oscillator.type = "sine";
+      oscillator.frequency.value = 880;
+      oscillator.connect(gain); gain.connect(audioContext.destination);
+      for (let i = 0; i < 3; i++) {
+        const time = start + i * 0.35;
+        gain.gain.setValueAtTime(0.0001, time);
+        gain.gain.exponentialRampToValueAtTime(0.25, time + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.3);
+      }
+      oscillator.onended = () => { oscillator.disconnect(); gain.disconnect(); };
+      oscillator.start(start); oscillator.stop(start + 1);
+      activeTimer.alarm = oscillator;
+    }).catch((error) => {
+      console.error("Could not schedule puzzle alarm:", error);
+      if (timer === activeTimer) notify("Sound alert unavailable. The visual timer is still running; check browser audio settings.", true);
+    });
+  } catch (error) {
+    console.error("Could not start puzzle alarm:", error);
+    notify("Sound alert unavailable. The visual timer is still running; check browser audio settings.", true);
+  }
+}
 function stopPuzzleTimer(expired = false) {
-  const {button, input, display, interval} = timer;
+  const {button, input, display, interval, alarm} = timer;
   clearInterval(interval);
+  if (!expired && alarm) alarm.stop();
   timer = null;
   input.readOnly = false;
   $("#puzzle-limit").disabled = false;
@@ -657,6 +693,7 @@ function registerEvents() {
       $("#puzzle-limit").disabled = true;
       button.textContent = "Stop";
       button.setAttribute("aria-label", `Stop timer for exercise ${button.closest("tr").dataset.position}`);
+      schedulePuzzleAlarm(timer);
       updatePuzzleTimer();
     } catch (error) { notify(error.message, true); }
   });

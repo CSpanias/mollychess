@@ -259,6 +259,85 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.wait_for_selector("#set-select option", state="attached")
         self.assertEqual(seconds.input_value(), "120")
 
+    def test_alarm_scheduled_for_deadline_and_cancelled_when_stopped(self):
+        self.page.clock.install()
+        self.page.evaluate("""() => {
+          window.alarmEvents = [];
+          window.AudioContext = class {
+            constructor() { this.state = "running"; this.currentTime = 10; this.destination = {}; }
+            createOscillator() {
+              return {frequency: {}, connect() {}, disconnect() {},
+                start(time) { window.alarmEvents.push(["start", time]); },
+                stop(time) { window.alarmEvents.push(["stop", time === undefined ? null : time]); }};
+            }
+            createGain() { return {gain: {setValueAtTime() {}, exponentialRampToValueAtTime() {}},
+              connect() {}, disconnect() {}}; }
+          };
+        }""")
+        button = self.page.locator(".timer-button")
+        button.click()
+        self.page.wait_for_function("window.alarmEvents.length === 2")
+        events = self.page.evaluate("window.alarmEvents")
+        self.assertAlmostEqual(events[0][1], 130, delta=0.1)
+        self.assertAlmostEqual(events[1][1], 131, delta=0.1)
+        with self.page.expect_popup() as popup:
+            self.page.evaluate("window.open('about:blank', '_blank')")
+        other_tab = popup.value
+        try:
+            other_tab.goto("about:blank")
+            other_tab.bring_to_front()
+            self.page.clock.run_for(10000)
+            self.assertEqual(len(self.page.evaluate("window.alarmEvents")), 2)
+            button.click()
+            self.assertEqual(self.page.evaluate("window.alarmEvents.at(-1)"), ["stop", None])
+            self.page.clock.run_for(120000)
+            self.assertEqual(len(self.page.evaluate("window.alarmEvents")), 3)
+            button.click()
+            self.page.wait_for_function("window.alarmEvents.length === 5")
+            self.assertAlmostEqual(self.page.evaluate("window.alarmEvents[3][1]"), 120, delta=0.1)
+            self.page.clock.fast_forward(110000)
+            self.assertEqual(self.page.locator(".timer-remaining").inner_text(), "0:00 - Time up")
+            self.assertEqual(len(self.page.evaluate("window.alarmEvents")), 5)
+        finally:
+            other_tab.close()
+
+    def test_real_audio_alarm_finishes_in_another_tab(self):
+        self.page.evaluate("""() => {
+          window.alarmEnded = false;
+          const create = AudioContext.prototype.createOscillator;
+          AudioContext.prototype.createOscillator = function() {
+            const oscillator = create.call(this);
+            oscillator.addEventListener("ended", () => { window.alarmEnded = true; });
+            return oscillator;
+          };
+        }""")
+        self.page.locator('[data-field="seconds"]').fill("119")
+        self.page.locator(".timer-button").click()
+        with self.page.expect_popup() as popup:
+            self.page.evaluate("window.open('about:blank', '_blank')")
+        other_tab = popup.value
+        try:
+            other_tab.bring_to_front()
+            self.page.wait_for_function("window.alarmEnded", timeout=10000)
+            self.assertEqual(self.page.locator(".timer-remaining").inner_text(), "0:00 - Time up")
+        finally:
+            other_tab.close()
+
+    def test_unavailable_audio_warns_without_blocking_timer(self):
+        self.page.clock.install()
+        self.page.evaluate("""() => {
+          window.AudioContext = class {
+            constructor() { this.state = "suspended"; }
+            resume() { return Promise.reject(new Error("Audio blocked")); }
+          };
+        }""")
+        self.page.locator(".timer-button").click()
+        self.page.wait_for_function("document.querySelector('#notice').textContent.includes('Sound alert unavailable')")
+        self.assertEqual(self.page.locator(".timer-button").inner_text(), "Stop")
+        self.page.clock.fast_forward(120000)
+        self.assertEqual(self.page.locator('[data-field="seconds"]').input_value(), "120")
+        self.assertIn("Time is up", self.page.locator("#notice").inner_text())
+
     def test_puzzle_timer_resumes_and_caps_delayed_updates_at_adjusted_limit(self):
         self.page.clock.install()
         self.page.locator("#puzzle-limit").fill("1")

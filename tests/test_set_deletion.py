@@ -261,6 +261,34 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.saved_data()["sets"], self.data["sets"])
         self.page.locator('[data-field="whyPlayed"]').fill("I expected a tactic.")
         self.page.locator('[data-field="whyBetter"]').fill("It keeps the centre.")
+        stream_requests = []
+
+        def stream_line(route):
+            moves = route.request.post_data_json["moves"]
+            stream_requests.append(moves)
+            move = "e7e5" if len(moves) % 2 else "d2d4"
+            line = {"index": 1, "depth": 12, "move": move, "moves": [move, "d7d5"],
+                    "line": "Test line", "cp": 25, "mate": None}
+            route.fulfill(status=200, content_type="application/x-ndjson", body=json.dumps(line) + "\n")
+
+        self.page.route("**/api/stream-position", stream_line)
+        self.page.locator('[data-explore="0"]').click()
+        self.page.locator('.explorer-line[data-line="1"]').wait_for()
+        self.assertIn("+0.25", self.page.locator(".explorer-line").first.inner_text())
+        self.page.locator('[data-square="e2"]').click()
+        self.page.locator('[data-square="e4"]').click()
+        self.page.wait_for_function("document.querySelector('.explorer-history').textContent.includes('e4')")
+        self.page.locator('.explorer-line[data-line="1"]').wait_for()
+        self.assertEqual(stream_requests[-1], ["e2e4"])
+        self.page.locator('[data-explorer="back"]').click()
+        self.page.wait_for_function("document.querySelector('.explorer-history').textContent === 'Starting position'")
+        self.page.locator('.explorer-line[data-line="1"]').click()
+        self.page.wait_for_function("document.querySelector('.explorer-history').textContent.includes('d4')")
+        self.page.locator('[data-explorer="next"]').click()
+        self.page.wait_for_function("document.querySelector('.explorer-history').textContent.includes('d5')")
+        self.page.locator('[data-explorer="reset"]').click()
+        self.page.wait_for_function("document.querySelector('.explorer-history').textContent === 'Starting position'")
+        self.assertEqual(self.page.locator('[data-field="whyPlayed"]').input_value(), "I expected a tactic.")
         self.page.once("dialog", lambda dialog: dialog.dismiss())
         self.page.locator("#home-workspace-button").click()
         self.assertTrue(self.page.locator("#game-analysis").is_visible())
@@ -269,6 +297,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertTrue(self.page.locator("#game-analysis").is_visible())
         self.page.locator("#save-review").click()
         self.page.wait_for_function("document.querySelector('#notice').textContent.includes('Game review saved')")
+        self.assertTrue(self.page.locator("#position-explorer").is_visible())
         self.assertEqual(self.saved_data()["gameReviews"][0]["moves"][0]["whyPlayed"], "I expected a tactic.")
         self.page.reload()
         self.page.wait_for_selector("#set-select option", state="attached")

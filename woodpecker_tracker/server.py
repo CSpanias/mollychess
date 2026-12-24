@@ -84,6 +84,91 @@ def analyse_game(pgn, color, engine_path):
     }
 
 
+def exploration_board(fen, moves):
+    if not isinstance(fen, str) or len(fen) > 120:
+        raise ValueError("Invalid chess position.")
+    if not isinstance(moves, list) or len(moves) > 300:
+        raise ValueError("The variation must contain at most 300 half-moves.")
+    try:
+        board = chess.Board(fen)
+    except ValueError as exc:
+        raise ValueError("Invalid chess position.") from exc
+    if not board.is_valid():
+        raise ValueError("Invalid chess position.")
+    san = None
+    for move in moves:
+        if board.is_game_over():
+            raise ValueError("The game has already ended.")
+        if not isinstance(move, str):
+            raise ValueError("Invalid move.")
+        try:
+            played = chess.Move.from_uci(move)
+        except ValueError as exc:
+            raise ValueError("Invalid move.") from exc
+        if played not in board.legal_moves:
+            raise ValueError("That move is not legal in this position.")
+        san = board.san(played)
+        board.push(played)
+    return board, san
+
+
+def exploration_position(fen, moves):
+    board, san = exploration_board(fen, moves)
+    outcome = board.outcome()
+    return {
+        "fen": board.fen(), "san": san,
+        "turn": "White" if board.turn == chess.WHITE else "Black",
+        "moves": [] if outcome else [item.uci() for item in board.legal_moves],
+        "result": board.result() if outcome else None,
+    }
+
+
+def stream_position(handler, fen, moves, engine_path):
+    board, _ = exploration_board(fen, moves)
+    if board.is_game_over():
+        raise ValueError("The game has ended in this position.")
+    if not engine_path:
+        raise ValueError("Stockfish was not found. Install Stockfish and add it to PATH, or start the app with --engine PATH.")
+    try:
+        engine = chess.engine.SimpleEngine.popen_uci(engine_path, timeout=15)
+    except OSError as exc:
+        raise ValueError(f"Could not start the chess engine: {exc}") from exc
+    with engine:
+        try:
+            handler.send_response(200)
+            handler.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+            handler.send_header("Cache-Control", "no-store")
+            handler.send_header("Connection", "close")
+            handler.end_headers()
+            handler.close_connection = True
+            with engine.analysis(board, multipv=min(3, board.legal_moves.count())) as analysis:
+                for info in analysis:
+                    if "pv" not in info or "score" not in info or "depth" not in info:
+                        continue
+                    score = info["score"].white()
+                    result = {
+                        "index": info.get("multipv", 1), "depth": info["depth"],
+                        "move": info["pv"][0].uci(), "line": board.variation_san(info["pv"]),
+                        "moves": [move.uci() for move in info["pv"]],
+                        "cp": score.score(), "mate": score.mate(),
+                    }
+                    handler.wfile.write((json.dumps(result) + "\n").encode("utf-8"))
+                    handler.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass
+        except (chess.engine.EngineError, TimeoutError) as exc:
+            try:
+                handler.wfile.write((json.dumps({"error": f"Chess engine failed: {exc}"}) + "\n").encode("utf-8"))
+                handler.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+                pass
+        finally:
+            try:
+                engine.quit()
+            except chess.engine.EngineTerminatedError:
+                pass
+
+
 def write_json(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     encoded = json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")
@@ -261,6 +346,14 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Invalid analysis request.")
                 result = analyse_game(body.get("pgn"), body.get("color"), self.engine_path)
                 return self.send_json(200, result)
+            if self.path == "/api/explore-position":
+                if not isinstance(body, dict):
+                    raise ValueError("Invalid position request.")
+                return self.send_json(200, exploration_position(body.get("fen"), body.get("moves")))
+            if self.path == "/api/stream-position":
+                if not isinstance(body, dict):
+                    raise ValueError("Invalid position request.")
+                return stream_position(self, body.get("fen"), body.get("moves"), self.engine_path)
             return self.send_json(404, {"error": "Not found"})
         except (ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
             return self.send_json(400, {"error": str(exc)})

@@ -13,7 +13,7 @@ import chess
 import chess.engine
 from openpyxl import load_workbook
 
-from woodpecker_tracker.server import Handler, analyse_game, export_workbook
+from woodpecker_tracker.server import Handler, analyse_game, exploration_position, export_workbook, stream_position
 
 
 class AnalysisTests(unittest.TestCase):
@@ -52,6 +52,87 @@ class AnalysisTests(unittest.TestCase):
             analyse_game(self.pgn, "white", None)
         with self.assertRaisesRegex(ValueError, "Choose White or Black"):
             analyse_game(self.pgn, "invalid", "engine")
+
+    def test_exploration_validates_moves_and_preserves_history(self):
+        fen = chess.STARTING_FEN
+        position = exploration_position(fen, ["e2e4", "e7e5", "g1f3"])
+        self.assertEqual(position["san"], "Nf3")
+        self.assertEqual(position["turn"], "Black")
+        self.assertIn("b8c6", position["moves"])
+        for moves in (["e2e5"], ["e7e5"], ["e2e4", "e2e4"], ["bad"]):
+            with self.subTest(moves=moves), self.assertRaises(ValueError):
+                exploration_position(fen, moves)
+        repetition = ["g1f3", "g8f6", "f3g1", "f6g8"] * 4
+        self.assertEqual(exploration_position(fen, repetition)["result"], "1/2-1/2")
+        with self.assertRaisesRegex(ValueError, "already ended"):
+            exploration_position(fen, repetition + ["e2e4"])
+
+    def test_exploration_handles_promotion_and_checkmate(self):
+        promotion = exploration_position("7k/P7/8/8/8/8/8/7K w - - 0 1", ["a7a8n"])
+        self.assertTrue(promotion["fen"].startswith("N6k/"))
+        mate = exploration_position(chess.STARTING_FEN, ["f2f3", "e7e5", "g2g4", "d8h4"])
+        self.assertEqual(mate["result"], "0-1")
+
+    def test_streams_engine_lines_and_releases_engine_on_disconnect(self):
+        class FakeAnalysis:
+            def __enter__(self):
+                return iter([
+                    {"depth": 9, "multipv": 1, "pv": [chess.Move.from_uci("e2e4")],
+                     "score": chess.engine.PovScore(chess.engine.Cp(42), chess.WHITE)},
+                ])
+
+            def __exit__(self, *args):
+                pass
+
+        class FakeEngine:
+            closed = False
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                self.closed = True
+
+            def analysis(self, board, multipv):
+                self.multipv = multipv
+                return FakeAnalysis()
+
+            def quit(self):
+                self.quit_called = True
+
+        class FakeHandler:
+            close_connection = False
+
+            def __init__(self, output):
+                self.wfile = output
+
+            def send_response(self, status):
+                self.status = status
+
+            def send_header(self, *args):
+                pass
+
+            def end_headers(self):
+                pass
+
+        engine = FakeEngine()
+        handler = FakeHandler(io.BytesIO())
+        with patch("woodpecker_tracker.server.chess.engine.SimpleEngine.popen_uci", return_value=engine):
+            stream_position(handler, chess.STARTING_FEN, [], "engine")
+        line = json.loads(handler.wfile.getvalue())
+        self.assertEqual((handler.status, engine.multipv, line["move"], line["cp"]), (200, 3, "e2e4", 42))
+        self.assertTrue(engine.closed)
+        self.assertTrue(engine.quit_called)
+
+        class Disconnected(io.BytesIO):
+            def write(self, data):
+                raise BrokenPipeError()
+
+        engine = FakeEngine()
+        with patch("woodpecker_tracker.server.chess.engine.SimpleEngine.popen_uci", return_value=engine):
+            stream_position(FakeHandler(Disconnected()), chess.STARTING_FEN, [], "engine")
+        self.assertTrue(engine.closed)
+        self.assertTrue(engine.quit_called)
 
 
 class ExportTests(unittest.TestCase):

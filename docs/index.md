@@ -1,6 +1,6 @@
-# Woodpecker Tracker
+# Chess Study
 
-Woodpecker Tracker is a local-first tool for recording repeated chess exercise cycles and exploring public Chess.com Rapid results. Record training directly in the browser interface, then export a spreadsheet or backup when needed.
+Chess Study is a local-first tool for recording repeated chess exercise cycles, exploring public Chess.com Rapid results, and reviewing completed games. Use the home page or top navigation to open Woodpecker Tracker or Game Analysis. Record training directly in the browser, then export a spreadsheet or backup from the Woodpecker Tracker workspace when needed.
 
 The app does not contain chess exercises. Use your own legally obtained training material, such as [The Woodpecker Method](https://www.newinchess.com/the-woodpecker-method) by Axel Smith and Hans Tikkanen.
 

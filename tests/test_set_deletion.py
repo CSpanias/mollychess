@@ -65,6 +65,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page = self.browser.new_page(timezone_id="UTC")
         self.page.goto(f"http://127.0.0.1:{self.server.server_port}/")
         self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.locator("#tracker-workspace-button").click()
 
     def tearDown(self):
         self.page.close()
@@ -86,6 +87,50 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.once("dialog", handle)
         self.page.locator("#delete-set").click()
         return messages
+
+    def test_home_workspace_navigation_and_training_guards(self):
+        self.page.locator("#home-workspace-button").click()
+        self.assertTrue(self.page.locator("#home-workspace").is_visible())
+        self.assertFalse(self.page.locator(".intro").is_visible())
+        self.assertFalse(self.page.locator("#backup-button").is_visible())
+        self.assertIn("0 / 1 scored", self.page.locator("#home-training-status").inner_text())
+        self.page.locator('[data-open-workspace="tracker"]').first.click()
+        self.assertTrue(self.page.locator(".intro").is_visible())
+        self.assertTrue(self.page.locator("#backup-button").is_visible())
+        self.page.locator(".timer-button").click()
+        self.page.locator("#home-workspace-button").click()
+        self.assertTrue(self.page.locator("#tracker-workspace").is_visible())
+        self.assertIn("Stop the exercise timer", self.page.locator("#notice").inner_text())
+        self.page.locator(".timer-button").click()
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        self.page.locator("#home-workspace-button").click()
+        self.assertTrue(self.page.locator("#home-workspace").is_visible())
+        self.page.locator('[data-open-workspace="analysis"]').click()
+        self.assertTrue(self.page.locator("#game-analysis").is_visible())
+        resource = self.page.locator(".analysis-resource")
+        self.assertIn("3X3 METHOD", resource.inner_text())
+        self.assertIn("GM Noel Studer", resource.inner_text())
+        self.assertIn("How To Analyze Your Chess Games (the simple way)", resource.inner_text())
+        self.assertEqual(resource.locator("a").get_attribute("href"), "https://www.youtube.com/watch?v=shma5hsckww")
+        self.assertEqual(resource.locator("a").get_attribute("rel"), "noopener noreferrer")
+        self.assertFalse(self.page.locator(".intro").is_visible())
+        self.assertFalse(self.page.locator("#export-button").is_visible())
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.assertTrue(self.page.locator("#game-analysis").is_visible())
+        self.assertEqual(self.page.locator("#analysis-workspace-button").get_attribute("aria-current"), "page")
+
+    def test_mobile_workspace_navigation_fits_viewport(self):
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        for workspace in ("home", "analysis"):
+            self.page.locator(f"#{workspace}-workspace-button").click()
+            self.assertLessEqual(
+                self.page.evaluate("document.documentElement.scrollWidth"),
+                self.page.evaluate("window.innerWidth"),
+            )
+            self.assertGreaterEqual(
+                self.page.locator("#home-workspace-button").bounding_box()["x"], 0
+            )
 
     def test_cancel_then_delete_empty_set_preserves_other_records(self):
         labels = self.page.locator("#set-select option").all_text_contents()
@@ -216,6 +261,9 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.saved_data()["sets"], self.data["sets"])
         self.page.locator('[data-field="whyPlayed"]').fill("I expected a tactic.")
         self.page.locator('[data-field="whyBetter"]').fill("It keeps the centre.")
+        self.page.once("dialog", lambda dialog: dialog.dismiss())
+        self.page.locator("#home-workspace-button").click()
+        self.assertTrue(self.page.locator("#game-analysis").is_visible())
         self.page.once("dialog", lambda dialog: dialog.dismiss())
         self.page.locator("#tracker-workspace-button").click()
         self.assertTrue(self.page.locator("#game-analysis").is_visible())

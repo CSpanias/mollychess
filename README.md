@@ -1,6 +1,6 @@
-# Woodpecker Tracker
+# Chess Study
 
-A local-first Python tool for recording repeated chess exercise cycles and exploring public Chess.com Rapid results. The browser interface records training directly; a spreadsheet is not required.
+A local-first Python tool for recording repeated chess exercise cycles, exploring public Chess.com Rapid results, and reviewing games with a local engine. The home page links to Woodpecker Tracker and Game Analysis; a spreadsheet is not required.
 
 Designed for [The Woodpecker Method](https://www.newinchess.com/the-woodpecker-method) by Axel Smith and Hans Tikkanen. The book has 222 Easy (1–222), 762 Intermediate (223–984), and 144 Advanced (985–1,128) exercises. The app does not contain the exercises.
 
@@ -41,6 +41,7 @@ uv run --extra docs mkdocs build --strict
 - Enter your Chess.com username and refresh. By default the app downloads all available public completed standard Rapid game archives through the current UTC date and saves a current Rapid rating snapshot. You can instead choose a starting date. Data is separated by username and retained locally. A refresh is not automatic.
 - Comparison uses all cached games before the selected cycle, during its actual dates, and after its actual finish. Before and after can include other cycles. The app warns when complete history has not been refreshed through today. Game counts, ratings, and results can vary for reasons other than training.
 - In **Game Analysis**, paste a single completed standard-chess PGN, select your colour, and analyze it locally. The app ranks up to three of your moves by estimated evaluation loss and saves the positions, engine lines, and manual review notes. Save notes before switching reviews or workspaces. This first version does not automatically import games.
+- Backup and XLSX export buttons are at the top of the **Woodpecker Tracker** workspace. JSON backups include game reviews as well as training records.
 - Export a JSON backup regularly. Restoring it replaces all current data; older single-set backups remain supported. XLSX export includes every set and is for analysis and sharing, not restoration.
 
 ## Privacy and limitations

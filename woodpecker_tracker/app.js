@@ -189,6 +189,36 @@ function renderReviews() {
       <label>Why was the engine move better?<textarea data-index="${index}" data-field="whyBetter" rows="3">${escapeHTML(move.whyBetter)}</textarea></label>
       </div></div></article>`).join("") + '<button id="save-review" class="button primary" type="button">Save review notes</button>';
 }
+function renderHome() {
+  const set = selectedSet(), items = exercisesFor(cycleNo);
+  const completed = items.filter((item) => item.score !== null).length;
+  const reviews = (state.gameReviews || []).length;
+  $("#home-training-status").textContent = `${set.name} · Cycle ${cycleNo} · ${completed} / ${items.length} scored`;
+  $("#home-analysis-status").textContent = `${reviews} saved ${reviews === 1 ? "review" : "reviews"}`;
+}
+function openWorkspace(id) {
+  if (analysing || $(`#${id}-workspace-button`).getAttribute("aria-current") === "page") return;
+  if (!$("#tracker-workspace").hidden) {
+    if (!canLeaveGroup() || !canLeaveCycle()) return;
+    renderTraining();
+  }
+  if (!$("#game-analysis").hidden) {
+    if (!canLeaveReview()) return;
+    renderReviews();
+  }
+  if (id === "home") renderHome();
+  if (id === "analysis") renderReviews();
+  $("#home-workspace").hidden = id !== "home";
+  $("#tracker-workspace").hidden = id !== "tracker";
+  $("#game-analysis").hidden = id !== "analysis";
+  for (const name of ["home", "tracker", "analysis"]) {
+    const button = $(`#${name}-workspace-button`);
+    button.classList.toggle("active", name === id);
+    if (name === id) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  }
+  sessionStorage.setItem("workspace", id);
+}
 function selectedSet(data = state) { return data.sets.find((set) => set.id === data.activeSetId); }
 function chosenCycle() { return selectedSet().cycles.find((c) => c.cycle === cycleNo); }
 function exercisesFor(cycle) {
@@ -627,22 +657,11 @@ function registerEvents() {
     for (const page of document.querySelectorAll(".page")) page.hidden = page.id !== tab.dataset.tab;
     if (tab.dataset.tab === "chess") renderChess();
   });
-  for (const id of ["tracker", "analysis"]) {
-    $(`#${id}-workspace-button`).addEventListener("click", () => {
-      if (analysing) return;
-      if ($(`#${id}-workspace-button`).getAttribute("aria-selected") === "true") return;
-      if (id === "analysis" && (!canLeaveGroup() || !canLeaveCycle())) return;
-      if (id === "tracker" && !canLeaveReview()) return;
-      if (id === "analysis") { renderTraining(); renderReviews(); }
-      if (id === "tracker") renderReviews();
-      $("#tracker-workspace").hidden = id !== "tracker";
-      $("#game-analysis").hidden = id !== "analysis";
-      for (const name of ["tracker", "analysis"]) {
-        const button = $(`#${name}-workspace-button`);
-        button.classList.toggle("active", name === id);
-        button.setAttribute("aria-selected", String(name === id));
-      }
-    });
+  for (const id of ["home", "tracker", "analysis"]) {
+    $(`#${id}-workspace-button`).addEventListener("click", () => openWorkspace(id));
+  }
+  for (const button of document.querySelectorAll("[data-open-workspace]")) {
+    button.addEventListener("click", () => openWorkspace(button.dataset.openWorkspace));
   }
   $("#analysis-select").addEventListener("change", (event) => {
     if (!canLeaveReview()) { event.target.value = selectedReviewId; return; }
@@ -654,7 +673,7 @@ function registerEvents() {
     const button = event.submitter;
     analysing = true;
     $("#analysis-status").textContent = "Analyzing locally. Please keep this page open.";
-    $("#analysis-workspace-button").disabled = true; $("#tracker-workspace-button").disabled = true;
+    $("#home-workspace-button").disabled = true; $("#analysis-workspace-button").disabled = true; $("#tracker-workspace-button").disabled = true;
     $("#analysis-select").disabled = true;
     const save = $("#save-review"); if (save) save.disabled = true;
     setBusy(button, true, "Analyzing…");
@@ -672,7 +691,7 @@ function registerEvents() {
       notify(error.message, true);
     } finally {
       analysing = false; setBusy(button, false);
-      $("#analysis-workspace-button").disabled = false; $("#tracker-workspace-button").disabled = false;
+      $("#home-workspace-button").disabled = false; $("#analysis-workspace-button").disabled = false; $("#tracker-workspace-button").disabled = false;
       $("#analysis-select").disabled = false;
       const currentSave = $("#save-review"); if (currentSave) currentSave.disabled = false;
     }
@@ -682,6 +701,7 @@ function registerEvents() {
     const button = event.target;
     analysing = true;
     $("#analysis-select").disabled = true;
+    $("#home-workspace-button").disabled = true;
     $("#tracker-workspace-button").disabled = true;
     $("#analysis-workspace-button").disabled = true;
     for (const input of $("#analysis-review").querySelectorAll("textarea")) input.readOnly = true;
@@ -696,6 +716,7 @@ function registerEvents() {
     finally {
       analysing = false;
       $("#analysis-select").disabled = false;
+      $("#home-workspace-button").disabled = false;
       $("#tracker-workspace-button").disabled = false;
       $("#analysis-workspace-button").disabled = false;
       for (const input of $("#analysis-review").querySelectorAll("textarea")) input.readOnly = false;
@@ -956,7 +977,9 @@ async function main() {
     $("#username").value = activeUser;
     $("#games-from").value = addDays(chosenCycle().start || today(), -28);
     $("#set-start").value = addDays(today(), 1);
-    registerEvents(); renderTraining(); renderChess(); renderReviews();
+    registerEvents(); renderTraining(); renderChess(); renderReviews(); renderHome();
+    const workspace = sessionStorage.getItem("workspace");
+    if (["tracker", "analysis"].includes(workspace)) openWorkspace(workspace);
     if (!data || data.version === 1) {
       await persist(state);
       notify(data ? "Your existing training records were preserved in the original set." : "New tracker ready. Enter your training directly in the app.");

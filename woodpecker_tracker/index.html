@@ -3,20 +3,50 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Woodpecker Tracker</title>
+  <title>Chess Study</title>
   <link rel="stylesheet" href="/style.css">
   <script defer src="/app.js"></script>
 </head>
 <body>
   <header class="topbar">
-    <div><p class="eyebrow">A LITTLE BETTER EVERY CYCLE</p><h1>Woodpecker Tracker</h1></div>
-    <div class="top-actions">
-      <button id="backup-button" class="button secondary">Export backup</button>
-      <button id="export-button" class="button secondary">Export XLSX</button>
-    </div>
+    <div class="brand"><span class="brand-mark" aria-hidden="true">♞</span><div><h1>Chess Study</h1><p>Your training space</p></div></div>
+    <nav class="workspace-nav" aria-label="Workspaces">
+      <button id="home-workspace-button" class="workspace-link active" type="button" aria-current="page">Home</button>
+      <button id="tracker-workspace-button" class="workspace-link" type="button">Woodpecker Tracker</button>
+      <button id="analysis-workspace-button" class="workspace-link" type="button">Game Analysis</button>
+    </nav>
   </header>
   <main>
     <div id="notice" role="status" aria-live="polite" hidden></div>
+    <section id="home-workspace">
+      <div class="home-hero">
+        <div class="home-hero-copy">
+          <p class="eyebrow">A SPACE FOR DELIBERATE PRACTICE</p>
+          <h2>Make every move <em>matter.</em></h2>
+          <p>Build your tactical instincts, reflect on your games, and make room for the kind of progress that lasts.</p>
+          <button type="button" class="button primary home-cta" data-open-workspace="tracker">Continue training <span aria-hidden="true">↗</span></button>
+        </div>
+        <div class="home-illustration" aria-hidden="true"><div class="home-board"><span>♜</span><span>♞</span><span>♝</span><span>♛</span><span>♚</span><span>♝</span><span>♞</span><span>♜</span><span>♟</span><span>♟</span><span>♟</span><span>♟</span><span>♟</span><span>♟</span><span>♟</span><span>♟</span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span>♙</span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span>♙</span><span></span><span></span><span></span><span></span><span></span><span>♘</span><span></span><span></span><span></span><span></span><span></span><span>♙</span><span>♙</span><span>♙</span><span></span><span></span><span>♙</span><span>♙</span><span>♙</span><span>♖</span><span></span><span>♗</span><span>♕</span><span>♔</span><span>♗</span><span>♘</span><span>♖</span></div><div class="hero-caption">A little better, one move at a time.</div></div>
+      </div>
+      <div class="home-heading"><div><p class="eyebrow">YOUR WORKSPACE</p><h2>Where will you focus?</h2></div><p>Two ways to make your practice count.</p></div>
+      <div class="home-grid">
+        <section class="home-card">
+          <div class="home-card-top"><span class="home-icon" aria-hidden="true">♘</span><span class="home-tag">TACTICAL TRAINING</span></div>
+          <h3>Woodpecker Tracker</h3><p>Repeat your puzzle sets, record each solve, and follow your progress across cycles.</p>
+          <p id="home-training-status" class="home-card-detail"></p>
+          <button type="button" class="home-card-link" data-open-workspace="tracker">Open tracker <span aria-hidden="true">→</span></button>
+        </section>
+        <section class="home-card">
+          <div class="home-card-top"><span class="home-icon analysis-icon" aria-hidden="true">♟</span><span class="home-tag">POST-GAME REVIEW</span></div>
+          <h3>Game Analysis</h3><p>Find key mistakes in a completed game and reflect on the decisions behind them.</p>
+          <p id="home-analysis-status" class="home-card-detail"></p>
+          <button type="button" class="home-card-link" data-open-workspace="analysis">Open analysis <span aria-hidden="true">→</span></button>
+        </section>
+      </div>
+      <p class="home-footnote"><span aria-hidden="true">●</span> Your training and reviews stay on this computer.</p>
+    </section>
+    <div id="tracker-workspace" hidden>
+    <div class="workspace-heading"><div><p class="eyebrow">TACTICAL TRAINING</p><h2>Woodpecker Tracker</h2></div><div class="workspace-actions"><button id="backup-button" class="button secondary">Export backup</button><button id="export-button" class="button secondary">Export XLSX</button></div></div>
     <section class="intro">
       <div>
         <p class="eyebrow">YOUR CHESS TRAINING, IN ONE PLACE</p>
@@ -25,11 +55,6 @@
       </div>
       <div class="intro-badge"><strong>01—07</strong><span>cycles, one position at a time</span></div>
     </section>
-    <nav class="tabs" aria-label="Workspaces">
-      <button id="tracker-workspace-button" class="tab active" type="button" aria-selected="true">Woodpecker Tracker</button>
-      <button id="analysis-workspace-button" class="tab" type="button" aria-selected="false">Game Analysis</button>
-    </nav>
-    <div id="tracker-workspace">
     <nav class="tabs" aria-label="App sections">
       <button class="tab active" data-tab="training" aria-selected="true">Training</button>
       <button class="tab" data-tab="chess" aria-selected="false">Chess.com Rapid</button>
@@ -130,13 +155,14 @@
         </section>
         <section class="card"><h3>Back up your data</h3><p class="subtle">Training records and downloaded public game data are stored on this computer, outside the code repository. Back up regularly.</p>
           <form id="restore-form" class="stack"><label>Restore backup (.json)<input type="file" id="backup-file" accept=".json,application/json" required></label><button class="button secondary" type="submit">Restore backup</button></form>
-          <p class="hint">Restoring replaces all current app data. An XLSX export is available at the top of the page.</p>
+          <p class="hint">Restoring replaces all current app data. Backup and XLSX exports are available at the top of the Woodpecker Tracker.</p>
         </section>
       </div>
     </section>
     </div>
     <section id="game-analysis" hidden>
       <div class="section-title"><div><p class="eyebrow">LEARN FROM YOUR GAMES</p><h2>Game Analysis</h2><p class="subtle">Review your three largest engine-estimated evaluation drops.</p></div></div>
+      <div class="analysis-resource"><div><p class="eyebrow">THE 3X3 METHOD</p><p>Inspired by <a href="https://www.youtube.com/watch?v=shma5hsckww" target="_blank" rel="noopener noreferrer">How To Analyze Your Chess Games (the simple way) ↗</a></p><span>By GM Noel Studer</span></div></div>
       <section class="card">
         <form id="analysis-form" class="stack">
           <label>Completed game PGN<textarea id="analysis-pgn" rows="7" maxlength="30000" required placeholder="Paste one completed PGN game"></textarea></label>
@@ -152,6 +178,6 @@
       </section>
     </section>
   </main>
-  <footer>WOODPECKER TRACKER <span>·</span> Local records. Deliberate practice.</footer>
+  <footer>CHESS STUDY <span>·</span> Local records. Deliberate practice.</footer>
 </body>
 </html>

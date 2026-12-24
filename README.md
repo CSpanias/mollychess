@@ -1,4 +1,4 @@
-# Chess Study
+# MollyChess
 
 A local-first Python tool for recording repeated chess exercise cycles, exploring public Chess.com Rapid results, and reviewing games with a local engine. The home page links to Woodpecker Tracker and Game Analysis; a spreadsheet is not required.
 

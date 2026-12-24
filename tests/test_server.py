@@ -237,6 +237,12 @@ class ServerTests(unittest.TestCase):
                      "X-Tracker-Revision": revision, "Origin": origin or self.base})
         return urllib.request.urlopen(req)
 
+    def test_serves_branding_assets(self):
+        for path, content_type in (("/molly-logo.webp", "image/webp"), ("/favicon.ico", "image/x-icon")):
+            with self.subTest(path=path), urllib.request.urlopen(self.base + path) as response:
+                self.assertEqual(response.headers.get_content_type(), content_type)
+                self.assertGreater(len(response.read()), 0)
+
     def test_save_reload_and_conflicting_updates(self):
         with urllib.request.urlopen(self.base + "/api/data") as response:
             initial = json.load(response)

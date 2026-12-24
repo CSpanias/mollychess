@@ -91,6 +91,11 @@ class TrackerBrowserTests(unittest.TestCase):
     def test_home_workspace_navigation_and_training_guards(self):
         self.page.locator("#home-workspace-button").click()
         self.assertTrue(self.page.locator("#home-workspace").is_visible())
+        self.assertEqual(self.page.title(), "MollyChess")
+        self.assertEqual(self.page.locator(".brand h1").inner_text(), "MollyChess")
+        self.assertTrue(self.page.locator(".brand-mark").evaluate("(image) => image.complete && image.naturalWidth > 0"))
+        self.assertTrue(self.page.locator(".home-board").evaluate("(image) => image.complete && image.naturalWidth > 0"))
+        self.assertEqual(self.page.locator('link[rel="icon"]').get_attribute("href"), "/favicon.ico")
         self.assertFalse(self.page.locator(".intro").is_visible())
         self.assertFalse(self.page.locator("#backup-button").is_visible())
         self.assertIn("0 / 1 scored", self.page.locator("#home-training-status").inner_text())

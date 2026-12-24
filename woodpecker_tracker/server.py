@@ -298,7 +298,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(500, {"error": f"Could not load saved data: {exc}"})
         files = {"/": ("index.html", "text/html; charset=utf-8"),
                  "/app.js": ("app.js", "text/javascript; charset=utf-8"),
-                 "/style.css": ("style.css", "text/css; charset=utf-8")}
+                 "/style.css": ("style.css", "text/css; charset=utf-8"),
+                 "/molly-logo.webp": ("molly-logo.webp", "image/webp"),
+                 "/favicon.ico": ("favicon.ico", "image/x-icon")}
         if path not in files:
             return self.send_json(404, {"error": "Not found"})
         filename, mime = files[path]

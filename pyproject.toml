@@ -16,4 +16,4 @@ docs = ["mkdocs-material>=9.6,<10"]
 woodpecker-tracker = "woodpecker_tracker.server:main"
 
 [tool.setuptools.package-data]
-woodpecker_tracker = ["*.html", "*.css", "*.js"]
+woodpecker_tracker = ["*.html", "*.css", "*.js", "*.webp", "*.ico"]

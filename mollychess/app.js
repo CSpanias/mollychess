@@ -195,7 +195,9 @@ function explorerBoard(position, color, selected, preview) {
     const target = selected && position.moves.some((move) => move.slice(0, 4) === selected + square);
     const suggested = preview && (preview.slice(0, 2) === square || preview.slice(2, 4) === square);
     const label = `${square}${piece ? ` ${piece === piece.toUpperCase() ? "white" : "black"} ${{k:"king",q:"queen",r:"rook",b:"bishop",n:"knight",p:"pawn"}[piece.toLowerCase()]}` : " empty"}${suggested ? ", suggested move" : ""}`;
-    squares.push(`<button type="button" class="${(rank + file) % 2 ? "dark" : "light"}${selected === square ? " selected" : ""}${target ? " target" : ""}${suggested ? " suggested" : ""}" data-square="${square}" aria-label="${label}" aria-pressed="${selected === square}">${symbols[piece] || ""}</button>`);
+    const rankLabel = file === 0 ? `<span class="board-coordinate board-rank" aria-hidden="true">${8 - r}</span>` : "";
+    const fileLabel = rank === 7 ? `<span class="board-coordinate board-file" aria-hidden="true">${"abcdefgh"[f]}</span>` : "";
+    squares.push(`<button type="button" class="${(rank + file) % 2 ? "dark" : "light"}${selected === square ? " selected" : ""}${target ? " target" : ""}${suggested ? " suggested" : ""}" data-square="${square}" aria-label="${label}" aria-pressed="${selected === square}">${symbols[piece] || ""}${rankLabel}${fileLabel}</button>`);
   }
   return `<div class="explorer-board" aria-label="Interactive chessboard">${squares.join("")}</div>`;
 }

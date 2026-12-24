@@ -419,6 +419,46 @@ class TrackerBrowserTests(unittest.TestCase):
         moves = self.saved_data()["gameReviews"][0]["moves"]
         self.assertEqual((moves[0]["whyPlayed"], moves[1]["takeaways"]), ("First position", "Second position"))
 
+    def test_explorer_board_square_sizes_and_coordinates(self):
+        move = {"fen": "7k/8/8/8/8/8/P7/7K w - - 0 1", "moveNumber": 1,
+                "played": "a3", "best": "a4", "line": "1. a4", "whyPlayed": "", "whyBetter": ""}
+        self.data["gameReviews"] = [
+            {"id": color, "pgn": "1. a3 1-0", "color": color, "white": "A", "black": "B",
+             "result": "1-0", "engine": "Test", "depth": 12, "moves": [copy.deepcopy(move)]}
+            for color in ("white", "black")
+        ]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.locator("#analysis-workspace-button").click()
+
+        for color, ranks, files, top_left, bottom_right in (
+            ("white", list("87654321"), list("abcdefgh"), "a8", "h1"),
+            ("black", list("12345678"), list("hgfedcba"), "h1", "a8"),
+        ):
+            with self.subTest(color=color):
+                self.page.locator("#analysis-select").select_option(color)
+                self.page.wait_for_selector(".explorer-board button")
+                for width in (1280, 390):
+                    self.page.set_viewport_size({"width": width, "height": 844})
+                    board = self.page.locator(".explorer-board")
+                    dimensions = board.locator("button").evaluate_all(
+                        "(buttons) => buttons.map((button) => { const r = button.getBoundingClientRect(); return [r.width, r.height]; })"
+                    )
+                    self.assertEqual(len(dimensions), 64)
+                    for square_width, square_height in dimensions:
+                        self.assertAlmostEqual(square_width, board.bounding_box()["width"] / 8, delta=0.1)
+                        self.assertAlmostEqual(square_height, square_width, delta=0.1)
+                buttons = board.locator("button")
+                self.assertEqual(buttons.first.get_attribute("data-square"), top_left)
+                self.assertEqual(buttons.last.get_attribute("data-square"), bottom_right)
+                self.assertEqual(board.locator(".board-rank").all_text_contents(), ranks)
+                self.assertEqual(board.locator(".board-file").all_text_contents(), files)
+
+        self.page.locator('[data-square="a2"]').click()
+        self.page.locator('[data-square="a3"]').click()
+        self.page.wait_for_function("document.querySelector('.explorer-history').textContent.includes('a3')")
+
     def test_explorer_depth_setting_and_black_evaluation(self):
         self.data["gameReviews"] = [{
             "id": "review", "pgn": "1. e4 e5 1-0", "color": "black",

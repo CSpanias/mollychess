@@ -169,6 +169,8 @@ def import_puzzle(text, pgn_position):
         except ValueError as exc:
             raise ValueError("Invalid FEN position.") from exc
     else:
+        text = re.sub(r"(?m)^([ \t]*\[[^\r\n]*\])[ \t]+(?=(?:\*|1-0|0-1|1/2-1/2)[ \t]*\r?$)",
+                      r"\1\n\n", text)
         if has_unrecognised_pgn_text(text):
             raise ValueError("Invalid PGN: unrecognised text was found.")
         stream = io.StringIO(text)

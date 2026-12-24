@@ -136,6 +136,15 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.saved_data()["sets"][0]["puzzles"]["1"],
                          "7k/P7/8/8/8/8/8/7K w - - 0 1")
 
+    def test_puzzle_import_pgn_with_inline_result(self):
+        fen = "3rrk2/R4ppB/7p/1p2N1q1/nPbP1p2/2PQ1P2/6PP/4R1K1 w - - 0 1"
+        self.page.locator(".open-puzzle").click()
+        self.page.locator("#puzzle-text").fill(f'[SetUp "1"]\n[FEN "{fen}"] *')
+        self.page.locator("#puzzle-import-form button").click()
+        self.page.get_by_text("Position saved. Check the board and side to move.").wait_for()
+        self.assertEqual(self.saved_data()["sets"][0]["puzzles"]["1"], fen)
+        self.assertEqual(self.page.locator("#puzzle-turn").inner_text(), "White to move")
+
     def test_puzzle_import_invalid_and_stale_saves_preserve_draft(self):
         self.page.locator(".open-puzzle").click()
         self.page.locator("#puzzle-text").fill("invalid position")

@@ -164,6 +164,17 @@ class AnalysisTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             import_puzzle(chess.STARTING_FEN, "middle")
 
+    def test_import_puzzle_with_result_on_fen_header_line(self):
+        fen = "3rrk2/R4ppB/7p/1p2N1q1/nPbP1p2/2PQ1P2/6PP/4R1K1 w - - 0 1"
+        for result in ("*", "1-0"):
+            pgn = f'[SetUp "1"]\n[FEN "{fen}"] {result}'
+            with self.subTest(result=result):
+                position = import_puzzle(pgn, "start")
+                self.assertEqual(position["fen"], fen)
+                self.assertEqual(position["turn"], "White")
+        with self.assertRaises(ValueError):
+            import_puzzle(f'[SetUp "1"]\n[FEN "{fen}"] junk', "start")
+
     def test_game_continuation_matches_saved_position(self):
         board = chess.Board()
         board.push_san("e4")

@@ -2,7 +2,7 @@
 
 ## Sets and cycles
 
-[The Woodpecker Method](https://www.newinchess.com/the-woodpecker-method) by Axel Smith and Hans Tikkanen contains 222 Easy exercises (1–222), 762 Intermediate exercises (223–984), and 144 Advanced exercises (985–1,128). The app does not contain the exercises.
+[The Woodpecker Method](https://www.newinchess.com/the-woodpecker-method) by Axel Smith and Hans Tikkanen contains 222 Easy exercises (1–222), 762 Intermediate exercises (223–984), and 144 Advanced exercises (985–1,128). No book positions are included; add your own.
 
 A **set** is the group of exercises you repeat. A **cycle** is one pass through that set, normally repeated for up to seven cycles.
 
@@ -26,6 +26,12 @@ For later cycles, a suggested target is half the previous cycle's actual elapsed
 ## Record an exercise
 
 When you open or reload the app, it selects the first cycle with an unscored exercise in the active set and shows the group containing that exercise. A score of zero counts as scored. If every cycle is scored, it shows the last group of the last cycle. You can still select any cycle or group manually; the app does not change your records or start dates when choosing where to open.
+
+Select **Add** in an exercise's Position column and paste a FEN or PGN, such as the text shown by Chessvision's browser extension. For a PGN, choose either its starting position (the default, including a FEN setup header if present) or its final main-line position. Select **Save position**, then verify the board and side to move: the scanner may not know whose turn it is. Correct an inaccurate FEN or PGN in the source and import it again.
+
+Select **Open** to play moves for both sides on the board. Select a piece and destination, and use **Back**, **Reset board** or **Flip board** as needed. Start and stop the existing exercise timer beside the board. The app checks whether moves are legal, but does not check the book's answer or play an opponent; compare your line with the book and record your own score. The PGN's moves are not saved as a solution.
+
+Positions belong to the exercise in that set, so they are available in all seven cycles. Replacing or removing a position affects every cycle but keeps the exercise records. They are saved locally and included in JSON backups, not XLSX exports. Moves played on the board are temporary.
 
 1. Choose the set and cycle and use the arrows to navigate groups of eight.
 2. Enter the actual date on which the exercise was attempted.

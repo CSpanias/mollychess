@@ -25,6 +25,7 @@ let reviewDraft = null;
 let reviewPositionIndex = 0;
 let analysing = false;
 let explorer = null;
+let puzzle = null;
 const legacyMotifCache = new WeakMap();
 
 const escapeHTML = (value) => String(value ?? "").replace(/[&<>"']/g, (c) =>
@@ -127,6 +128,12 @@ function validateData(data) {
           !Array.isArray(motifs) || motifs.some((motif) => typeof motif !== "string" || !motif.trim()) ||
           new Set(motifs.map((motif) => motif.toLowerCase())).size !== motifs.length))) {
       throw new Error("Backup contains invalid puzzle motifs.");
+    }
+    if (set.puzzles !== undefined && (!set.puzzles || typeof set.puzzles !== "object" || Array.isArray(set.puzzles) ||
+        Object.entries(set.puzzles).some(([position, fen]) => !/^[1-9]\d*$/.test(position) ||
+          Number(position) < set.first || Number(position) > set.last ||
+          typeof fen !== "string" || !fen.trim() || fen.length > 120))) {
+      throw new Error("Backup contains invalid puzzle positions.");
     }
     setIds.add(set.id);
     const cycleIds = new Set(set.cycles.map((c) => c.cycle));
@@ -668,6 +675,7 @@ function trainingStats(items) {
   return {scored, timed, points, missing, maximum, seconds: timed.reduce((s, e) => s + e.seconds, 0)};
 }
 function renderTraining() {
+  closePuzzle();
   $("#set-select").innerHTML = state.sets.map((set) => {
     const start = set.cycles.find((c) => c.cycle === 1)?.start || "not scheduled";
     const scored = set.exercises.filter((e) => e.score !== null).length;
@@ -720,6 +728,7 @@ function renderExercises(items) {
     const options = motifOptions(selectedSet(), selected);
     return `<tr data-position="${e.position}">
     <td class="exercise-number">#${e.position}</td>
+    <td><button type="button" class="button secondary open-puzzle" aria-label="Open puzzle ${e.position}">${selectedSet().puzzles?.[e.position] ? "Open" : "Add"}</button></td>
     <td><input data-field="date" type="date" aria-label="Exercise ${e.position} date" value="${escapeHTML(e.date)}"></td>
     <td><input data-field="seconds" type="number" min="0" step="1" aria-label="Exercise ${e.position} solve seconds" value="${escapeHTML(e.seconds ?? "")}"></td>
     <td><input data-field="score" type="number" min="0" step="1" aria-label="Exercise ${e.position} score" value="${escapeHTML(e.score ?? "")}"></td>
@@ -733,6 +742,9 @@ function updatePuzzleTimer() {
   timer.input.value = Math.min(timer.limit, Math.round(total));
   const remaining = Math.max(0, Math.ceil(timer.limit - total));
   timer.display.textContent = `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")} left`;
+  if (puzzle && puzzle.number === Number(timer.button.closest("tr").dataset.position)) {
+    $("#puzzle-remaining").textContent = timer.display.textContent;
+  }
   if (total >= timer.limit) stopPuzzleTimer(true);
 }
 function schedulePuzzleAlarm(activeTimer) {
@@ -784,7 +796,12 @@ function stopPuzzleTimer(expired = false) {
   } else {
     display.textContent = "";
   }
+  if (puzzle && puzzle.number === Number(button.closest("tr").dataset.position)) {
+    $("#puzzle-timer").textContent = "Start";
+    $("#puzzle-remaining").textContent = display.textContent;
+  }
 }
+function dirtyPuzzleInput() { return !!puzzle && !!$("#puzzle-text").value.trim(); }
 function dirtyExerciseRows() {
   return [...$("#exercise-rows").querySelectorAll("tr")].some((row) => {
     const item = selectedSet().exercises.find((e) => e.cycle === cycleNo && e.position === Number(row.dataset.position));
@@ -798,7 +815,72 @@ function dirtyExerciseRows() {
 }
 function canLeaveGroup() {
   if (timer) { notify("Stop the exercise timer before leaving this group.", true); return false; }
+  if (dirtyPuzzleInput() && !window.confirm("Discard the unsaved puzzle import?")) return false;
   return !dirtyExerciseRows() || window.confirm("Discard unsaved exercise edits? Save exercises first to keep them.");
+}
+function closePuzzle() {
+  puzzle?.controller?.abort();
+  puzzle = null;
+  $("#puzzle-panel").hidden = true;
+  $("#puzzle-text").value = "";
+}
+function renderPuzzle() {
+  if (!puzzle) return;
+  const position = puzzle.position;
+  $("#puzzle-board").innerHTML = position ? explorerBoard(position, puzzle.color, puzzle.selected, "") : "";
+  $("#puzzle-turn").textContent = position ? (position.result ? `Game over: ${position.result}` : `${position.turn} to move`) : "No position saved.";
+  $("#puzzle-history").textContent = puzzle.history.length > 1
+    ? `Moves: ${puzzle.history.slice(1).map((item) => item.san).join(" ")}` : puzzle.history.length ? "Starting position" : "";
+  $("#puzzle-panel").querySelector('[data-puzzle-action="back"]').disabled = !position || puzzle.history.length < 2;
+  $("#puzzle-panel").querySelector('[data-puzzle-action="reset"]').disabled = !position || puzzle.history.length < 2;
+  $("#puzzle-panel").querySelector('[data-puzzle-action="flip"]').disabled = !position;
+  $("#puzzle-remove").hidden = !selectedSet().puzzles?.[puzzle.number];
+}
+async function loadPuzzle(history, move = null) {
+  const current = puzzle;
+  current.controller?.abort();
+  const controller = new AbortController();
+  current.controller = controller;
+  $("#puzzle-status").textContent = "Loading position…";
+  $("#puzzle-status").classList.remove("error-text");
+  try {
+    const moves = history.slice(1).map((item) => item.uci);
+    if (move) moves.push(move);
+    const response = await request("/api/explore-position", {fen: history[0].fen, moves}, controller.signal);
+    const position = await response.json();
+    if (puzzle !== current || controller.signal.aborted) return;
+    current.position = position;
+    current.selected = "";
+    current.history = move ? [...history, {fen: position.fen, san: position.san, uci: move}] : history;
+    renderPuzzle();
+    $("#puzzle-status").textContent = "";
+  } catch (error) {
+    if (error.name !== "AbortError" && puzzle === current) {
+      $("#puzzle-status").textContent = `Unable to load position: ${error.message}`;
+      $("#puzzle-status").classList.add("error-text");
+    }
+  }
+}
+function openPuzzle(number) {
+  if (timer && Number(timer.button.closest("tr").dataset.position) !== number) {
+    notify("Stop the current exercise timer before opening another puzzle.", true); return;
+  }
+  if (dirtyPuzzleInput() && !window.confirm("Discard the unsaved puzzle import?")) return;
+  closePuzzle();
+  const fen = selectedSet().puzzles?.[number];
+  puzzle = {number, color: fen?.split(" ")[1] === "b" ? "black" : "white",
+    position: null, selected: "", history: fen ? [{fen, san: ""}] : [], controller: null};
+  $("#puzzle-title").textContent = `Exercise ${number}`;
+  $("#puzzle-panel").hidden = false;
+  $("#puzzle-import").open = !fen;
+  $("#puzzle-pgn-position").value = "start";
+  $("#puzzle-status").textContent = "";
+  $("#puzzle-status").classList.remove("error-text");
+  const row = $(`#exercise-rows tr[data-position="${number}"]`);
+  $("#puzzle-timer").textContent = timer ? "Stop" : "Start";
+  $("#puzzle-remaining").textContent = row.querySelector(".timer-remaining").textContent;
+  renderPuzzle();
+  if (fen) loadPuzzle(puzzle.history);
 }
 function dirtyCycle() {
   const cycle = chosenCycle();
@@ -1020,6 +1102,7 @@ function exportFilename(kind, extension) {
 function registerEvents() {
   for (const button of document.querySelectorAll("button")) button.dataset.label = button.textContent;
   for (const tab of document.querySelectorAll('[aria-label="App sections"] .tab')) tab.addEventListener("click", () => {
+    if (analysing) return;
     if (tab.dataset.tab !== "training" && (!canLeaveGroup() || !canLeaveCycle())) return;
     if (tab.dataset.tab !== "training") renderTraining();
     for (const item of document.querySelectorAll('[aria-label="App sections"] .tab')) {
@@ -1400,7 +1483,7 @@ function registerEvents() {
       if (state.sets.length <= 1) throw new Error("At least one set must remain.");
       if (select.disabled || select.value !== state.activeSetId) throw new Error("Wait for the selected set to finish loading.");
       if (timer) throw new Error("Stop the exercise timer before deleting a set.");
-      if (dirtyExerciseRows() || dirtyCycle()) throw new Error("Save or discard unsaved edits before deleting a set.");
+      if (dirtyExerciseRows() || dirtyCycle() || dirtyPuzzleInput()) throw new Error("Save or discard unsaved edits before deleting a set.");
       const set = selectedSet();
       const start = set.cycles.find((c) => c.cycle === 1)?.start || "not scheduled";
       const scored = set.exercises.filter((e) => e.score !== null).length;
@@ -1456,6 +1539,109 @@ function registerEvents() {
   $("#prev-group").addEventListener("click", () => { if (canLeaveGroup() && canLeaveCycle()) { groupNo--; renderTraining(); } });
   $("#next-group").addEventListener("click", () => { if (canLeaveGroup() && canLeaveCycle()) { groupNo++; renderTraining(); } });
   $("#exercise-rows").addEventListener("click", (event) => {
+    const button = event.target.closest(".open-puzzle");
+    if (button) openPuzzle(Number(button.closest("tr").dataset.position));
+  });
+  $("#puzzle-close").addEventListener("click", () => {
+    if (timer) { notify("Stop the exercise timer before closing the puzzle.", true); return; }
+    if (dirtyPuzzleInput() && !window.confirm("Discard the unsaved puzzle import?")) return;
+    closePuzzle();
+  });
+  $("#puzzle-timer").addEventListener("click", () => {
+    if (puzzle) $(`#exercise-rows tr[data-position="${puzzle.number}"] .timer-button`).click();
+  });
+  $("#puzzle-panel").addEventListener("click", (event) => {
+    if (!puzzle?.position || analysing) return;
+    const action = event.target.closest("[data-puzzle-action]")?.dataset.puzzleAction;
+    if (action === "flip") {
+      puzzle.color = puzzle.color === "white" ? "black" : "white";
+      renderPuzzle(); return;
+    }
+    if (action === "back" || action === "reset") {
+      const history = action === "back" ? puzzle.history.slice(0, -1) : puzzle.history.slice(0, 1);
+      if (history.length) loadPuzzle(history);
+      return;
+    }
+    const square = event.target.closest("#puzzle-board [data-square]")?.dataset.square;
+    if (!square) return;
+    const candidates = puzzle.position.moves.filter((move) => move.slice(0, 4) === puzzle.selected + square);
+    if (candidates.length) {
+      let move = candidates[0];
+      if (candidates.length > 1) {
+        const promotion = window.prompt("Promote to queen, rook, bishop, or knight (q, r, b, n):", "q");
+        if (promotion === null) return;
+        move = candidates.find((candidate) => candidate[4] === promotion.trim().toLowerCase());
+        if (!move) {
+          $("#puzzle-status").textContent = "Choose q, r, b, or n for promotion.";
+          $("#puzzle-status").classList.add("error-text");
+          return;
+        }
+      }
+      loadPuzzle(puzzle.history, move);
+    } else {
+      puzzle.selected = puzzle.position.moves.some((move) => move.startsWith(square)) ? square : "";
+      renderPuzzle();
+      $(`#puzzle-board [data-square="${square}"]`).focus();
+    }
+  });
+  $("#puzzle-import-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!puzzle || analysing) return;
+    if (timer) { notify("Stop the exercise timer before changing a puzzle position.", true); return; }
+    if (selectedSet().puzzles?.[puzzle.number] &&
+        !window.confirm("Replace this position in all cycles of this set?")) return;
+    const button = event.submitter, current = puzzle;
+    analysing = true; $("#training").inert = true;
+    setBusy(button, true, "Saving…");
+    try {
+      const response = await request("/api/import-puzzle", {
+        text: $("#puzzle-text").value, pgnPosition: $("#puzzle-pgn-position").value,
+      });
+      const position = await response.json(), next = clone(state);
+      (selectedSet(next).puzzles ||= {})[current.number] = position.fen;
+      await persist(next);
+      current.controller?.abort();
+      current.position = position; current.color = position.turn === "Black" ? "black" : "white";
+      current.selected = ""; current.history = [{fen: position.fen, san: ""}];
+      $("#puzzle-text").value = "";
+      $("#puzzle-import").open = false;
+      $(`#exercise-rows tr[data-position="${current.number}"] .open-puzzle`).textContent = "Open";
+      $("#puzzle-status").textContent = "Position saved. Check the board and side to move.";
+      $("#puzzle-status").classList.remove("error-text");
+      renderPuzzle();
+    } catch (error) {
+      $("#puzzle-status").textContent = error.message;
+      $("#puzzle-status").classList.add("error-text");
+    } finally {
+      analysing = false; $("#training").inert = false; setBusy(button, false);
+    }
+  });
+  $("#puzzle-remove").addEventListener("click", async (event) => {
+    if (!puzzle || analysing) return;
+    if (timer) { notify("Stop the exercise timer before changing a puzzle position.", true); return; }
+    if (!window.confirm("Remove this position from all cycles of this set? Exercise records will be kept.")) return;
+    const button = event.currentTarget, current = puzzle;
+    analysing = true; $("#training").inert = true;
+    button.dataset.label = button.textContent; setBusy(button, true, "Removing…");
+    try {
+      const next = clone(state);
+      delete selectedSet(next).puzzles[current.number];
+      await persist(next);
+      current.controller?.abort();
+      current.position = null; current.selected = ""; current.history = [];
+      $(`#exercise-rows tr[data-position="${current.number}"] .open-puzzle`).textContent = "Add";
+      $("#puzzle-import").open = true;
+      $("#puzzle-status").textContent = "Position removed.";
+      $("#puzzle-status").classList.remove("error-text");
+      renderPuzzle();
+    } catch (error) {
+      $("#puzzle-status").textContent = error.message;
+      $("#puzzle-status").classList.add("error-text");
+    } finally {
+      analysing = false; $("#training").inert = false; setBusy(button, false);
+    }
+  });
+  $("#exercise-rows").addEventListener("click", (event) => {
     const button = event.target.closest(".add-motif");
     if (!button) return;
     const row = button.closest("tr"), input = row.querySelector(".custom-motif"), value = input.value.trim();
@@ -1473,12 +1659,17 @@ function registerEvents() {
   $("#exercise-rows").addEventListener("click", (event) => {
     const button = event.target.closest(".timer-button");
     if (!button) return;
+    const number = Number(button.closest("tr").dataset.position);
     const input = button.closest("tr").querySelector('[data-field="seconds"]');
     if (timer && timer.button !== button) { notify("Stop the current exercise timer first.", true); return; }
     if (timer) {
       updatePuzzleTimer();
       if (timer) stopPuzzleTimer();
       return;
+    }
+    if ((puzzle && puzzle.number !== number) || (!puzzle && selectedSet().puzzles?.[number])) {
+      openPuzzle(number);
+      if (puzzle?.number !== number) return;
     }
     try {
       const startValue = readNumber(input, 0) ?? 0;
@@ -1492,6 +1683,7 @@ function registerEvents() {
       $("#puzzle-limit").disabled = true;
       button.textContent = "Stop";
       button.setAttribute("aria-label", `Stop timer for exercise ${button.closest("tr").dataset.position}`);
+      if (puzzle && puzzle.number === Number(button.closest("tr").dataset.position)) $("#puzzle-timer").textContent = "Stop";
       schedulePuzzleAlarm(timer);
       updatePuzzleTimer();
     } catch (error) { notify(error.message, true); }
@@ -1531,6 +1723,7 @@ function registerEvents() {
     const button = event.currentTarget;
     try {
       if (timer) throw new Error("Stop the exercise timer before saving.");
+      if (dirtyPuzzleInput()) throw new Error("Save or clear the puzzle import before saving exercises.");
       if (!canLeaveCycle()) return;
       const next = clone(state);
       for (const row of $("#exercise-rows").querySelectorAll("tr")) {
@@ -1589,12 +1782,12 @@ function registerEvents() {
     $("#games-from").required = !e.target.checked;
   });
   $("#backup-button").addEventListener("click", () => {
-    if (timer || analysing || dirtyReview() || dirtyJournal() || dirtyExerciseRows() || dirtyCycle()) { notify("Save your changes and stop any timer before exporting.", true); return; }
+    if (timer || analysing || dirtyReview() || dirtyJournal() || dirtyExerciseRows() || dirtyCycle() || dirtyPuzzleInput()) { notify("Save your changes and stop any timer before exporting.", true); return; }
     download(new Blob([JSON.stringify(state, null, 2)], {type: "application/json"}), exportFilename("backup", "json"));
   });
   $("#export-button").addEventListener("click", async (event) => {
     const button = event.currentTarget;
-    try { if (timer || analysing || dirtyReview() || dirtyJournal() || dirtyExerciseRows() || dirtyCycle()) throw new Error("Save your changes and stop any timer before exporting."); const filename = exportFilename("export", "xlsx"); setBusy(button, true, "Exporting…"); const response = await request("/api/export-workbook", state); download(await response.blob(), filename); notify("XLSX exported."); }
+    try { if (timer || analysing || dirtyReview() || dirtyJournal() || dirtyExerciseRows() || dirtyCycle() || dirtyPuzzleInput()) throw new Error("Save your changes and stop any timer before exporting."); const filename = exportFilename("export", "xlsx"); setBusy(button, true, "Exporting…"); const response = await request("/api/export-workbook", state); download(await response.blob(), filename); notify("XLSX exported."); }
     catch (error) { notify(error.message, true); } finally { setBusy(button, false); }
   });
   $("#restore-form").addEventListener("submit", async (event) => {
@@ -1645,5 +1838,5 @@ async function main() {
 }
 main();
 window.addEventListener("beforeunload", (event) => {
-  if (timer || analysing || (state && (dirtyReview() || dirtyJournal() || dirtyExerciseRows() || dirtyCycle()))) { event.preventDefault(); event.returnValue = ""; }
+  if (timer || analysing || (state && (dirtyReview() || dirtyJournal() || dirtyExerciseRows() || dirtyCycle() || dirtyPuzzleInput()))) { event.preventDefault(); event.returnValue = ""; }
 });

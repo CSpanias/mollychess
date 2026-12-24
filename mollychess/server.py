@@ -43,6 +43,13 @@ def review_candidate(best_score, played_score):
     return None
 
 
+def has_unrecognised_pgn_text(pgn):
+    text = re.sub(r"(?m)^\s*\[[^\n]*\]\s*$|^\s*%[^\n]*|;[^\n]*|\{[^}]*\}", " ", pgn)
+    text = re.sub(r"\d+\.(?:\.\.)?|\.\.\.|e\.p\.", " ", text)
+    text = chess.pgn.MOVETEXT_REGEX.sub(" ", text)
+    return bool(re.sub(r"[\s+#]", "", text))
+
+
 def analyse_game(pgn, color, engine_path, depth=EXPLORER_DEPTH):
     if not isinstance(pgn, str) or not pgn.strip() or len(pgn) > 30000:
         raise ValueError("Paste one completed PGN game of at most 30,000 characters.")
@@ -50,10 +57,7 @@ def analyse_game(pgn, color, engine_path, depth=EXPLORER_DEPTH):
         raise ValueError("Choose White or Black.")
     if type(depth) is not int or not 1 <= depth <= MAX_EXPLORER_DEPTH:
         raise ValueError(f"Analysis depth must be an integer from 1 to {MAX_EXPLORER_DEPTH}.")
-    text = re.sub(r"(?m)^\s*\[[^\n]*\]\s*$|^\s*%[^\n]*|;[^\n]*|\{[^}]*\}", " ", pgn)
-    text = re.sub(r"\d+\.(?:\.\.)?|\.\.\.|e\.p\.", " ", text)
-    text = chess.pgn.MOVETEXT_REGEX.sub(" ", text)
-    if re.sub(r"[\s+#]", "", text):
+    if has_unrecognised_pgn_text(pgn):
         raise ValueError("Enter one valid PGN game; unrecognised text was found.")
     stream = io.StringIO(pgn)
     game = chess.pgn.read_game(stream)
@@ -151,6 +155,40 @@ def exploration_position(fen, moves):
         "moves": [] if outcome else [item.uci() for item in board.legal_moves],
         "result": board.result() if outcome else None,
     }
+
+
+def import_puzzle(text, pgn_position):
+    if not isinstance(text, str) or not text.strip() or len(text) > 30000:
+        raise ValueError("Paste a FEN or one PGN of at most 30,000 characters.")
+    if pgn_position not in ("start", "end"):
+        raise ValueError("Choose the starting or final PGN position.")
+    text = text.strip()
+    if not text.startswith("[") and "/" in text.split()[0]:
+        try:
+            board = chess.Board(text)
+        except ValueError as exc:
+            raise ValueError("Invalid FEN position.") from exc
+    else:
+        if has_unrecognised_pgn_text(text):
+            raise ValueError("Invalid PGN: unrecognised text was found.")
+        stream = io.StringIO(text)
+        try:
+            game = chess.pgn.read_game(stream)
+            if not game or game.errors or chess.pgn.read_game(stream):
+                raise ValueError("Enter one valid PGN.")
+            if game.headers.get("Variant", "Standard").lower() not in ("standard", "chess", "normal"):
+                raise ValueError("Only standard chess positions are supported.")
+            board = game.board()
+            if not board.is_valid():
+                raise ValueError("Invalid starting position in PGN.")
+            if pgn_position == "end":
+                for move in game.mainline_moves():
+                    board.push(move)
+        except (ValueError, IndexError) as exc:
+            raise ValueError(f"Invalid PGN: {exc}") from exc
+    if not board.is_valid():
+        raise ValueError("Invalid chess position. Check the pieces and side to move.")
+    return exploration_position(board.fen(), [])
 
 
 def describe_move(board, move):
@@ -469,6 +507,10 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(body, dict):
                     raise ValueError("Invalid position request.")
                 return self.send_json(200, exploration_position(body.get("fen"), body.get("moves")))
+            if self.path == "/api/import-puzzle":
+                if not isinstance(body, dict):
+                    raise ValueError("Invalid puzzle request.")
+                return self.send_json(200, import_puzzle(body.get("text"), body.get("pgnPosition")))
             if self.path == "/api/game-continuation":
                 if not isinstance(body, dict):
                     raise ValueError("Invalid game request.")

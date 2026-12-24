@@ -2,7 +2,7 @@
 
 MollyChess is a local-first tool for recording repeated chess exercise cycles, exploring public Chess.com Rapid results, reviewing completed games, and keeping study notes. Use the top navigation to open Woodpecker Tracker, Game Analysis or Chess Journal. Record training directly in the browser, then export a spreadsheet or backup from the Woodpecker Tracker workspace when needed.
 
-The app does not contain chess exercises. Use your own legally obtained training material, such as [The Woodpecker Method](https://www.newinchess.com/the-woodpecker-method) by Axel Smith and Hans Tikkanen.
+No chess exercises are included. Add positions from your own legally obtained training material, such as [The Woodpecker Method](https://www.newinchess.com/the-woodpecker-method) by Axel Smith and Hans Tikkanen.
 
 ## Features
 

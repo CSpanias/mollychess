@@ -13,7 +13,7 @@ import chess
 import chess.engine
 from openpyxl import load_workbook
 
-from mollychess.server import Handler, analyse_game, default_data_path, exploration_position, export_workbook, game_continuation, main, review_candidate, score_details, stream_position
+from mollychess.server import Handler, analyse_game, default_data_path, exploration_position, export_workbook, game_continuation, import_puzzle, main, review_candidate, score_details, stream_position
 
 
 class AnalysisTests(unittest.TestCase):
@@ -143,6 +143,26 @@ class AnalysisTests(unittest.TestCase):
         self.assertTrue(promotion["fen"].startswith("N6k/"))
         mate = exploration_position(chess.STARTING_FEN, ["f2f3", "e7e5", "g2g4", "d8h4"])
         self.assertEqual(mate["result"], "0-1")
+
+    def test_import_puzzle_fen_and_pgn_positions(self):
+        fen = "7k/P7/8/8/8/8/8/7K w - - 0 1"
+        self.assertEqual(import_puzzle(fen, "start")["fen"], fen)
+        pgn = '[SetUp "1"]\n[FEN "7k/P7/8/8/8/8/8/7K w - - 0 1"]\n\n1. a8=Q+ Kh7 *'
+        self.assertEqual(import_puzzle(pgn, "start")["fen"], fen)
+        final = import_puzzle(pgn, "end")
+        self.assertTrue(final["fen"].startswith("Q7/7k/"))
+        self.assertEqual(final["turn"], "White")
+        self.assertEqual(import_puzzle("1. e4 e5 *", "end")["fen"],
+                         exploration_position(chess.STARTING_FEN, ["e2e4", "e7e5"])["fen"])
+
+    def test_import_puzzle_rejects_bad_input_and_multiple_games(self):
+        for text in ("", "not a position", "8/8/8/8/8/8/8/8 w - - 0 1",
+                     "1. e4 Qz9 *", "1. e4 *\n\n1. d4 *",
+                     '[Variant "Chess960"]\n\n*'):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                import_puzzle(text, "start")
+        with self.assertRaises(ValueError):
+            import_puzzle(chess.STARTING_FEN, "middle")
 
     def test_game_continuation_matches_saved_position(self):
         board = chess.Board()

@@ -781,7 +781,7 @@ function exportFilename(kind, extension) {
     if ([...parts, part].join("-").length > 160) { parts.push("more"); break; }
     parts.push(part);
   }
-  return `woodpecker-${kind}-${stamp}-${parts.join("-") || "no-scored"}-C${cycleNo}.${extension}`;
+  return `mollychess-${kind}-${stamp}-${parts.join("-") || "no-scored"}-C${cycleNo}.${extension}`;
 }
 
 function registerEvents() {

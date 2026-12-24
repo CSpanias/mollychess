@@ -10,20 +10,20 @@ Requires Python 3.10+ and [uv](https://docs.astral.sh/uv/). In the project direc
 
 ```sh
 uv tool install .
-woodpecker-tracker
+mollychess
 ```
 
 Open the address printed by the command. Keep the terminal running while using the app, and press Ctrl+C to stop it. To change the port or data location:
 
 ```sh
-woodpecker-tracker --port 8765 --data-dir YOUR_DATA_DIRECTORY
+mollychess --port 8765 --data-dir YOUR_DATA_DIRECTORY
 ```
 
-By default, records are stored in `~/.woodpecker-tracker/tracker.json`, outside the repository. The server listens only on the local loopback interface. It is not designed to be exposed to the internet or shared by multiple users.
+By default, records are stored in `~/.mollychess/tracker.json`, outside the repository. Stop the old app before launching MollyChess: on first launch, existing default records are copied from `~/.woodpecker-tracker/tracker.json` if the new file does not exist. The original remains as a backup; avoid using both apps afterward. If you used `--data-dir`, continue using the same directory explicitly. The server listens only on the local loopback interface. It is not designed to be exposed to the internet or shared by multiple users.
 
 To update an installed version from the local checkout, run `uv tool install --force .`. If the executable is not on your path, follow uv's setup instructions or run it from uv's tool bin directory.
 
-For Game Analysis, install [Stockfish](https://stockfishchess.org/download/) separately and put its executable on your PATH, or start the app with `woodpecker-tracker --engine "PATH_TO_STOCKFISH"`. The engine runs locally.
+For Game Analysis, install [Stockfish](https://stockfishchess.org/download/) separately and put its executable on your PATH, or start the app with `mollychess --engine "PATH_TO_STOCKFISH"`. The engine runs locally.
 
 For detailed instructions, see the [documentation](docs/index.md). To build the MkDocs site locally:
 

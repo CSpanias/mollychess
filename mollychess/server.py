@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local server and XLSX exporter for Woodpecker Tracker."""
+"""Local server and XLSX exporter for MollyChess."""
 
 import argparse
 import hashlib
@@ -337,7 +337,7 @@ class Handler(BaseHTTPRequestHandler):
                 result = export_workbook(body)
                 self.send_response(200)
                 self.send_header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-                self.send_header("Content-Disposition", 'attachment; filename="woodpecker-export.xlsx"')
+                self.send_header("Content-Disposition", 'attachment; filename="mollychess-export.xlsx"')
                 self.send_header("Content-Length", str(len(result)))
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
@@ -365,13 +365,44 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(500, {"error": f"Chess engine failed: {exc}"})
 
 
+def default_data_path(home):
+    legacy = home / ".woodpecker-tracker" / "tracker.json"
+    target = home / ".mollychess" / "tracker.json"
+    if not legacy.exists() or target.exists():
+        return target, False
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=".migration-", suffix=".tmp", dir=target.parent)
+    try:
+        with os.fdopen(fd, "wb") as output:
+            with legacy.open("rb") as source:
+                shutil.copyfileobj(source, output)
+            output.flush()
+            os.fsync(output.fileno())
+        try:
+            os.link(temporary, target)
+        except FileExistsError:
+            return target, False
+        return target, True
+    finally:
+        os.unlink(temporary)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--data-dir", type=Path, default=Path.home() / ".woodpecker-tracker")
+    parser.add_argument("--data-dir", type=Path, help="Directory for records (default: ~/.mollychess)")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--engine", help="Path to a local Stockfish executable (default: stockfish on PATH)")
     args = parser.parse_args()
-    data_path = args.data_dir.expanduser().resolve() / "tracker.json"
+    try:
+        if args.data_dir is None:
+            data_path, migrated = default_data_path(Path.home())
+            if migrated:
+                print("Copied existing Woodpecker Tracker records to ~/.mollychess. The original remains in place; stop using the old app to avoid diverging records.", flush=True)
+        else:
+            data_path = args.data_dir.expanduser().resolve() / "tracker.json"
+    except OSError as exc:
+        print(f"Could not migrate existing records: {exc}", file=sys.stderr)
+        return 1
     Handler.data_path = data_path
     Handler.engine_path = args.engine or shutil.which("stockfish")
     try:
@@ -380,7 +411,7 @@ def main():
         print(f"Could not start server: {exc}", file=sys.stderr)
         return 1
     server.state_lock = threading.Lock()
-    print(f"Woodpecker Tracker: http://127.0.0.1:{server.server_port}/", flush=True)
+    print(f"MollyChess: http://127.0.0.1:{server.server_port}/", flush=True)
     print(f"Local data: {data_path}", flush=True)
     try:
         server.serve_forever()

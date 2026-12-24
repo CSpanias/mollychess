@@ -4,6 +4,8 @@
 
 The local Python server writes `tracker.json` in its data directory, outside the source repository by default. Keep using the same `--data-dir` when restarting, or the app will appear empty.
 
+The default directory is `~/.mollychess`. On first launch, if no records exist there, MollyChess copies the old default `~/.woodpecker-tracker/tracker.json` and leaves the original untouched. Stop the old app before migration and avoid using it afterward. An existing MollyChess file is never overwritten, and custom data directories are not automatically migrated.
+
 Records are local and unencrypted. Anyone who can access that directory or the local service may be able to read or change them. The service listens on the loopback interface and is not designed to be exposed publicly.
 
 ## Backups and exports

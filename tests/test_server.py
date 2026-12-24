@@ -13,7 +13,7 @@ import chess
 import chess.engine
 from openpyxl import load_workbook
 
-from woodpecker_tracker.server import Handler, analyse_game, exploration_position, export_workbook, stream_position
+from mollychess.server import Handler, analyse_game, default_data_path, exploration_position, export_workbook, main, stream_position
 
 
 class AnalysisTests(unittest.TestCase):
@@ -35,7 +35,7 @@ class AnalysisTests(unittest.TestCase):
                 score = 0 if root_moves is None else -board.ply() * 10
                 return {"pv": [move], "score": chess.engine.PovScore(chess.engine.Cp(score), board.turn)}
 
-        with patch("woodpecker_tracker.server.chess.engine.SimpleEngine.popen_uci", return_value=FakeEngine()):
+        with patch("mollychess.server.chess.engine.SimpleEngine.popen_uci", return_value=FakeEngine()):
             result = analyse_game(self.pgn, "black", "engine")
         self.assertEqual(result["engine"], "Test engine")
         self.assertEqual([move["ply"] for move in result["moves"]], [6, 4, 2])
@@ -118,7 +118,7 @@ class AnalysisTests(unittest.TestCase):
 
         engine = FakeEngine()
         handler = FakeHandler(io.BytesIO())
-        with patch("woodpecker_tracker.server.chess.engine.SimpleEngine.popen_uci", return_value=engine):
+        with patch("mollychess.server.chess.engine.SimpleEngine.popen_uci", return_value=engine):
             stream_position(handler, chess.STARTING_FEN, [], "engine")
         line = json.loads(handler.wfile.getvalue())
         self.assertEqual((handler.status, engine.multipv, line["move"], line["cp"]), (200, 3, "e2e4", 42))
@@ -130,7 +130,7 @@ class AnalysisTests(unittest.TestCase):
                 raise BrokenPipeError()
 
         engine = FakeEngine()
-        with patch("woodpecker_tracker.server.chess.engine.SimpleEngine.popen_uci", return_value=engine):
+        with patch("mollychess.server.chess.engine.SimpleEngine.popen_uci", return_value=engine):
             stream_position(FakeHandler(Disconnected()), chess.STARTING_FEN, [], "engine")
         self.assertTrue(engine.closed)
         self.assertTrue(engine.quit_called)
@@ -265,6 +265,72 @@ class ServerTests(unittest.TestCase):
         with self.assertRaises(urllib.error.HTTPError) as rejected:
             urllib.request.urlopen(req)
         self.assertEqual(rejected.exception.code, 400)
+
+
+class DataMigrationTests(unittest.TestCase):
+    def test_copies_legacy_records_once_without_overwriting(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            legacy = home / ".woodpecker-tracker" / "tracker.json"
+            legacy.parent.mkdir()
+            legacy.write_bytes(b'{"version":2,"original":true}')
+            target, migrated = default_data_path(home)
+            self.assertTrue(migrated)
+            self.assertEqual(target, home / ".mollychess" / "tracker.json")
+            self.assertEqual(target.read_bytes(), legacy.read_bytes())
+            target.write_bytes(b'{"version":2,"new":true}')
+            self.assertEqual(default_data_path(home), (target, False))
+            self.assertEqual(target.read_bytes(), b'{"version":2,"new":true}')
+            self.assertEqual(legacy.read_bytes(), b'{"version":2,"original":true}')
+
+    def test_fresh_install_does_not_create_records(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            target, migrated = default_data_path(home)
+            self.assertEqual(target, home / ".mollychess" / "tracker.json")
+            self.assertFalse(migrated)
+            self.assertFalse(target.exists())
+
+    def test_concurrent_migration_does_not_overwrite_winner(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            legacy = home / ".woodpecker-tracker" / "tracker.json"
+            legacy.parent.mkdir()
+            legacy.write_bytes(b"old records")
+            target = home / ".mollychess" / "tracker.json"
+
+            def publish_first(temporary, destination):
+                target.write_bytes(b"new records")
+                raise FileExistsError(destination)
+
+            with patch("mollychess.server.os.link", side_effect=publish_first):
+                self.assertEqual(default_data_path(home), (target, False))
+            self.assertEqual(target.read_bytes(), b"new records")
+            self.assertEqual(list(target.parent.iterdir()), [target])
+
+    def test_custom_data_directory_does_not_trigger_default_migration(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch("sys.argv", ["mollychess", "--data-dir", directory]), \
+                 patch("mollychess.server.default_data_path") as migrate, \
+                 patch("mollychess.server.ThreadingHTTPServer") as server, \
+                 patch.object(Handler, "data_path"), patch.object(Handler, "engine_path"), \
+                 patch("sys.stdout", new_callable=io.StringIO):
+                server.return_value.serve_forever.side_effect = KeyboardInterrupt
+                self.assertEqual(main(), 0)
+                self.assertEqual(Handler.data_path, Path(directory).resolve() / "tracker.json")
+                migrate.assert_not_called()
+
+    def test_migration_error_does_not_create_partial_records(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            legacy = home / ".woodpecker-tracker" / "tracker.json"
+            legacy.parent.mkdir()
+            legacy.write_bytes(b"records")
+            with patch("mollychess.server.os.link", side_effect=OSError("cannot publish")):
+                with self.assertRaisesRegex(OSError, "cannot publish"):
+                    default_data_path(home)
+            self.assertEqual(legacy.read_bytes(), b"records")
+            self.assertEqual(list((home / ".mollychess").iterdir()), [])
 
 
 if __name__ == "__main__":

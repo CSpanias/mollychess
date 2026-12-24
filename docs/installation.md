@@ -10,9 +10,9 @@
 ## Install with uv
 
 ```bash
-uv tool install git+https://github.com/CSpanias/woodpecker-tracker
-woodpecker-tracker --help
-woodpecker-tracker
+uv tool install git+https://github.com/CSpanias/mollychess
+mollychess --help
+mollychess
 ```
 
 Open the address printed in the terminal. Keep the command running while using the app and press `Ctrl+C` to stop it. If the command is not found, follow uv's guidance to add its tool bin directory to your path.
@@ -20,16 +20,16 @@ Open the address printed in the terminal. Keep the command running while using t
 To update:
 
 ```bash
-uv tool upgrade woodpecker-tracker
+uv tool upgrade mollychess
 ```
 
 ## Development installation
 
 ```bash
-git clone https://github.com/CSpanias/woodpecker-tracker
-cd woodpecker-tracker
+git clone https://github.com/CSpanias/mollychess
+cd mollychess
 uv tool install .
-woodpecker-tracker
+mollychess
 ```
 
 After changing source files, reinstall the local tool with `uv tool install --force .`.
@@ -41,10 +41,10 @@ Run the tool inside WSL and open its printed local address from Windows. If your
 ## Options
 
 ```bash
-woodpecker-tracker --port 8765 --data-dir YOUR_DATA_DIRECTORY
+mollychess --port 8765 --data-dir YOUR_DATA_DIRECTORY
 ```
 
-The default port is `8765`. By default, data is stored under `~/.woodpecker-tracker`. A custom data directory lets you keep the records outside your project folder. Use the same directory each time you start the app.
+The default port is `8765`. By default, data is stored under `~/.mollychess`. Stop the old app before launching MollyChess. If the new default file does not exist, the app copies the previous `~/.woodpecker-tracker/tracker.json` there on first launch and leaves the original in place. If both files already exist, the new file is used unchanged. Avoid using the old app afterward to prevent the copies diverging. A custom data directory is not migrated; continue using the same `--data-dir` each time.
 
 ## Documentation and tests
 

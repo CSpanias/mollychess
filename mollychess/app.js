@@ -224,14 +224,35 @@ function explorerStatus(message, error = false, active = false, depth = "") {
 function evaluationLabel(info, color) {
   const sign = color === "white" ? 1 : -1;
   if (info.mate !== null) {
-    const mate = info.mate * sign;
-    return `Mate ${mate > 0 ? "for you" : "against you"} in ${Math.abs(mate)}`;
+    const winner = info.mateWinner ?? (info.mate > 0 ? "white" : "black");
+    const side = winner === color ? "for you" : "against you";
+    return info.mate === 0 ? `Checkmate ${side}` : `Mate ${side} in ${Math.abs(info.mate)}`;
   }
   const score = info.cp * sign / 100;
   const magnitude = Math.abs(score);
   const assessment = magnitude < 0.3 ? "Roughly equal" :
     `${magnitude < 1 ? "Slight advantage" : magnitude < 3 ? "Advantage" : "Large advantage"} ${score > 0 ? "for you" : "for your opponent"}`;
   return `${assessment} (${score >= 0 ? "+" : ""}${score.toFixed(2)})`;
+}
+function comparisonLabel(info, top, color) {
+  if (!top) return "";
+  if (info.depth !== top.depth) return "Comparison unavailable: different search levels.";
+  if (info.mate === null && top.mate === null) {
+    const difference = (info.cp - top.cp) * (color === "white" ? 1 : -1);
+    if (difference === 0) return "Same evaluation as top choice.";
+    return `${(Math.abs(difference) / 100).toFixed(2)} pawns ${difference > 0 ? "better" : "worse"} for you than top choice.`;
+  }
+  if (info.mate !== null && top.mate !== null) {
+    const winner = info.mateWinner ?? (info.mate > 0 ? "white" : "black");
+    const topWinner = top.mateWinner ?? (top.mate > 0 ? "white" : "black");
+    if (winner === topWinner) {
+      const difference = Math.abs(info.mate) - Math.abs(top.mate);
+      if (difference === 0) return "Same mate estimate as top choice.";
+      const timing = winner === color ? (difference > 0 ? "slower" : "faster") : (difference > 0 ? "later" : "sooner");
+      return `Mate ${winner === color ? "for you" : "against you"} is ${Math.abs(difference)} ${Math.abs(difference) === 1 ? "move" : "moves"} ${timing} than top choice.`;
+    }
+  }
+  return "Mate scores cannot be compared in pawns.";
 }
 async function loadExplorerPosition(move, history, variation = []) {
   const current = explorer;
@@ -240,7 +261,11 @@ async function loadExplorerPosition(move, history, variation = []) {
   const controller = new AbortController();
   current.controller = controller;
   const panel = $("#position-explorer");
+  current.playedReady = false;
   panel.querySelectorAll(".explorer-line").forEach((line) => { line.hidden = true; });
+  panel.querySelector(".played-result").hidden = history.length !== 1 || !!move;
+  panel.querySelector(".played-evaluation").textContent = "Analyzing your move…";
+  panel.querySelector(".played-comparison").textContent = "";
   panel.querySelector(".explorer-position").innerHTML = "";
   panel.querySelector('[data-explorer="back"]').disabled = true;
   panel.querySelector('[data-explorer="reset"]').disabled = true;
@@ -271,9 +296,25 @@ async function loadExplorerPosition(move, history, variation = []) {
     }
     explorerStatus("Stockfish is analyzing", false, true);
     const targetDepth = state.analysisSettings?.explorerDepth ?? DEFAULT_EXPLORER_DEPTH;
-    const stream = await request("/api/stream-position", {fen: history[0].fen, moves, depth: targetDepth}, controller.signal);
+    const originalPosition = moves.length === 0;
+    panel.querySelector(".played-result").hidden = !originalPosition;
+    const payload = {fen: history[0].fen, moves, depth: targetDepth};
+    if (originalPosition) payload.played = selectedReview().moves[current.index].played;
+    const stream = await request("/api/stream-position", payload, controller.signal);
     const reader = stream.body.getReader(), decoder = new TextDecoder();
-    let pending = "", depth = 0, completed = false;
+    let pending = "", depth = 0, completed = false, playedInfo = null;
+    const lines = new Map();
+    function renderComparisons() {
+      const top = lines.get(1), color = selectedReview().color;
+      for (const [index, info] of lines) {
+        panel.querySelector(`.explorer-line[data-line="${index}"] .line-comparison`).textContent =
+          index === 1 ? "" : comparisonLabel(info, top, color);
+      }
+      if (playedInfo) {
+        panel.querySelector(".played-evaluation").textContent = evaluationLabel(playedInfo, color);
+        panel.querySelector(".played-comparison").textContent = comparisonLabel(playedInfo, top, color);
+      }
+    }
     while (true) {
       const {value, done} = await reader.read();
       pending += decoder.decode(value || new Uint8Array(), {stream: !done});
@@ -285,8 +326,20 @@ async function loadExplorerPosition(move, history, variation = []) {
         if (info.error) throw new Error(info.error);
         if (explorer !== current || controller.signal.aborted) return;
         if (info.complete) { completed = true; depth = info.depth; continue; }
+        if (info.type === "phase" && info.phase === "played") {
+          explorerStatus("Evaluating your move", false, true);
+          continue;
+        }
+        if (info.type === "played") {
+          playedInfo = info;
+          current.playedReady = true;
+          panel.querySelector(".explorer-depth").textContent = `(depth ${info.depth} / ${targetDepth})`;
+          renderComparisons();
+          continue;
+        }
         const line = panel.querySelector(`.explorer-line[data-line="${info.index}"]`);
         if (!line) continue;
+        lines.set(info.index, info);
         depth = Math.max(depth, info.depth);
         panel.querySelector(".explorer-depth").textContent = `(depth ${depth} / ${targetDepth})`;
         const button = line.querySelector("button");
@@ -295,16 +348,19 @@ async function loadExplorerPosition(move, history, variation = []) {
         button.dataset.variation = JSON.stringify(info.moves);
         line.querySelector(".line-notation").textContent = info.line;
         line.hidden = false;
+        renderComparisons();
       }
       if (done) break;
     }
     if (!controller.signal.aborted) {
       if (!completed) throw new Error("Engine analysis ended unexpectedly.");
+      if (originalPosition && !playedInfo) throw new Error("No evaluation was returned for your move.");
       explorerStatus("Analysis complete", false, false, `(depth ${depth} / ${targetDepth})`);
     }
   } catch (error) {
     if (error.name !== "AbortError" && explorer === current && !controller.signal.aborted) {
       if (current.position) renderExplorerPosition();
+      if (!current.playedReady) panel.querySelector(".played-evaluation").textContent = "Your move could not be evaluated.";
       explorerStatus(`Analysis failed: ${error.message}`, true);
     }
   } finally {
@@ -357,10 +413,12 @@ function renderReviewPosition() {
     <button type="button" class="button primary" data-explorer="reveal">Reveal suggestions</button>
     <div class="explorer-activity"><span class="explorer-status" role="status"></span>
     <span class="explorer-depth" aria-live="off"></span><progress class="explorer-progress" aria-label="Stockfish analysis in progress" hidden></progress></div>
-    <div class="explorer-suggestions" hidden><div class="explorer-lines">${[1, 2, 3].map((n) => `<div class="explorer-line" data-line="${n}" hidden>
-      <button type="button" data-explorer-line><span>${n === 1 ? "Stockfish's top choice" : "Another option"}</span><strong></strong><span class="line-evaluation"></span></button>
+    <div class="explorer-suggestions" hidden><div class="played-result"><strong>Your move: ${escapeHTML(move.played)}</strong>
+    <div class="played-evaluation"></div><div class="played-comparison"></div></div>
+    <div class="explorer-lines">${[1, 2, 3].map((n) => `<div class="explorer-line" data-line="${n}" hidden>
+      <button type="button" data-explorer-line><span>${n === 1 ? "Stockfish's top choice" : "Another option"}</span><strong></strong><span class="line-evaluation"></span><span class="line-comparison"></span></button>
       <details><summary>Full line</summary><p class="line-notation"></p></details></div>`).join("")}</div>
-    <p class="hint">Evaluations are estimates from your perspective, in pawns. Select a line, then use Next move. Suggestions can change as Stockfish searches.</p>
+    <p class="hint">Evaluations and differences are estimates from your perspective. Comparisons use matching search depths; mate scores are separate from pawn values. Select a line, then use Next move.</p>
     <div class="explorer-controls"><button type="button" class="button secondary" data-explorer="restart">Restart engine</button>
     <button type="button" class="button secondary" data-explorer="stop">Stop engine</button></div></div></div></div></section>
     <div class="review-notes"><label>Why did I play this move?<textarea data-index="${index}" data-field="whyPlayed" rows="3">${escapeHTML(move.whyPlayed)}</textarea></label>
@@ -950,6 +1008,7 @@ function registerEvents() {
       if (action === "stop") {
         explorer.controller?.abort();
         if (explorer.position) renderExplorerPosition();
+        if (!explorer.playedReady) panel.querySelector(".played-evaluation").textContent = "Your move was not evaluated. Restart analysis to compare.";
         panel.querySelector('[data-explorer="stop"]').disabled = true;
         explorerStatus("Engine stopped. Restart analysis to continue.");
         return;

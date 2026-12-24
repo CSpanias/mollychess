@@ -284,8 +284,10 @@ class TrackerBrowserTests(unittest.TestCase):
             line = {"index": 1, "depth": 12, "move": move, "moves": [move, "d7d5"],
                     "line": "Test line", "description": "Pawn to d4", "cp": 25, "mate": None}
             self.assertEqual(payload["depth"], 16)
+            played = {"type": "played", "depth": 12, "move": "e2e4", "cp": 10, "mate": None}
+            records = [line] + ([played] if not moves else []) + [{"complete": True, "depth": 12}]
             route.fulfill(status=200, content_type="application/x-ndjson",
-                          body=json.dumps(line) + "\n" + json.dumps({"complete": True, "depth": 12}) + "\n")
+                          body="".join(json.dumps(item) + "\n" for item in records))
 
         self.page.route("**/api/stream-position", stream_line)
         self.assertEqual(stream_requests, [])
@@ -484,7 +486,8 @@ class TrackerBrowserTests(unittest.TestCase):
             info = {"index": 1, "depth": 18, "move": "e7e5", "moves": ["e7e5"],
                     "line": "1... e5", "description": "Pawn from e7 to e5", "cp": -125, "mate": None}
             route.fulfill(status=200, content_type="application/x-ndjson",
-                          body=json.dumps(info) + "\n" + json.dumps({"complete": True, "depth": 18}) + "\n")
+                          body="".join(json.dumps(item) + "\n" for item in
+                                       (info, {**info, "type": "played"}, {"complete": True, "depth": 18})))
 
         self.page.route("**/api/stream-position", line)
         self.page.locator("#analysis-select").select_option("review")
@@ -497,6 +500,83 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.reload()
         self.page.wait_for_selector("#set-select option", state="attached")
         self.assertEqual(self.page.locator("#explorer-depth-setting").input_value(), "18")
+
+    def test_move_comparisons_use_player_perspective_and_matching_depth(self):
+        self.data["gameReviews"] = [
+            {"id": color, "pgn": "1. e4 e5 1-0", "color": color, "white": "A", "black": "B",
+             "result": "1-0", "engine": "Test", "depth": 12,
+             "moves": [{"ply": ply, "fen": fen, "moveNumber": 1, "played": played, "best": "d4",
+                        "line": "", "whyPlayed": "", "whyBetter": ""}]}
+            for color, ply, fen, played in (
+                ("white", 1, "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", "e4"),
+                ("black", 2, "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1", "e5"),
+            )
+        ]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.locator("#analysis-workspace-button").click()
+        mode = ["numeric"]
+        requests = []
+
+        def stream(route):
+            payload = route.request.post_data_json
+            requests.append(payload)
+            sign = 1 if payload["fen"].split()[1] == "w" else -1
+            records = []
+            for index, cp in enumerate((100, 30, -50), 1):
+                info = {"index": index, "depth": 16, "move": "d2d4", "moves": ["d2d4"],
+                        "line": "1. d4", "description": f"Option {index}", "cp": cp * sign, "mate": None}
+                if mode[0] == "mate" and index < 3:
+                    info.update(cp=None, mate=(3 if index == 1 else 5) * sign,
+                                mateWinner="white" if sign == 1 else "black")
+                records.append(info)
+            played = {"type": "played", "depth": 15 if mode[0] == "mismatch" else 16,
+                      "move": "e2e4", "cp": -20 * sign, "mate": None}
+            if mode[0] == "mate":
+                played.update(cp=None, mate=2 * sign, mateWinner="white" if sign == 1 else "black")
+            if not payload["moves"]:
+                records.append(played)
+            records.append({"complete": True, "depth": 16})
+            route.fulfill(status=200, content_type="application/x-ndjson",
+                          body="".join(json.dumps(item) + "\n" for item in records))
+
+        self.page.route("**/api/stream-position", stream)
+        for color in ("white", "black"):
+            with self.subTest(color=color):
+                mode[0] = "numeric"
+                self.page.locator("#analysis-select").select_option(color)
+                self.page.wait_for_selector(".explorer-board button")
+                self.assertFalse(self.page.locator(".explorer-suggestions").is_visible())
+                self.page.locator('[data-explorer="reveal"]').click()
+                self.page.wait_for_function("document.querySelector('.explorer-status').textContent === 'Analysis complete'")
+                self.assertEqual(requests[-1]["played"], "e4" if color == "white" else "e5")
+                self.assertIn("1.20 pawns worse for you", self.page.locator(".played-comparison").inner_text())
+                self.assertIn("0.70 pawns worse for you", self.page.locator('[data-line="2"] .line-comparison').inner_text())
+                self.assertIn("1.50 pawns worse for you", self.page.locator('[data-line="3"] .line-comparison').inner_text())
+
+                mode[0] = "mismatch"
+                self.page.locator('[data-explorer="restart"]').click()
+                self.page.wait_for_function("document.querySelector('.played-comparison').textContent.includes('different search levels')")
+                self.assertNotIn("pawns worse", self.page.locator(".played-comparison").inner_text())
+
+                mode[0] = "mate"
+                self.page.locator('[data-explorer="restart"]').click()
+                self.page.wait_for_function("document.querySelector('.played-comparison').textContent.includes('faster')")
+                self.assertIn("1 move faster", self.page.locator(".played-comparison").inner_text())
+                self.assertIn("2 moves slower", self.page.locator('[data-line="2"] .line-comparison').inner_text())
+                self.assertIn("cannot be compared in pawns", self.page.locator('[data-line="3"] .line-comparison').inner_text())
+
+        self.page.locator('[data-square="e7"]').click()
+        self.page.locator('[data-square="e5"]').click()
+        self.page.wait_for_function("document.querySelector('.explorer-history').textContent.includes('e5')")
+        self.page.wait_for_function("document.querySelector('.explorer-status').textContent === 'Analysis complete'")
+        self.assertFalse(self.page.locator(".played-result").is_visible())
+        self.assertNotIn("played", requests[-1])
+        self.page.locator('[data-explorer="reset"]').click()
+        self.page.wait_for_function("document.querySelector('.explorer-status').textContent === 'Analysis complete'")
+        self.assertTrue(self.page.locator(".played-result").is_visible())
+        self.assertEqual(requests[-1]["played"], "e5")
 
     def test_analysis_reports_missing_engine(self):
         self.page.locator("#analysis-workspace-button").click()

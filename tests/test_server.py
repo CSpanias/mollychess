@@ -13,7 +13,7 @@ import chess
 import chess.engine
 from openpyxl import load_workbook
 
-from mollychess.server import Handler, analyse_game, default_data_path, exploration_position, export_workbook, game_continuation, main, stream_position
+from mollychess.server import Handler, analyse_game, default_data_path, exploration_position, export_workbook, game_continuation, main, score_details, stream_position
 
 
 class AnalysisTests(unittest.TestCase):
@@ -87,6 +87,74 @@ class AnalysisTests(unittest.TestCase):
             game_continuation(self.pgn, 3, chess.STARTING_FEN)
         with self.assertRaisesRegex(ValueError, "does not identify"):
             game_continuation(self.pgn, None, chess.STARTING_FEN)
+
+    def test_played_move_is_evaluated_at_the_same_depth_or_reused(self):
+        class FakeAnalysis:
+            def __init__(self, info):
+                self.info = info
+
+            def __enter__(self):
+                return iter(self.info)
+
+            def __exit__(self, *args):
+                pass
+
+        class FakeEngine:
+            def __init__(self):
+                self.calls = []
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                pass
+
+            def analysis(self, board, limit, multipv=None, root_moves=None):
+                self.calls.append((limit.depth, multipv, root_moves))
+                if root_moves:
+                    return FakeAnalysis([{"depth": limit.depth, "score": chess.engine.PovScore(chess.engine.Cp(-50), chess.WHITE)}])
+                return FakeAnalysis([
+                    {"depth": limit.depth, "multipv": 1, "pv": [chess.Move.from_uci("e2e4")],
+                     "score": chess.engine.PovScore(chess.engine.Cp(100), chess.WHITE)},
+                    {"depth": limit.depth, "multipv": 2, "pv": [chess.Move.from_uci("d2d4")],
+                     "score": chess.engine.PovScore(chess.engine.Cp(30), chess.WHITE)},
+                ])
+
+            def quit(self):
+                pass
+
+        class FakeHandler:
+            def __init__(self):
+                self.wfile = io.BytesIO()
+
+            def send_response(self, status):
+                self.status = status
+
+            def send_header(self, *args):
+                pass
+
+            def end_headers(self):
+                pass
+
+        engine, handler = FakeEngine(), FakeHandler()
+        with patch("mollychess.server.chess.engine.SimpleEngine.popen_uci", return_value=engine):
+            stream_position(handler, chess.STARTING_FEN, [], "engine", 18, "Nf3")
+        records = [json.loads(line) for line in handler.wfile.getvalue().splitlines()]
+        self.assertEqual(engine.calls, [(18, 3, None), (18, None, [chess.Move.from_uci("g1f3")])])
+        self.assertEqual([(item.get("type"), item.get("cp")) for item in records],
+                         [(None, 100), (None, 30), ("phase", None), ("played", -50), (None, None)])
+
+        engine, handler = FakeEngine(), FakeHandler()
+        with patch("mollychess.server.chess.engine.SimpleEngine.popen_uci", return_value=engine):
+            stream_position(handler, chess.STARTING_FEN, [], "engine", 18, "d4")
+        records = [json.loads(line) for line in handler.wfile.getvalue().splitlines()]
+        self.assertEqual(len(engine.calls), 1)
+        self.assertEqual([(item["depth"], item["cp"]) for item in records if item.get("type") == "played"], [(18, 30)])
+        for invalid in ("--", "e5", 42):
+            with self.subTest(played=invalid), self.assertRaisesRegex(ValueError, "saved move"):
+                stream_position(FakeHandler(), chess.STARTING_FEN, [], "engine", 16, invalid)
+        self.assertEqual(score_details(chess.engine.MateGiven)["mateWinner"], "white")
+        self.assertEqual(score_details(chess.engine.Mate(0))["mateWinner"], "black")
 
     def test_streams_engine_lines_and_releases_engine_on_disconnect(self):
         class FakeAnalysis:

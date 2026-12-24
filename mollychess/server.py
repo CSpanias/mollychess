@@ -155,12 +155,30 @@ def game_continuation(pgn, ply, fen):
     raise ValueError("The saved move was not found in the game.")
 
 
-def stream_position(handler, fen, moves, engine_path, depth=EXPLORER_DEPTH):
+def score_details(score):
+    mate = score.mate()
+    return {
+        "cp": score.score(), "mate": mate,
+        "mateWinner": ("white" if score > chess.engine.Cp(0) else "black") if mate is not None else None,
+    }
+
+
+def stream_position(handler, fen, moves, engine_path, depth=EXPLORER_DEPTH, played=None):
     if type(depth) is not int or not 1 <= depth <= MAX_EXPLORER_DEPTH:
         raise ValueError(f"Explorer depth must be an integer from 1 to {MAX_EXPLORER_DEPTH}.")
     board, _ = exploration_board(fen, moves)
     if board.is_game_over():
         raise ValueError("The game has ended in this position.")
+    played_move = None
+    if played is not None:
+        if not isinstance(played, str) or not played or len(played) > 20:
+            raise ValueError("Invalid saved move for comparison.")
+        try:
+            played_move = board.parse_san(played)
+        except ValueError as exc:
+            raise ValueError("The saved move is not legal in this position.") from exc
+        if played_move not in board.legal_moves:
+            raise ValueError("The saved move is not legal in this position.")
     if not engine_path:
         raise ValueError("Stockfish was not found. Install Stockfish and add it to PATH, or start the app with --engine PATH.")
     try:
@@ -176,9 +194,10 @@ def stream_position(handler, fen, moves, engine_path, depth=EXPLORER_DEPTH):
             handler.end_headers()
             handler.close_connection = True
             achieved = 0
+            latest = {}
             with engine.analysis(board, chess.engine.Limit(depth=depth), multipv=min(3, board.legal_moves.count())) as analysis:
                 for info in analysis:
-                    if "pv" not in info or "score" not in info or "depth" not in info:
+                    if not info.get("pv") or "score" not in info or "depth" not in info or info.get("lowerbound") or info.get("upperbound"):
                         continue
                     achieved = max(achieved, info["depth"])
                     score = info["score"].white()
@@ -187,12 +206,36 @@ def stream_position(handler, fen, moves, engine_path, depth=EXPLORER_DEPTH):
                         "move": info["pv"][0].uci(), "line": board.variation_san(info["pv"]),
                         "description": describe_move(board, info["pv"][0]),
                         "moves": [move.uci() for move in info["pv"]],
-                        "cp": score.score(), "mate": score.mate(),
+                        **score_details(score),
                     }
+                    latest[result["index"]] = result
                     handler.wfile.write((json.dumps(result) + "\n").encode("utf-8"))
                     handler.wfile.flush()
             if not achieved:
                 raise chess.engine.EngineError("No analysis was returned.")
+            if played_move is not None:
+                top = latest.get(1)
+                matched = next((item for item in latest.values()
+                                if top and item["move"] == played_move.uci() and item["depth"] == top["depth"]), None)
+                if matched:
+                    played_score = {**matched, "type": "played"}
+                    handler.wfile.write((json.dumps(played_score) + "\n").encode("utf-8"))
+                    handler.wfile.flush()
+                else:
+                    handler.wfile.write((json.dumps({"type": "phase", "phase": "played"}) + "\n").encode("utf-8"))
+                    handler.wfile.flush()
+                    played_depth = 0
+                    with engine.analysis(board, chess.engine.Limit(depth=depth), root_moves=[played_move]) as analysis:
+                        for info in analysis:
+                            if "score" not in info or "depth" not in info or info.get("lowerbound") or info.get("upperbound"):
+                                continue
+                            played_depth = max(played_depth, info["depth"])
+                            result = {"type": "played", "depth": info["depth"], "move": played_move.uci(),
+                                      **score_details(info["score"].white())}
+                            handler.wfile.write((json.dumps(result) + "\n").encode("utf-8"))
+                            handler.wfile.flush()
+                    if not played_depth:
+                        raise chess.engine.EngineError("No evaluation was returned for your move.")
             handler.wfile.write((json.dumps({"complete": True, "depth": achieved}) + "\n").encode("utf-8"))
             handler.wfile.flush()
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
@@ -400,7 +443,8 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/stream-position":
                 if not isinstance(body, dict):
                     raise ValueError("Invalid position request.")
-                return stream_position(self, body.get("fen"), body.get("moves"), self.engine_path, body.get("depth", EXPLORER_DEPTH))
+                return stream_position(self, body.get("fen"), body.get("moves"), self.engine_path,
+                                       body.get("depth", EXPLORER_DEPTH), body.get("played"))
             return self.send_json(404, {"error": "Not found"})
         except (ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
             return self.send_json(400, {"error": str(exc)})

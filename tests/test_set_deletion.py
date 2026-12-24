@@ -145,6 +145,22 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.saved_data()["sets"][0]["puzzles"]["1"], fen)
         self.assertEqual(self.page.locator("#puzzle-turn").inner_text(), "White to move")
 
+    def test_puzzle_turn_is_visible_above_board_and_updates(self):
+        fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1"
+        self.page.locator(".open-puzzle").click()
+        self.page.locator("#puzzle-text").fill(fen)
+        self.page.locator("#puzzle-import-form button").click()
+        self.page.get_by_text("Position saved. Check the board and side to move.").wait_for()
+        label = self.page.locator("#puzzle-turn")
+        self.assertTrue(label.is_visible())
+        self.assertEqual(label.inner_text(), "Black to move")
+        self.assertLess(label.bounding_box()["y"], self.page.locator("#puzzle-board").bounding_box()["y"])
+        self.page.locator('#puzzle-board [data-square="e7"]').click()
+        self.page.locator('#puzzle-board [data-square="e5"]').click()
+        self.page.get_by_text("White to move", exact=True).wait_for()
+        self.page.locator('[data-puzzle-action="reset"]').click()
+        self.page.get_by_text("Black to move", exact=True).wait_for()
+
     def test_puzzle_import_invalid_and_stale_saves_preserve_draft(self):
         self.page.locator(".open-puzzle").click()
         self.page.locator("#puzzle-text").fill("invalid position")

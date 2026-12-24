@@ -6,6 +6,8 @@ const GROUP_SIZE = 8;
 const DEFAULT_EXPLORER_DEPTH = 16;
 const MAX_EXPLORER_DEPTH = 30;
 const USERNAME = /^[A-Za-z0-9_-]{1,50}$/;
+const JOURNAL_FIELDS = ["title", "source", "chapter", "notes", "cue"];
+const STUDY_OUTCOMES = {applied: "Applied", missed: "Missed opportunity", unsure: "Not sure"};
 const DEFAULT_MOTIFS = ["Advantage", "Fork", "Pin", "Skewer", "Discovered Attack", "Discovered Check",
   "Double Check", "Deflection", "Decoy", "Removal of the Defender", "Overloading", "Interference",
   "Zwischenzug", "Trapped Piece", "Promotion", "M1", "M2", "M3", "M4", "M5"];
@@ -18,6 +20,7 @@ let revision = null;
 let timer = null;
 let audioContext = null;
 let selectedReviewId = "";
+let selectedJournalId = "";
 let reviewDraft = null;
 let reviewPositionIndex = 0;
 let analysing = false;
@@ -165,16 +168,53 @@ function validateData(data) {
       data.analysisSettings.explorerDepth > MAX_EXPLORER_DEPTH)) {
     throw new Error("Backup contains invalid analysis settings.");
   }
+  const journalIds = new Set();
+  if (data.journalNotes !== undefined && (!Array.isArray(data.journalNotes) ||
+      data.journalNotes.some((note) => {
+        if (!note || typeof note.id !== "string" || !note.id || journalIds.has(note.id) ||
+            JOURNAL_FIELDS.some((field) => typeof note[field] !== "string") ||
+            !note.title.trim() || !note.notes.trim()) return true;
+        journalIds.add(note.id);
+        return false;
+      }))) {
+    throw new Error("Backup contains invalid journal notes.");
+  }
+  for (const review of data.gameReviews || []) {
+    for (const move of review.moves) {
+      if (move.studyLinks === undefined) continue;
+      const seen = new Set();
+      if (!Array.isArray(move.studyLinks) || move.studyLinks.some((link) => {
+        if (!link || typeof link.noteId !== "string" || !journalIds.has(link.noteId) ||
+            seen.has(link.noteId) || !Object.hasOwn(STUDY_OUTCOMES, link.outcome) ||
+            typeof link.observation !== "string") return true;
+        seen.add(link.noteId);
+        return false;
+      })) throw new Error("Backup contains invalid journal links.");
+    }
+  }
 }
 function selectedReview() { return (state.gameReviews || []).find((review) => review.id === selectedReviewId); }
 function dirtyReview() {
   const review = selectedReview();
   if (!review || !reviewDraft) return false;
-  return reviewDraft.some((move, index) => ["whyPlayed", "whyBetter", "takeaways"].some((field) =>
-    (move[field] ?? "") !== (review.moves[index][field] ?? "")));
+  return reviewDraft.some((move, index) =>
+    ["whyPlayed", "whyBetter", "takeaways"].some((field) =>
+      (move[field] ?? "") !== (review.moves[index][field] ?? "")) ||
+    JSON.stringify(move.studyLinks || []) !== JSON.stringify(review.moves[index].studyLinks || []));
 }
 function canLeaveReview() {
   return !dirtyReview() || window.confirm("Discard unsaved game review notes?");
+}
+function selectedJournal() { return (state.journalNotes || []).find((note) => note.id === selectedJournalId); }
+function journalValues() {
+  return Object.fromEntries(JOURNAL_FIELDS.map((field) => [field, $(`#journal-${field}`).value]));
+}
+function dirtyJournal() {
+  const saved = selectedJournal(), values = journalValues();
+  return JOURNAL_FIELDS.some((field) => values[field] !== (saved?.[field] ?? ""));
+}
+function canLeaveJournal() {
+  return !dirtyJournal() || window.confirm("Discard unsaved journal changes?");
 }
 function closeExplorer() {
   if (explorer) {
@@ -405,7 +445,50 @@ async function loadGameContinuation(current, review, move) {
     }
   }
 }
-function renderReviews() {
+function renderJournal() {
+  const entries = state.journalNotes || [], note = selectedJournal();
+  $("#journal-select").innerHTML = '<option value="">New note</option>' +
+    entries.map((item) => `<option value="${escapeHTML(item.id)}">${escapeHTML(item.title)}</option>`).join("");
+  $("#journal-select").value = selectedJournalId;
+  for (const field of JOURNAL_FIELDS) $(`#journal-${field}`).value = note?.[field] ?? "";
+  $("#journal-delete").disabled = !note;
+  const history = [];
+  if (note) {
+    for (const review of state.gameReviews || []) {
+      review.moves.forEach((move, index) => {
+        const link = (move.studyLinks || []).find((item) => item.noteId === note.id);
+        if (!link) return;
+        history.push(`<li><button type="button" class="journal-history-button" data-review-id="${escapeHTML(review.id)}" data-position-index="${index}">
+          ${escapeHTML(review.white)} vs ${escapeHTML(review.black)} · Move ${escapeHTML(move.moveNumber)}${review.color === "black" ? "..." : "."} ${escapeHTML(move.played)}</button>
+          <div>${escapeHTML(STUDY_OUTCOMES[link.outcome])}</div>${link.observation ? `<p>${escapeHTML(link.observation)}</p>` : ""}</li>`);
+      });
+    }
+  }
+  $("#journal-history").innerHTML = history.length ? `<ul>${history.join("")}</ul>` :
+    `<p class="subtle">${note ? "No linked positions yet." : "Save or select a note to see linked positions."}</p>`;
+}
+function renderStudyLinks() {
+  const panel = $("#review-study-links"), links = reviewDraft[reviewPositionIndex].studyLinks || [];
+  const notes = state.journalNotes || [], available = notes.filter((note) => !links.some((link) => link.noteId === note.id));
+  panel.innerHTML = `${links.map((link) => {
+    const note = notes.find((item) => item.id === link.noteId);
+    return `<fieldset class="study-link"><legend>${escapeHTML(note.title)}</legend>
+      <details><summary>Read study note</summary>
+      ${note.source || note.chapter ? `<p>${escapeHTML([note.source, note.chapter].filter(Boolean).join(" · "))}</p>` : ""}
+      <p class="study-note-text">${escapeHTML(note.notes)}</p>
+      ${note.cue ? `<p><strong>Look for:</strong> <span class="study-note-text">${escapeHTML(note.cue)}</span></p>` : ""}</details>
+      <label>In this position<select data-study-field="outcome" data-note-id="${escapeHTML(link.noteId)}">
+      ${Object.entries(STUDY_OUTCOMES).map(([value, label]) => `<option value="${value}" ${link.outcome === value ? "selected" : ""}>${label}</option>`).join("")}</select></label>
+      <label>What did I notice?<textarea data-study-field="observation" data-note-id="${escapeHTML(link.noteId)}" rows="3" maxlength="5000">${escapeHTML(link.observation)}</textarea></label>
+      <button type="button" class="button secondary" data-study-remove="${escapeHTML(link.noteId)}">Remove link</button></fieldset>`;
+  }).join("")}
+    ${available.length ? `<label>Journal note<select id="review-study-select">${available.map((note) =>
+      `<option value="${escapeHTML(note.id)}">${escapeHTML(note.title)}</option>`).join("")}</select></label>
+      <button type="button" class="button secondary" data-study-add>Add journal note</button>` :
+      `<p class="subtle">${notes.length ? "All journal notes are linked." : "Add a note in Chess Journal first."}</p>`}
+    <p class="hint">Save review notes to keep these links and observations.</p>`;
+}
+function renderReviews(position = 0) {
   closeExplorer();
   const reviews = state.gameReviews || [];
   $("#analysis-select").innerHTML = '<option value="">Select a saved review</option>' +
@@ -422,7 +505,7 @@ function renderReviews() {
     return;
   }
   reviewDraft = clone(review.moves);
-  reviewPositionIndex = 0;
+  reviewPositionIndex = Math.min(position, review.moves.length - 1);
   renderReviewPosition();
 }
 function renderReviewPosition() {
@@ -452,7 +535,7 @@ function renderReviewPosition() {
     <div class="explorer-lines">${[1, 2, 3].map((n) => `<div class="explorer-line" data-line="${n}" hidden>
       <button type="button" data-explorer-line><span>${n === 1 ? "Stockfish's top choice" : "Another option"}</span><strong></strong><span class="line-evaluation"></span><span class="line-comparison"></span></button>
       <details><summary>Full line</summary><p class="line-notation"></p></details></div>`).join("")}</div>
-    <p class="hint">Evaluations and differences are estimates from your perspective; a positive score favors you. M5 means mate in five moves, not a pawn score. Comparisons use matching search depths. Select a line, then use Next move.</p>
+    <p class="hint">Evaluations and differences are estimates from your perspective; a positive score favours you. M5 means mate in five moves, not a pawn score. Comparisons use matching search depths. Select a line, then use Next move.</p>
     <div class="explorer-controls"><button type="button" class="button secondary" data-explorer="restart">Restart engine</button>
     <button type="button" class="button secondary" data-explorer="stop">Stop engine</button></div></div></div>
     <div class="review-notes"><strong>Review notes</strong><p class="review-question-count">Question 1 of 3</p>
@@ -461,41 +544,52 @@ function renderReviewPosition() {
     <label data-question-index="2" hidden>Takeaways: How can I prevent this in the future?<textarea data-index="${index}" data-field="takeaways" rows="4">${escapeHTML(move.takeaways ?? "")}</textarea></label>
     <div class="review-question-controls"><button type="button" class="button secondary" data-question="previous" disabled>Previous question</button>
     <button type="button" class="button secondary" data-question="next">Next question</button></div>
+    <details class="review-study"><summary>Link journal notes</summary><div id="review-study-links"></div></details>
     <button id="save-review" class="button primary" type="button">Save review notes</button></div></div></section></article>`;
+  renderStudyLinks();
   startExplorer(index);
 }
 function renderHome() {
   const set = selectedSet(), items = exercisesFor(cycleNo);
   const completed = items.filter((item) => item.score !== null).length;
   const reviews = (state.gameReviews || []).length;
+  const notes = (state.journalNotes || []).length;
   $("#home-training-status").textContent = `${set.name} · Cycle ${cycleNo} · ${completed} / ${items.length} scored`;
   $("#home-analysis-status").textContent = `${reviews} saved ${reviews === 1 ? "review" : "reviews"}`;
+  $("#home-journal-status").textContent = `${notes} saved ${notes === 1 ? "note" : "notes"}`;
 }
-function openWorkspace(id) {
-  if (analysing || $(`#${id}-workspace-button`).getAttribute("aria-current") === "page") return;
+function openWorkspace(id, position = 0) {
+  if (analysing || $(`#${id}-workspace-button`).getAttribute("aria-current") === "page") return false;
   if (!$("#tracker-workspace").hidden) {
-    if (!canLeaveGroup() || !canLeaveCycle()) return;
+    if (!canLeaveGroup() || !canLeaveCycle()) return false;
     renderTraining();
   }
   if (!$("#game-analysis").hidden) {
-    if (!canLeaveReview()) return;
+    if (!canLeaveReview()) return false;
     closeExplorer();
     reviewDraft = null;
   }
+  if (!$("#journal-workspace").hidden) {
+    if (!canLeaveJournal()) return false;
+    renderJournal();
+  }
   if (id === "home") renderHome();
-  if (id === "analysis") renderReviews();
+  if (id === "analysis") renderReviews(position);
+  if (id === "journal") renderJournal();
   if (id === "settings") $("#explorer-depth-setting").value = state.analysisSettings?.explorerDepth ?? DEFAULT_EXPLORER_DEPTH;
   $("#home-workspace").hidden = id !== "home";
   $("#tracker-workspace").hidden = id !== "tracker";
   $("#game-analysis").hidden = id !== "analysis";
+  $("#journal-workspace").hidden = id !== "journal";
   $("#settings-workspace").hidden = id !== "settings";
-  for (const name of ["home", "tracker", "analysis", "settings"]) {
+  for (const name of ["home", "tracker", "analysis", "journal", "settings"]) {
     const button = $(`#${name}-workspace-button`);
     button.classList.toggle("active", name === id);
     if (name === id) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   }
   sessionStorage.setItem("workspace", id);
+  return true;
 }
 function selectedSet(data = state) { return data.sets.find((set) => set.id === data.activeSetId); }
 function chosenCycle() { return selectedSet().cycles.find((c) => c.cycle === cycleNo); }
@@ -935,12 +1029,81 @@ function registerEvents() {
     for (const page of document.querySelectorAll(".page")) page.hidden = page.id !== tab.dataset.tab;
     if (tab.dataset.tab === "chess") renderChess();
   });
-  for (const id of ["home", "tracker", "analysis", "settings"]) {
+  for (const id of ["home", "tracker", "analysis", "journal", "settings"]) {
     $(`#${id}-workspace-button`).addEventListener("click", () => openWorkspace(id));
   }
   for (const button of document.querySelectorAll("[data-open-workspace]")) {
     button.addEventListener("click", () => openWorkspace(button.dataset.openWorkspace));
   }
+  $("#journal-select").addEventListener("change", (event) => {
+    if (analysing || !canLeaveJournal()) { event.target.value = selectedJournalId; return; }
+    selectedJournalId = event.target.value;
+    renderJournal();
+  });
+  $("#journal-new").addEventListener("click", () => {
+    if (analysing || !canLeaveJournal()) return;
+    selectedJournalId = "";
+    renderJournal();
+    $("#journal-title").focus();
+  });
+  $("#journal-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (analysing) return;
+    const values = journalValues(), button = event.submitter;
+    values.title = values.title.trim();
+    if (!values.title || !values.notes.trim()) { notify("Enter a title and study notes.", true); return; }
+    analysing = true;
+    $("#journal-workspace").inert = true;
+    setBusy(button, true, "Saving…");
+    try {
+      const next = clone(state), id = selectedJournalId || crypto.randomUUID();
+      const existing = (next.journalNotes ||= []).find((note) => note.id === id);
+      if (existing) Object.assign(existing, values);
+      else next.journalNotes.unshift({id, ...values});
+      await persist(next);
+      selectedJournalId = id;
+      renderJournal();
+      notify("Journal note saved.");
+    } catch (error) { notify(error.message, true); }
+    finally {
+      analysing = false;
+      $("#journal-workspace").inert = false;
+      setBusy(button, false);
+    }
+  });
+  $("#journal-delete").addEventListener("click", async (event) => {
+    const note = selectedJournal(), button = event.currentTarget;
+    if (analysing || !note) return;
+    const unsaved = dirtyJournal() ? "\nUnsaved changes to this note will also be lost." : "";
+    if (!window.confirm(`Permanently delete "${note.title}"?\n\nIts links and observations in game reviews will also be deleted. Games and other notes will be kept.${unsaved}`)) return;
+    analysing = true;
+    $("#journal-workspace").inert = true;
+    setBusy(button, true, "Deleting…");
+    try {
+      const next = clone(state);
+      next.journalNotes = next.journalNotes.filter((item) => item.id !== note.id);
+      for (const review of next.gameReviews || []) for (const move of review.moves) {
+        if (move.studyLinks) move.studyLinks = move.studyLinks.filter((link) => link.noteId !== note.id);
+      }
+      await persist(next);
+      selectedJournalId = "";
+      renderJournal();
+      notify("Journal note deleted.");
+    } catch (error) { notify(error.message, true); }
+    finally {
+      analysing = false;
+      $("#journal-workspace").inert = false;
+      setBusy(button, false);
+      button.disabled = !selectedJournal();
+    }
+  });
+  $("#journal-history").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-review-id]");
+    if (!button || analysing || !canLeaveJournal()) return;
+    renderJournal();
+    selectedReviewId = button.dataset.reviewId;
+    openWorkspace("analysis", Number(button.dataset.positionIndex));
+  });
   $("#analysis-select").addEventListener("change", (event) => {
     if (analysing || !canLeaveReview()) { event.target.value = selectedReviewId; return; }
     selectedReviewId = event.target.value; renderReviews();
@@ -949,7 +1112,7 @@ function registerEvents() {
     const review = selectedReview(), button = event.currentTarget;
     if (analysing || !review) return;
     const unsaved = dirtyReview() ? "\nUnsaved review notes will also be lost." : "";
-    if (!window.confirm(`Permanently delete the review of ${review.white} vs ${review.black} (${review.result}, ${review.color})?\nReview ID: ${review.id}\n\nThe game analysis and its notes will be deleted.${unsaved} Other reviews and training data will be kept. Export a backup first if needed.`)) return;
+    if (!window.confirm(`Permanently delete the review of ${review.white} vs ${review.black} (${review.result}, ${review.color})?\nReview ID: ${review.id}\n\nThe game analysis, notes and journal links will be deleted.${unsaved} Journal notes, other reviews and training data will be kept. Export a backup first if needed.`)) return;
     analysing = true;
     setBusy(button, true, "Deleting…");
     $("#game-analysis").inert = true;
@@ -1002,7 +1165,7 @@ function registerEvents() {
     analysing = true;
     $("#delete-review").disabled = true;
     $("#analysis-status").textContent = "Analysing locally. Please keep this page open.";
-    $("#home-workspace-button").disabled = true; $("#analysis-workspace-button").disabled = true; $("#tracker-workspace-button").disabled = true; $("#settings-workspace-button").disabled = true;
+    $("#home-workspace-button").disabled = true; $("#analysis-workspace-button").disabled = true; $("#tracker-workspace-button").disabled = true; $("#journal-workspace-button").disabled = true; $("#settings-workspace-button").disabled = true;
     $("#analysis-select").disabled = true;
     const save = $("#save-review"); if (save) save.disabled = true;
     setBusy(button, true, "Analysing…");
@@ -1025,7 +1188,7 @@ function registerEvents() {
     } finally {
       analysing = false; setBusy(button, false);
       $("#delete-review").disabled = !selectedReview();
-      $("#home-workspace-button").disabled = false; $("#analysis-workspace-button").disabled = false; $("#tracker-workspace-button").disabled = false; $("#settings-workspace-button").disabled = false;
+      $("#home-workspace-button").disabled = false; $("#analysis-workspace-button").disabled = false; $("#tracker-workspace-button").disabled = false; $("#journal-workspace-button").disabled = false; $("#settings-workspace-button").disabled = false;
       $("#analysis-select").disabled = false;
       const currentSave = $("#save-review"); if (currentSave) currentSave.disabled = false;
     }
@@ -1033,9 +1196,40 @@ function registerEvents() {
   $("#analysis-review").addEventListener("input", (event) => {
     const input = event.target.closest("textarea[data-field]");
     if (input && reviewDraft) reviewDraft[Number(input.dataset.index)][input.dataset.field] = input.value;
+    const observation = event.target.closest('textarea[data-study-field="observation"]');
+    if (observation && reviewDraft) {
+      const link = (reviewDraft[reviewPositionIndex].studyLinks || []).find((item) => item.noteId === observation.dataset.noteId);
+      if (link) link.observation = observation.value;
+    }
+  });
+  $("#analysis-review").addEventListener("change", (event) => {
+    const input = event.target.closest('select[data-study-field="outcome"]');
+    if (input && reviewDraft && Object.hasOwn(STUDY_OUTCOMES, input.value)) {
+      const link = (reviewDraft[reviewPositionIndex].studyLinks || []).find((item) => item.noteId === input.dataset.noteId);
+      if (link) link.outcome = input.value;
+    }
   });
   $("#analysis-review").addEventListener("click", async (event) => {
     if (analysing) return;
+    if (event.target.closest("[data-study-add]")) {
+      const id = $("#review-study-select").value, move = reviewDraft[reviewPositionIndex];
+      if ((state.journalNotes || []).some((note) => note.id === id) &&
+          !(move.studyLinks || []).some((link) => link.noteId === id)) {
+        (move.studyLinks ||= []).push({noteId: id, outcome: "unsure", observation: ""});
+        renderStudyLinks();
+      }
+      return;
+    }
+    const removeLink = event.target.closest("[data-study-remove]");
+    if (removeLink) {
+      const move = reviewDraft[reviewPositionIndex];
+      const link = (move.studyLinks || []).find((item) => item.noteId === removeLink.dataset.studyRemove);
+      if (link && (link.observation.trim() || link.outcome !== "unsure") &&
+          !window.confirm("Remove this link and its observation? The journal note will be kept.")) return;
+      move.studyLinks = (move.studyLinks || []).filter((link) => link.noteId !== removeLink.dataset.studyRemove);
+      renderStudyLinks();
+      return;
+    }
     const questionAction = event.target.closest("[data-question]")?.dataset.question;
     if (questionAction) {
       const notes = event.target.closest(".review-notes"), questions = [...notes.querySelectorAll("[data-question-index]")];
@@ -1157,14 +1351,17 @@ function registerEvents() {
     $("#home-workspace-button").disabled = true;
     $("#tracker-workspace-button").disabled = true;
     $("#analysis-workspace-button").disabled = true;
+    $("#journal-workspace-button").disabled = true;
     $("#settings-workspace-button").disabled = true;
     for (const input of $("#analysis-review").querySelectorAll("textarea")) input.readOnly = true;
+    $("#review-study-links").inert = true;
     try {
       const next = clone(state), review = next.gameReviews.find((item) => item.id === selectedReviewId);
       for (let index = 0; index < reviewDraft.length; index++) {
         for (const field of ["whyPlayed", "whyBetter", "takeaways"]) {
           review.moves[index][field] = reviewDraft[index][field] ?? "";
         }
+        if (reviewDraft[index].studyLinks !== undefined) review.moves[index].studyLinks = clone(reviewDraft[index].studyLinks);
       }
       button.dataset.label = button.textContent; setBusy(button, true, "Saving…");
       await persist(next); notify("Game review saved locally.");
@@ -1176,8 +1373,10 @@ function registerEvents() {
       $("#home-workspace-button").disabled = false;
       $("#tracker-workspace-button").disabled = false;
       $("#analysis-workspace-button").disabled = false;
+      $("#journal-workspace-button").disabled = false;
       $("#settings-workspace-button").disabled = false;
       for (const input of $("#analysis-review").querySelectorAll("textarea")) input.readOnly = false;
+      $("#review-study-links").inert = false;
       if (button.isConnected) setBusy(button, false);
     }
   });
@@ -1390,17 +1589,17 @@ function registerEvents() {
     $("#games-from").required = !e.target.checked;
   });
   $("#backup-button").addEventListener("click", () => {
-    if (timer || analysing || dirtyReview() || dirtyExerciseRows() || dirtyCycle()) { notify("Save your changes and stop any timer before exporting.", true); return; }
+    if (timer || analysing || dirtyReview() || dirtyJournal() || dirtyExerciseRows() || dirtyCycle()) { notify("Save your changes and stop any timer before exporting.", true); return; }
     download(new Blob([JSON.stringify(state, null, 2)], {type: "application/json"}), exportFilename("backup", "json"));
   });
   $("#export-button").addEventListener("click", async (event) => {
     const button = event.currentTarget;
-    try { if (timer || analysing || dirtyReview() || dirtyExerciseRows() || dirtyCycle()) throw new Error("Save your changes and stop any timer before exporting."); const filename = exportFilename("export", "xlsx"); setBusy(button, true, "Exporting…"); const response = await request("/api/export-workbook", state); download(await response.blob(), filename); notify("XLSX exported."); }
+    try { if (timer || analysing || dirtyReview() || dirtyJournal() || dirtyExerciseRows() || dirtyCycle()) throw new Error("Save your changes and stop any timer before exporting."); const filename = exportFilename("export", "xlsx"); setBusy(button, true, "Exporting…"); const response = await request("/api/export-workbook", state); download(await response.blob(), filename); notify("XLSX exported."); }
     catch (error) { notify(error.message, true); } finally { setBusy(button, false); }
   });
   $("#restore-form").addEventListener("submit", async (event) => {
     event.preventDefault();
-    if (!canLeaveGroup() || !canLeaveCycle() || !canLeaveReview()) return;
+    if (!canLeaveGroup() || !canLeaveCycle() || !canLeaveReview() || !canLeaveJournal()) return;
     if (!window.confirm("Restoring replaces all current app data. Continue?")) return;
     const button = event.submitter;
     try {
@@ -1408,7 +1607,7 @@ function registerEvents() {
       const next = migrateData(JSON.parse(await $("#backup-file").files[0].text()));
       validateData(next); await persist(next); cycleNo = 1; groupNo = 0; $("#cycle-select").value = "1";
       activeUser = state.activeUser || Object.keys(state.profiles)[0] || ""; $("#username").value = activeUser;
-      selectedReviewId = ""; renderReviews(); renderTraining(); renderChess(); notify("Backup restored.");
+      selectedReviewId = ""; selectedJournalId = ""; renderJournal(); renderReviews(); renderTraining(); renderChess(); notify("Backup restored.");
     } catch (error) { notify(error.message, true); } finally { setBusy(button, false); }
   });
 }
@@ -1435,9 +1634,9 @@ async function main() {
     $("#username").value = activeUser;
     $("#games-from").value = addDays(chosenCycle().start || today(), -28);
     $("#set-start").value = addDays(today(), 1);
-    registerEvents(); renderTraining(); renderChess(); renderReviews(); renderHome();
+    registerEvents(); renderTraining(); renderChess(); renderReviews(); renderJournal(); renderHome();
     const workspace = sessionStorage.getItem("workspace");
-    if (["tracker", "analysis", "settings"].includes(workspace)) openWorkspace(workspace);
+    if (["tracker", "analysis", "journal", "settings"].includes(workspace)) openWorkspace(workspace);
     if (!data || data.version === 1) {
       await persist(state);
       notify(data ? "Your existing training records were preserved in the original set." : "New tracker ready. Enter your training directly in the app.");
@@ -1446,5 +1645,5 @@ async function main() {
 }
 main();
 window.addEventListener("beforeunload", (event) => {
-  if (timer || analysing || (state && (dirtyReview() || dirtyExerciseRows() || dirtyCycle()))) { event.preventDefault(); event.returnValue = ""; }
+  if (timer || analysing || (state && (dirtyReview() || dirtyJournal() || dirtyExerciseRows() || dirtyCycle()))) { event.preventDefault(); event.returnValue = ""; }
 });

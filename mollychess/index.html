@@ -15,6 +15,7 @@
       <button id="home-workspace-button" class="workspace-link active" type="button" aria-current="page">Home</button>
       <button id="tracker-workspace-button" class="workspace-link" type="button">Woodpecker Tracker</button>
       <button id="analysis-workspace-button" class="workspace-link" type="button">Game Analysis</button>
+      <button id="journal-workspace-button" class="workspace-link" type="button">Chess Journal</button>
       <button id="settings-workspace-button" class="workspace-link" type="button">Settings</button>
     </nav>
   </header>
@@ -30,7 +31,7 @@
         </div>
         <div class="home-illustration" aria-hidden="true"><img class="home-board" src="/molly-logo.webp" alt="" width="720" height="720"><div class="hero-caption">A little better, one move at a time.</div></div>
       </div>
-      <div class="home-heading"><div><p class="eyebrow">YOUR WORKSPACE</p><h2>Where will you focus?</h2></div><p>Two ways to make your practice count.</p></div>
+      <div class="home-heading"><div><p class="eyebrow">YOUR WORKSPACE</p><h2>Where will you focus?</h2></div><p>Make your practice count.</p></div>
       <div class="home-grid">
         <section class="home-card">
           <div class="home-card-top"><span class="home-icon" aria-hidden="true">♘</span><span class="home-tag">TACTICAL TRAINING</span></div>
@@ -44,8 +45,14 @@
           <p id="home-analysis-status" class="home-card-detail"></p>
           <button type="button" class="home-card-link" data-open-workspace="analysis">Open analysis <span aria-hidden="true">→</span></button>
         </section>
+        <section class="home-card">
+          <div class="home-card-top"><span class="home-icon" aria-hidden="true">✎</span><span class="home-tag">STUDY NOTES</span></div>
+          <h3>Chess Journal</h3><p>Keep ideas from your studies and connect them to your game reviews.</p>
+          <p id="home-journal-status" class="home-card-detail"></p>
+          <button type="button" class="home-card-link" data-open-workspace="journal">Open journal <span aria-hidden="true">→</span></button>
+        </section>
       </div>
-      <p class="home-footnote"><span aria-hidden="true">●</span> Your training and reviews stay on this computer.</p>
+      <p class="home-footnote"><span aria-hidden="true">●</span> Your training, reviews and journal stay on this computer.</p>
     </section>
     <div id="tracker-workspace" hidden>
     <div class="workspace-heading"><div><p class="eyebrow">TACTICAL TRAINING</p><h2>Woodpecker Tracker</h2></div><div class="workspace-actions"><button id="backup-button" class="button secondary">Export backup</button><button id="export-button" class="button secondary">Export XLSX</button></div></div>
@@ -180,6 +187,23 @@
         <p><button id="delete-review" type="button" class="button secondary" disabled>Delete selected review</button></p>
         <div id="analysis-review"></div>
       </section>
+    </section>
+    <section id="journal-workspace" hidden>
+      <div class="section-title"><div><p class="eyebrow">STUDY AND REFLECT</p><h2>Chess Journal</h2><p class="subtle">Keep ideas from your studies and connect them to your games.</p></div></div>
+      <section class="card">
+        <div class="journal-selectors"><label>Saved notes<select id="journal-select" aria-label="Saved journal notes"></select></label>
+        <button id="journal-new" class="button secondary" type="button">New note</button></div>
+        <form id="journal-form" class="stack">
+          <label>Title<input id="journal-title" maxlength="160" required></label>
+          <div class="journal-source"><label>Book or source (optional)<input id="journal-source" maxlength="200"></label>
+          <label>Chapter (optional)<input id="journal-chapter" maxlength="100"></label></div>
+          <label>Study notes<textarea id="journal-notes" rows="5" maxlength="10000" required></textarea></label>
+          <label>What should I look for in a game?<textarea id="journal-cue" rows="3" maxlength="5000"></textarea></label>
+          <div class="journal-actions"><button id="journal-save" type="submit" class="button primary">Save note</button>
+          <button id="journal-delete" type="button" class="button secondary" disabled>Delete note</button></div>
+        </form>
+      </section>
+      <section class="card"><h3>Linked game positions</h3><div id="journal-history"></div></section>
     </section>
     <section id="settings-workspace" hidden>
       <div class="section-title"><div><p class="eyebrow">PREFERENCES</p><h2>Settings</h2></div></div>

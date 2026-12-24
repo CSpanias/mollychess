@@ -1,6 +1,6 @@
 # MollyChess
 
-A local-first Python tool for recording repeated chess exercise cycles, exploring public Chess.com Rapid results, and reviewing games with a local engine. The home page links to Woodpecker Tracker and Game Analysis; a spreadsheet is not required.
+A local-first Python tool for recording repeated chess exercise cycles, exploring public Chess.com Rapid results, reviewing games with a local engine, and keeping a chess study journal. A spreadsheet is not required.
 
 Designed for [The Woodpecker Method](https://www.newinchess.com/the-woodpecker-method) by Axel Smith and Hans Tikkanen. The book has 222 Easy (1–222), 762 Intermediate (223–984), and 144 Advanced (985–1,128) exercises. The app does not contain the exercises.
 
@@ -42,6 +42,7 @@ uv run --extra docs mkdocs build --strict
 - Comparison uses all cached games before the selected cycle, during its actual dates, and after its actual finish. Before and after can include other cycles. The app warns when complete history has not been refreshed through today. Game counts, ratings, and results can vary for reasons other than training.
 - In **Game Analysis**, paste a single completed standard-chess PGN, select your colour, and analyse it locally. The app rechecks all your moves and selects up to three meaningful estimated evaluation drops. It saves the positions, engine lines, and manual review notes, including takeaways for each move. Save notes before switching reviews or workspaces. This first version does not automatically import games.
 - Review one position at a time on the interactive board. The actual game continuation is shown beside Stockfish's suggestions; **See what happened** replays it. **Reveal suggestions** compares your move and each option with the top choice. Follow a line with **Next move**, or try your own moves. Evaluations and differences are estimates from your perspective. Rechecks and exploration use depth 16 by default; change this under **Settings > Game Analysis**. Exploration does not alter the saved game or notes.
+- In **Chess Journal**, save study notes, sources and practical cues. Link a note to a game-review position, record what you noticed, and revisit linked positions from the note.
 - Backup and XLSX export buttons are at the top of the **Woodpecker Tracker** workspace. JSON backups include game reviews as well as training records.
 - Export a JSON backup regularly. Restoring it replaces all current data; older single-set backups remain supported. XLSX export includes every set and is for analysis and sharing, not restoration.
 

@@ -137,7 +137,7 @@ class TrackerBrowserTests(unittest.TestCase):
 
     def test_mobile_workspace_navigation_fits_viewport(self):
         self.page.set_viewport_size({"width": 390, "height": 844})
-        for workspace in ("home", "analysis", "settings"):
+        for workspace in ("home", "analysis", "journal", "settings"):
             self.page.locator(f"#{workspace}-workspace-button").click()
             self.assertLessEqual(
                 self.page.evaluate("document.documentElement.scrollWidth"),
@@ -324,6 +324,133 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator("#delete-review").click()
         self.page.wait_for_function("document.querySelector('#notice').textContent === 'Game review deleted.'")
         self.assertEqual(self.saved_data()["gameReviews"], [reviews[1]])
+
+    def test_journal_links_review_positions_and_preserves_backup(self):
+        review = game_review("review", "Alice")
+        review["pgn"] = "1. e4 e5 2. Nf3 Nc6 1-0"
+        second = copy.deepcopy(review["moves"][0])
+        second.update(ply=3, fen="rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+                      moveNumber=2, played="Nf3")
+        review["moves"].append(second)
+        self.data["gameReviews"] = [review]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.locator("#journal-workspace-button").click()
+        self.page.locator("#journal-title").fill("Bishops <and> knights")
+        self.page.locator("#journal-source").fill("A chess book")
+        self.page.locator("#journal-chapter").fill("Chapter 1")
+        self.page.locator("#journal-notes").fill("Compare open diagonals with secure outposts.")
+        self.page.locator("#journal-cue").fill("Look at the pawn structure.")
+        self.page.locator("#journal-save").click()
+        self.page.wait_for_function("document.querySelector('#notice').textContent === 'Journal note saved.'")
+        self.page.locator("#journal-cue").fill("Look at the pawn structure and open lines.")
+        self.page.locator("#journal-save").click()
+        self.page.wait_for_function("document.querySelector('#journal-save').disabled === false")
+        self.assertEqual(len(self.saved_data()["journalNotes"]), 1)
+        note = self.saved_data()["journalNotes"][0]
+        self.assertEqual(note["title"], "Bishops <and> knights")
+        self.assertEqual(note["source"], "A chess book")
+        self.page.locator("#analysis-workspace-button").click()
+        self.page.locator("#analysis-select").select_option("review")
+        self.page.locator('[data-position="next"]').click()
+        self.page.locator(".review-study summary").first.click()
+        self.page.locator("[data-study-add]").click()
+        link = self.page.locator(".study-link")
+        self.assertIn("Bishops <and> knights", link.inner_text())
+        self.assertEqual(link.locator("and").count(), 0)
+        self.assertIn("All journal notes are linked.", self.page.locator("#review-study-links").inner_text())
+        link.locator("summary").click()
+        self.assertIn("secure outposts", link.inner_text())
+        self.assertIn("Look at the pawn structure and open lines.", link.inner_text())
+        link.locator('[data-study-field="outcome"]').select_option("missed")
+        link.locator('[data-study-field="observation"]').fill("I overlooked the outpost.")
+        self.page.locator('[data-position="previous"]').click()
+        self.page.locator('[data-position="next"]').click()
+        self.page.locator(".review-study summary").first.click()
+        self.assertEqual(self.page.locator('[data-study-field="observation"]').input_value(), "I overlooked the outpost.")
+        self.page.once("dialog", lambda dialog: dialog.dismiss())
+        self.page.locator("#journal-workspace-button").click()
+        self.assertTrue(self.page.locator("#game-analysis").is_visible())
+        self.page.locator("#save-review").click()
+        self.page.wait_for_function("document.querySelector('#notice').textContent === 'Game review saved locally.'")
+        self.assertEqual(self.saved_data()["gameReviews"][0]["moves"][1]["studyLinks"],
+                         [{"noteId": note["id"], "outcome": "missed", "observation": "I overlooked the outpost."}])
+        self.page.locator("#journal-workspace-button").click()
+        self.assertIn("Missed opportunity", self.page.locator("#journal-history").inner_text())
+        self.assertIn("I overlooked the outpost.", self.page.locator("#journal-history").inner_text())
+        self.page.locator("#journal-history button").click()
+        self.assertEqual(self.page.locator("#analysis-select").input_value(), "review")
+        self.assertIn("POSITION 2 OF 2", self.page.locator(".review-heading").inner_text())
+        self.page.locator("#tracker-workspace-button").click()
+        with self.page.expect_download() as backup_event:
+            self.page.locator("#backup-button").click()
+        with open(backup_event.value.path(), encoding="utf-8") as file:
+            backup = json.load(file)
+        self.assertEqual(backup["journalNotes"], [note])
+        self.assertEqual(backup["gameReviews"][0]["moves"][1]["studyLinks"][0]["observation"], "I overlooked the outpost.")
+        self.page.locator("#journal-workspace-button").click()
+        self.page.once("dialog", lambda dialog: dialog.dismiss())
+        self.page.locator("#journal-delete").click()
+        self.assertEqual(len(self.saved_data()["journalNotes"]), 1)
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        self.page.locator("#journal-delete").click()
+        self.page.wait_for_function("document.querySelector('#notice').textContent === 'Journal note deleted.'")
+        self.assertEqual(self.saved_data()["journalNotes"], [])
+        self.assertEqual(self.saved_data()["gameReviews"][0]["moves"][1]["studyLinks"], [])
+        self.assertEqual(self.saved_data()["sets"], self.data["sets"])
+        self.page.locator("#tracker-workspace-button").click()
+        self.page.locator('[data-tab="data"]').click()
+        self.page.locator("#backup-file").set_input_files(backup_event.value.path())
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        self.page.locator("#restore-form button").click()
+        self.page.wait_for_function("document.querySelector('#notice').textContent === 'Backup restored.'")
+        self.page.locator("#journal-workspace-button").click()
+        self.page.locator("#journal-select").select_option(note["id"])
+        self.assertIn("I overlooked the outpost.", self.page.locator("#journal-history").inner_text())
+        self.page.locator("#journal-history button").click()
+        self.page.locator(".review-study summary").first.click()
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        self.page.locator("[data-study-remove]").click()
+        self.page.locator("#save-review").click()
+        self.page.wait_for_function("document.querySelector('#notice').textContent === 'Game review saved locally.'")
+        self.page.locator("#journal-workspace-button").click()
+        self.assertIn("No linked positions yet.", self.page.locator("#journal-history").inner_text())
+        self.assertEqual(self.saved_data()["journalNotes"], [note])
+
+    def test_journal_unsaved_changes_and_conflicts_are_preserved(self):
+        self.page.locator("#journal-workspace-button").click()
+        self.page.locator("#journal-title").fill("Outposts")
+        self.page.locator("#journal-notes").fill("Look for protected squares.")
+        self.page.once("dialog", lambda dialog: dialog.dismiss())
+        self.page.locator("#home-workspace-button").click()
+        self.assertTrue(self.page.locator("#journal-workspace").is_visible())
+        self.assertEqual(self.page.locator("#journal-notes").input_value(), "Look for protected squares.")
+        changed = copy.deepcopy(self.data)
+        changed["profiles"]["example"]["ratings"][0]["rating"] = 1200
+        write_json(Handler.data_path, changed)
+        self.page.locator("#journal-save").click()
+        self.page.wait_for_function("document.querySelector('#notice').textContent.includes('another tab')")
+        self.assertEqual(self.saved_data(), changed)
+        self.assertEqual(self.page.locator("#journal-title").input_value(), "Outposts")
+        self.assertEqual(self.page.locator("#journal-notes").input_value(), "Look for protected squares.")
+        self.assertTrue(self.page.locator("#journal-save").is_enabled())
+
+    def test_journal_backup_validation_accepts_older_data_and_rejects_bad_links(self):
+        validate = "(data) => { try { validateData(data); return 'ok'; } catch (error) { return error.message; } }"
+        self.assertEqual(self.page.evaluate(validate, self.data), "ok")
+        data = copy.deepcopy(self.data)
+        data["journalNotes"] = [{"id": "idea", "title": "Outposts", "source": "", "chapter": "",
+                                 "notes": "Look for protected squares.", "cue": ""}]
+        review = game_review("review", "A")
+        review["moves"][0]["studyLinks"] = [{"noteId": "idea", "outcome": "applied", "observation": ""}]
+        data["gameReviews"] = [review]
+        self.assertEqual(self.page.evaluate(validate, data), "ok")
+        data["gameReviews"][0]["moves"][0]["studyLinks"][0]["noteId"] = "missing"
+        self.assertIn("invalid journal links", self.page.evaluate(validate, data))
+        data["gameReviews"][0]["moves"][0]["studyLinks"][0]["noteId"] = "idea"
+        data["journalNotes"].append(copy.deepcopy(data["journalNotes"][0]))
+        self.assertIn("invalid journal notes", self.page.evaluate(validate, data))
 
     def test_analyze_and_save_game_review_without_affecting_training(self):
         response = {

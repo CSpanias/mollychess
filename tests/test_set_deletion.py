@@ -131,7 +131,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator("#cycle-select").select_option("2")
         self.page.locator(".open-puzzle").click()
         self.page.get_by_text("White to move", exact=True).wait_for()
-        self.assertEqual(self.page.locator('#puzzle-board [data-square="a7"]').inner_text().strip()[0], "♙")
+        self.assertEqual(self.page.locator('#puzzle-board [data-square="a7"]').get_attribute("aria-label"), "a7 white pawn")
         self.page.reload()
         self.page.wait_for_selector("#set-select option", state="attached")
         self.assertEqual(self.saved_data()["sets"][0]["puzzles"]["1"],
@@ -156,6 +156,13 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertTrue(label.is_visible())
         self.assertEqual(label.inner_text(), "Black to move")
         self.assertLess(label.bounding_box()["y"], self.page.locator("#puzzle-board").bounding_box()["y"])
+        white_piece = self.page.locator('#puzzle-board [aria-label="e2 white pawn"] .chess-piece')
+        black_piece = self.page.locator('#puzzle-board [aria-label="e7 black pawn"] .chess-piece')
+        self.assertTrue(white_piece.is_visible())
+        self.assertTrue(black_piece.is_visible())
+        self.assertEqual(white_piece.get_attribute("aria-hidden"), "true")
+        self.assertNotEqual(white_piece.evaluate("(piece) => getComputedStyle(piece).color"),
+                            black_piece.evaluate("(piece) => getComputedStyle(piece).color"))
         self.page.locator('#puzzle-board [data-square="e7"]').click()
         self.page.locator('#puzzle-board [data-square="e5"]').click()
         self.page.get_by_text("Moves: e5", exact=True).wait_for()

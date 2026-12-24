@@ -232,8 +232,7 @@ function closeExplorer() {
   }
 }
 function explorerBoard(position, color, selected, preview) {
-  const symbols = {K: "♔", Q: "♕", R: "♖", B: "♗", N: "♘", P: "♙",
-    k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟"};
+  const symbols = {k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟"};
   const rows = position.fen.split(" ")[0].split("/").map((rank) => [...rank].flatMap((piece) =>
     /\d/.test(piece) ? Array(Number(piece)).fill("") : [piece]));
   const squares = [];
@@ -245,7 +244,8 @@ function explorerBoard(position, color, selected, preview) {
     const label = `${square}${piece ? ` ${piece === piece.toUpperCase() ? "white" : "black"} ${{k:"king",q:"queen",r:"rook",b:"bishop",n:"knight",p:"pawn"}[piece.toLowerCase()]}` : " empty"}${suggested ? ", suggested move" : ""}`;
     const rankLabel = file === 0 ? `<span class="board-coordinate board-rank" aria-hidden="true">${8 - r}</span>` : "";
     const fileLabel = rank === 7 ? `<span class="board-coordinate board-file" aria-hidden="true">${"abcdefgh"[f]}</span>` : "";
-    squares.push(`<button type="button" class="${(rank + file) % 2 ? "dark" : "light"}${selected === square ? " selected" : ""}${target ? " target" : ""}${suggested ? " suggested" : ""}" data-square="${square}" aria-label="${label}" aria-pressed="${selected === square}">${symbols[piece] || ""}${rankLabel}${fileLabel}</button>`);
+    const pieceMarkup = piece ? `<span class="chess-piece ${piece === piece.toUpperCase() ? "white-piece" : "black-piece"}" aria-hidden="true">${symbols[piece.toLowerCase()]}</span>` : "";
+    squares.push(`<button type="button" class="${(rank + file) % 2 ? "dark" : "light"}${selected === square ? " selected" : ""}${target ? " target" : ""}${suggested ? " suggested" : ""}" data-square="${square}" aria-label="${label}" aria-pressed="${selected === square}">${pieceMarkup}${rankLabel}${fileLabel}</button>`);
   }
   return `<div class="explorer-board" aria-label="Interactive chessboard">${squares.join("")}</div>`;
 }

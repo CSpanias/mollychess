@@ -452,12 +452,21 @@ async function loadGameContinuation(current, review, move) {
     }
   }
 }
+function resizeJournalField(textarea) {
+  if (!textarea.getClientRects().length) return;
+  textarea.style.height = "0px";
+  textarea.style.height = `${textarea.scrollHeight + textarea.offsetHeight - textarea.clientHeight}px`;
+}
+function resizeJournalFields() {
+  for (const field of ["notes", "cue"]) resizeJournalField($(`#journal-${field}`));
+}
 function renderJournal() {
   const entries = state.journalNotes || [], note = selectedJournal();
   $("#journal-select").innerHTML = '<option value="">New note</option>' +
     entries.map((item) => `<option value="${escapeHTML(item.id)}">${escapeHTML(item.title)}</option>`).join("");
   $("#journal-select").value = selectedJournalId;
   for (const field of JOURNAL_FIELDS) $(`#journal-${field}`).value = note?.[field] ?? "";
+  resizeJournalFields();
   $("#journal-delete").disabled = !note;
   const history = [];
   if (note) {
@@ -589,6 +598,7 @@ function openWorkspace(id, position = 0) {
   $("#game-analysis").hidden = id !== "analysis";
   $("#journal-workspace").hidden = id !== "journal";
   $("#settings-workspace").hidden = id !== "settings";
+  if (id === "journal") resizeJournalFields();
   for (const name of ["home", "tracker", "analysis", "journal", "settings"]) {
     const button = $(`#${name}-workspace-button`);
     button.classList.toggle("active", name === id);
@@ -1132,6 +1142,10 @@ function registerEvents() {
   for (const button of document.querySelectorAll("[data-open-workspace]")) {
     button.addEventListener("click", () => openWorkspace(button.dataset.openWorkspace));
   }
+  for (const field of ["notes", "cue"]) {
+    $(`#journal-${field}`).addEventListener("input", (event) => resizeJournalField(event.currentTarget));
+  }
+  window.addEventListener("resize", resizeJournalFields);
   $("#journal-select").addEventListener("change", (event) => {
     if (analysing || !canLeaveJournal()) { event.target.value = selectedJournalId; return; }
     selectedJournalId = event.target.value;

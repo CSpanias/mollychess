@@ -790,6 +790,53 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.page.locator("#journal-notes").input_value(), "Look for protected squares.")
         self.assertTrue(self.page.locator("#journal-save").is_enabled())
 
+    def test_journal_text_fields_fit_saved_and_edited_content(self):
+        long_note = "Look for outposts and open diagonals. " * 35
+        long_cue = "\n".join(f"Consider candidate move {number}." for number in range(1, 10))
+        self.data["journalNotes"] = [
+            {"id": "long", "title": "Long note", "source": "", "chapter": "",
+             "notes": long_note, "cue": long_cue},
+            {"id": "short", "title": "Short note", "source": "", "chapter": "",
+             "notes": "A short note.", "cue": ""},
+        ]
+        write_json(Handler.data_path, self.data)
+        self.page.set_viewport_size({"width": 1200, "height": 900})
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.locator("#journal-workspace-button").click()
+        self.page.locator("#journal-select").select_option("long")
+        notes = self.page.locator("#journal-notes")
+        cue = self.page.locator("#journal-cue")
+        for field in (notes, cue):
+            self.assertLessEqual(field.evaluate("(el) => el.scrollHeight - el.clientHeight"), 1)
+            self.assertEqual(field.evaluate("(el) => getComputedStyle(el).fontWeight"), "400")
+            self.assertGreaterEqual(field.evaluate("(el) => parseFloat(getComputedStyle(el).fontSize)"), 16)
+        wide_height = notes.bounding_box()["height"]
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        self.page.wait_for_function(
+            "document.querySelector('#journal-notes').scrollHeight <= document.querySelector('#journal-notes').clientHeight + 1")
+        self.assertGreater(notes.bounding_box()["height"], wide_height)
+        self.assertLessEqual(cue.evaluate("(el) => el.scrollHeight - el.clientHeight"), 1)
+        self.page.locator("#journal-select").select_option("short")
+        short_height = notes.bounding_box()["height"]
+        self.assertLess(short_height, wide_height)
+        self.assertLessEqual(short_height, 120)
+        notes.fill("\n".join(["New idea"] * 15))
+        self.assertGreater(notes.bounding_box()["height"], short_height)
+        self.assertLessEqual(notes.evaluate("(el) => el.scrollHeight - el.clientHeight"), 1)
+        notes.fill("A short note.")
+        self.assertAlmostEqual(notes.bounding_box()["height"], short_height, delta=1)
+        self.page.locator("#journal-select").select_option("long")
+        self.page.locator("#home-workspace-button").click()
+        self.page.locator("#journal-workspace-button").click()
+        self.assertEqual(notes.input_value(), long_note)
+        self.assertLessEqual(notes.evaluate("(el) => el.scrollHeight - el.clientHeight"), 1)
+        self.assertEqual(self.saved_data()["journalNotes"], self.data["journalNotes"])
+        cue.click()
+        scroll = self.page.evaluate("window.scrollY")
+        cue.press("a")
+        self.assertAlmostEqual(self.page.evaluate("window.scrollY"), scroll, delta=2)
+
     def test_journal_backup_validation_accepts_older_data_and_rejects_bad_links(self):
         validate = "(data) => { try { validateData(data); return 'ok'; } catch (error) { return error.message; } }"
         self.assertEqual(self.page.evaluate(validate, self.data), "ok")

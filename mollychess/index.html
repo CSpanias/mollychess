@@ -226,13 +226,15 @@
     </section>
     <section id="journal-workspace" hidden>
       <div class="section-title"><div><p class="eyebrow">STUDY AND REFLECT</p><h2>Chess Journal</h2><p class="subtle">Keep ideas from your studies and connect them to your games.</p></div></div>
-      <section class="card">
+      <section class="card journal-editor">
         <div class="journal-selectors"><label>Saved notes<select id="journal-select" aria-label="Saved journal notes"></select></label>
         <button id="journal-new" class="button secondary" type="button">New note</button></div>
         <form id="journal-form" class="stack">
-          <label>Title<input id="journal-title" maxlength="160" required></label>
-          <div class="journal-source"><label>Book or source (optional)<input id="journal-source" maxlength="200"></label>
-          <label>Chapter (optional)<input id="journal-chapter" maxlength="100"></label></div>
+          <div class="journal-details">
+            <label>Title<input id="journal-title" maxlength="160" required></label>
+            <div class="journal-source"><label>Book or source (optional)<input id="journal-source" maxlength="200"></label>
+            <label>Chapter (optional)<input id="journal-chapter" maxlength="100"></label></div>
+          </div>
           <label>Study notes<textarea id="journal-notes" rows="5" maxlength="10000" required></textarea></label>
           <label>What should I look for in a game?<textarea id="journal-cue" rows="3" maxlength="5000"></textarea></label>
           <div class="journal-actions"><button id="journal-save" type="submit" class="button primary">Save note</button>

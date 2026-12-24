@@ -164,7 +164,16 @@
     <section id="game-analysis" hidden>
       <div class="section-title"><div><p class="eyebrow">LEARN FROM YOUR GAMES</p><h2>Game Analysis</h2><p class="subtle">Review your three largest engine-estimated evaluation drops.</p></div></div>
       <div class="analysis-resource"><div><p class="eyebrow">THE 3X3 METHOD</p><p>Inspired by <a href="https://www.youtube.com/watch?v=shma5hsckww" target="_blank" rel="noopener noreferrer">How To Analyze Your Chess Games (the simple way) ↗</a></p><span>By GM Noel Studer</span></div></div>
-      <section class="card">
+      <details class="card analysis-settings">
+        <summary><strong>Analysis settings</strong></summary>
+        <form id="analysis-settings-form" class="settings-form">
+          <label>Explorer depth <input id="explorer-depth-setting" type="number" min="1" max="30" step="1" required></label>
+          <button type="submit" class="button secondary">Save settings</button>
+        </form>
+        <p class="hint">Default: 16. Higher depths can take much longer. The initial game scan remains at depth 12.</p>
+      </details>
+      <details id="analysis-import" class="card" open>
+        <summary><strong>Analyze a game</strong></summary>
         <form id="analysis-form" class="stack">
           <label>Completed game PGN<textarea id="analysis-pgn" rows="7" maxlength="30000" required placeholder="Paste one completed PGN game"></textarea></label>
           <label>Your colour<select id="analysis-color"><option value="white">White</option><option value="black">Black</option></select></label>
@@ -172,7 +181,7 @@
         </form>
         <p class="hint">Analysis uses a locally installed Stockfish engine. It may take a few minutes. Only completed standard chess games are supported.</p>
         <p id="analysis-status" class="subtle" role="status"></p>
-      </section>
+      </details>
       <section class="card">
         <label>Saved reviews<select id="analysis-select" aria-label="Saved reviews"></select></label>
         <div id="analysis-review"></div>

@@ -13,13 +13,15 @@ import chess
 import chess.engine
 from openpyxl import load_workbook
 
-from mollychess.server import Handler, analyse_game, default_data_path, exploration_position, export_workbook, main, stream_position
+from mollychess.server import Handler, analyse_game, default_data_path, exploration_position, export_workbook, game_continuation, main, stream_position
 
 
 class AnalysisTests(unittest.TestCase):
     pgn = '[White "A"]\n[Black "B"]\n[Result "1-0"]\n\n1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0'
 
     def test_ranks_only_selected_player_moves_using_same_position(self):
+        depths = []
+
         class FakeEngine:
             id = {"name": "Test engine"}
 
@@ -30,6 +32,7 @@ class AnalysisTests(unittest.TestCase):
                 pass
 
             def analyse(self, board, limit, root_moves=None):
+                depths.append(limit.depth)
                 best = next(iter(board.legal_moves))
                 move = root_moves[0] if root_moves else best
                 score = 0 if root_moves is None else -board.ply() * 10
@@ -38,6 +41,7 @@ class AnalysisTests(unittest.TestCase):
         with patch("mollychess.server.chess.engine.SimpleEngine.popen_uci", return_value=FakeEngine()):
             result = analyse_game(self.pgn, "black", "engine")
         self.assertEqual(result["engine"], "Test engine")
+        self.assertTrue(depths and all(depth == 12 for depth in depths))
         self.assertEqual([move["ply"] for move in result["moves"]], [6, 4, 2])
         self.assertEqual([move["played"] for move in result["moves"]], ["Nf6", "Nc6", "e5"])
         self.assertEqual([move["loss"] for move in result["moves"]], [50, 30, 10])
@@ -74,6 +78,16 @@ class AnalysisTests(unittest.TestCase):
         mate = exploration_position(chess.STARTING_FEN, ["f2f3", "e7e5", "g2g4", "d8h4"])
         self.assertEqual(mate["result"], "0-1")
 
+    def test_game_continuation_matches_saved_position(self):
+        board = chess.Board()
+        board.push_san("e4")
+        board.push_san("e5")
+        self.assertEqual(game_continuation(self.pgn, 3, board.fen())["moves"][:3], ["d1h5", "b8c6", "f1c4"])
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            game_continuation(self.pgn, 3, chess.STARTING_FEN)
+        with self.assertRaisesRegex(ValueError, "does not identify"):
+            game_continuation(self.pgn, None, chess.STARTING_FEN)
+
     def test_streams_engine_lines_and_releases_engine_on_disconnect(self):
         class FakeAnalysis:
             def __enter__(self):
@@ -94,8 +108,9 @@ class AnalysisTests(unittest.TestCase):
             def __exit__(self, *args):
                 self.closed = True
 
-            def analysis(self, board, multipv):
+            def analysis(self, board, limit, multipv):
                 self.multipv = multipv
+                self.depth = limit.depth
                 return FakeAnalysis()
 
             def quit(self):
@@ -120,10 +135,19 @@ class AnalysisTests(unittest.TestCase):
         handler = FakeHandler(io.BytesIO())
         with patch("mollychess.server.chess.engine.SimpleEngine.popen_uci", return_value=engine):
             stream_position(handler, chess.STARTING_FEN, [], "engine")
-        line = json.loads(handler.wfile.getvalue())
+        line, complete = [json.loads(item) for item in handler.wfile.getvalue().splitlines()]
         self.assertEqual((handler.status, engine.multipv, line["move"], line["cp"]), (200, 3, "e2e4", 42))
+        self.assertEqual((engine.depth, line["description"], complete), (16, "Pawn from e2 to e4", {"complete": True, "depth": 9}))
         self.assertTrue(engine.closed)
         self.assertTrue(engine.quit_called)
+
+        engine = FakeEngine()
+        with patch("mollychess.server.chess.engine.SimpleEngine.popen_uci", return_value=engine):
+            stream_position(FakeHandler(io.BytesIO()), chess.STARTING_FEN, [], "engine", 21)
+        self.assertEqual(engine.depth, 21)
+        for invalid in (0, 31, 1.5, True, "16", None):
+            with self.subTest(depth=invalid), self.assertRaisesRegex(ValueError, "Explorer depth"):
+                stream_position(FakeHandler(io.BytesIO()), chess.STARTING_FEN, [], "engine", invalid)
 
         class Disconnected(io.BytesIO):
             def write(self, data):

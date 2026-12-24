@@ -24,6 +24,8 @@ from openpyxl.styles import Alignment, Font, PatternFill
 ROOT = Path(__file__).resolve().parent
 MAX_BODY = 20 * 1024 * 1024
 ANALYSIS_DEPTH = 12
+EXPLORER_DEPTH = 16
+MAX_EXPLORER_DEPTH = 30
 
 
 def analyse_game(pgn, color, engine_path):
@@ -123,7 +125,39 @@ def exploration_position(fen, moves):
     }
 
 
-def stream_position(handler, fen, moves, engine_path):
+def describe_move(board, move):
+    if board.is_castling(move):
+        return "Castle kingside" if chess.square_file(move.to_square) > chess.square_file(move.from_square) else "Castle queenside"
+    piece = chess.piece_name(board.piece_type_at(move.from_square)).capitalize()
+    action = "captures on" if board.is_capture(move) else "to"
+    description = f"{piece} from {chess.square_name(move.from_square)} {action} {chess.square_name(move.to_square)}"
+    if move.promotion:
+        description += f", promoting to {chess.piece_name(move.promotion)}"
+    return description
+
+
+def game_continuation(pgn, ply, fen):
+    if not isinstance(pgn, str) or not pgn.strip() or len(pgn) > 30000:
+        raise ValueError("Invalid saved game.")
+    if type(ply) is not int or ply < 1:
+        raise ValueError("This saved review does not identify a game move.")
+    game = chess.pgn.read_game(io.StringIO(pgn))
+    if not game or game.errors:
+        raise ValueError("Could not read the saved game.")
+    board = game.board()
+    moves = list(game.mainline_moves())
+    for index, move in enumerate(moves):
+        if board.ply() + 1 == ply:
+            if board.fen() != fen:
+                raise ValueError("The saved position does not match the game.")
+            return {"moves": [item.uci() for item in moves[index:]]}
+        board.push(move)
+    raise ValueError("The saved move was not found in the game.")
+
+
+def stream_position(handler, fen, moves, engine_path, depth=EXPLORER_DEPTH):
+    if type(depth) is not int or not 1 <= depth <= MAX_EXPLORER_DEPTH:
+        raise ValueError(f"Explorer depth must be an integer from 1 to {MAX_EXPLORER_DEPTH}.")
     board, _ = exploration_board(fen, moves)
     if board.is_game_over():
         raise ValueError("The game has ended in this position.")
@@ -141,19 +175,26 @@ def stream_position(handler, fen, moves, engine_path):
             handler.send_header("Connection", "close")
             handler.end_headers()
             handler.close_connection = True
-            with engine.analysis(board, multipv=min(3, board.legal_moves.count())) as analysis:
+            achieved = 0
+            with engine.analysis(board, chess.engine.Limit(depth=depth), multipv=min(3, board.legal_moves.count())) as analysis:
                 for info in analysis:
                     if "pv" not in info or "score" not in info or "depth" not in info:
                         continue
+                    achieved = max(achieved, info["depth"])
                     score = info["score"].white()
                     result = {
                         "index": info.get("multipv", 1), "depth": info["depth"],
                         "move": info["pv"][0].uci(), "line": board.variation_san(info["pv"]),
+                        "description": describe_move(board, info["pv"][0]),
                         "moves": [move.uci() for move in info["pv"]],
                         "cp": score.score(), "mate": score.mate(),
                     }
                     handler.wfile.write((json.dumps(result) + "\n").encode("utf-8"))
                     handler.wfile.flush()
+            if not achieved:
+                raise chess.engine.EngineError("No analysis was returned.")
+            handler.wfile.write((json.dumps({"complete": True, "depth": achieved}) + "\n").encode("utf-8"))
+            handler.wfile.flush()
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             pass
         except (chess.engine.EngineError, TimeoutError) as exc:
@@ -352,10 +393,14 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(body, dict):
                     raise ValueError("Invalid position request.")
                 return self.send_json(200, exploration_position(body.get("fen"), body.get("moves")))
+            if self.path == "/api/game-continuation":
+                if not isinstance(body, dict):
+                    raise ValueError("Invalid game request.")
+                return self.send_json(200, game_continuation(body.get("pgn"), body.get("ply"), body.get("fen")))
             if self.path == "/api/stream-position":
                 if not isinstance(body, dict):
                     raise ValueError("Invalid position request.")
-                return stream_position(self, body.get("fen"), body.get("moves"), self.engine_path)
+                return stream_position(self, body.get("fen"), body.get("moves"), self.engine_path, body.get("depth", EXPLORER_DEPTH))
             return self.send_json(404, {"error": "Not found"})
         except (ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
             return self.send_json(400, {"error": str(exc)})

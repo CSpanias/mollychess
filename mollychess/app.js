@@ -3,6 +3,8 @@
 const $ = (selector) => document.querySelector(selector);
 const DAY = 86400000;
 const GROUP_SIZE = 8;
+const DEFAULT_EXPLORER_DEPTH = 16;
+const MAX_EXPLORER_DEPTH = 30;
 const USERNAME = /^[A-Za-z0-9_-]{1,50}$/;
 const DEFAULT_MOTIFS = ["Advantage", "Fork", "Pin", "Skewer", "Discovered Attack", "Discovered Check",
   "Double Check", "Deflection", "Decoy", "Removal of the Defender", "Overloading", "Interference",
@@ -16,6 +18,8 @@ let revision = null;
 let timer = null;
 let audioContext = null;
 let selectedReviewId = "";
+let reviewDraft = null;
+let reviewPositionIndex = 0;
 let analysing = false;
 let explorer = null;
 const legacyMotifCache = new WeakMap();
@@ -155,33 +159,31 @@ function validateData(data) {
           (move.takeaways !== undefined && typeof move.takeaways !== "string"))))) {
     throw new Error("Backup contains invalid game reviews.");
   }
+  if (data.analysisSettings !== undefined && (!data.analysisSettings ||
+      typeof data.analysisSettings !== "object" || Array.isArray(data.analysisSettings) ||
+      !isInteger(data.analysisSettings.explorerDepth, 1) ||
+      data.analysisSettings.explorerDepth > MAX_EXPLORER_DEPTH)) {
+    throw new Error("Backup contains invalid analysis settings.");
+  }
 }
 function selectedReview() { return (state.gameReviews || []).find((review) => review.id === selectedReviewId); }
 function dirtyReview() {
   const review = selectedReview();
-  if (!review) return false;
-  return [...$("#analysis-review").querySelectorAll("textarea")].some((input) =>
-    input.value !== (review.moves[Number(input.dataset.index)][input.dataset.field] ?? ""));
+  if (!review || !reviewDraft) return false;
+  return reviewDraft.some((move, index) => ["whyPlayed", "whyBetter", "takeaways"].some((field) =>
+    (move[field] ?? "") !== (review.moves[index][field] ?? "")));
 }
 function canLeaveReview() {
   return !dirtyReview() || window.confirm("Discard unsaved game review notes?");
 }
-function boardHTML(fen, color) {
-  const symbols = {K: "♔", Q: "♕", R: "♖", B: "♗", N: "♘", P: "♙",
-    k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟"};
-  const rows = fen.split(" ")[0].split("/").map((rank) => [...rank].flatMap((piece) =>
-    /\d/.test(piece) ? Array(Number(piece)).fill("") : [symbols[piece] || ""]));
-  if (color === "black") { rows.reverse(); rows.forEach((row) => row.reverse()); }
-  return `<div class="analysis-board" role="img" aria-label="Position before the move">${rows.flatMap((row, rank) =>
-    row.map((piece, file) => `<span class="${(rank + file) % 2 ? "dark" : "light"}">${piece}</span>`)).join("")}</div>`;
-}
 function closeExplorer() {
   if (explorer) {
     explorer.controller?.abort();
+    explorer.gameController?.abort();
     explorer = null;
   }
 }
-function explorerBoard(position, color, selected) {
+function explorerBoard(position, color, selected, preview) {
   const symbols = {K: "♔", Q: "♕", R: "♖", B: "♗", N: "♘", P: "♙",
     k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟"};
   const rows = position.fen.split(" ")[0].split("/").map((rank) => [...rank].flatMap((piece) =>
@@ -191,35 +193,48 @@ function explorerBoard(position, color, selected) {
     const r = color === "black" ? 7 - rank : rank, f = color === "black" ? 7 - file : file;
     const square = `${"abcdefgh"[f]}${8 - r}`, piece = rows[r][f];
     const target = selected && position.moves.some((move) => move.slice(0, 4) === selected + square);
-    const label = `${square}${piece ? ` ${piece === piece.toUpperCase() ? "white" : "black"} ${{k:"king",q:"queen",r:"rook",b:"bishop",n:"knight",p:"pawn"}[piece.toLowerCase()]}` : " empty"}`;
-    squares.push(`<button type="button" class="${(rank + file) % 2 ? "dark" : "light"}${selected === square ? " selected" : ""}${target ? " target" : ""}" data-square="${square}" aria-label="${label}" aria-pressed="${selected === square}">${symbols[piece] || ""}</button>`);
+    const suggested = preview && (preview.slice(0, 2) === square || preview.slice(2, 4) === square);
+    const label = `${square}${piece ? ` ${piece === piece.toUpperCase() ? "white" : "black"} ${{k:"king",q:"queen",r:"rook",b:"bishop",n:"knight",p:"pawn"}[piece.toLowerCase()]}` : " empty"}${suggested ? ", suggested move" : ""}`;
+    squares.push(`<button type="button" class="${(rank + file) % 2 ? "dark" : "light"}${selected === square ? " selected" : ""}${target ? " target" : ""}${suggested ? " suggested" : ""}" data-square="${square}" aria-label="${label}" aria-pressed="${selected === square}">${symbols[piece] || ""}</button>`);
   }
   return `<div class="explorer-board" aria-label="Interactive chessboard">${squares.join("")}</div>`;
 }
 function renderExplorerPosition() {
   const panel = $("#position-explorer"), position = explorer.position;
-  panel.querySelector(".explorer-position").innerHTML = explorerBoard(position, selectedReview().color, explorer.selected);
+  panel.querySelector(".explorer-position").innerHTML = explorerBoard(position, selectedReview().color, explorer.selected, explorer.variation[0]);
   panel.querySelector(".explorer-turn").textContent = position.result
     ? `Game over: ${position.result}` : `${position.turn} to move`;
   panel.querySelector(".explorer-history").textContent = explorer.history.length > 1
     ? `Exploring: ${explorer.history.slice(1).map((item) => item.san).join(" ")}`
     : "Starting position";
+  panel.querySelector(".explorer-choice").textContent = explorer.choice ? `Following: ${explorer.choice}` : "";
   panel.querySelector('[data-explorer="back"]').disabled = explorer.history.length < 2;
   panel.querySelector('[data-explorer="reset"]').disabled = explorer.history.length < 2;
   panel.querySelector('[data-explorer="next"]').disabled = !explorer.variation.length;
 }
-function explorerStatus(message, error = false, active = false) {
+function explorerStatus(message, error = false, active = false, depth = "") {
   const status = $("#position-explorer .explorer-status");
   status.textContent = message;
   status.classList.toggle("error-text", error);
-  const depth = $("#position-explorer .explorer-depth");
-  depth.textContent = "";
-  depth.hidden = !active;
+  $("#position-explorer .explorer-depth").textContent = depth;
   $("#position-explorer .explorer-progress").hidden = !active;
+}
+function evaluationLabel(info, color) {
+  const sign = color === "white" ? 1 : -1;
+  if (info.mate !== null) {
+    const mate = info.mate * sign;
+    return `Mate ${mate > 0 ? "for you" : "against you"} in ${Math.abs(mate)}`;
+  }
+  const score = info.cp * sign / 100;
+  const magnitude = Math.abs(score);
+  const assessment = magnitude < 0.3 ? "Roughly equal" :
+    `${magnitude < 1 ? "Slight advantage" : magnitude < 3 ? "Advantage" : "Large advantage"} ${score > 0 ? "for you" : "for your opponent"}`;
+  return `${assessment} (${score >= 0 ? "+" : ""}${score.toFixed(2)})`;
 }
 async function loadExplorerPosition(move, history, variation = []) {
   const current = explorer;
   current.controller?.abort();
+  current.gameController?.abort();
   const controller = new AbortController();
   current.controller = controller;
   const panel = $("#position-explorer");
@@ -240,16 +255,23 @@ async function loadExplorerPosition(move, history, variation = []) {
     current.selected = "";
     current.history = move ? [...history, {fen: position.fen, san: position.san, uci: move}] : history;
     current.variation = variation;
+    if (!variation.length) current.choice = "";
     renderExplorerPosition();
     if (position.result) {
       explorerStatus("This position has ended.");
       panel.querySelector('[data-explorer="stop"]').disabled = true;
       return;
     }
+    if (!current.revealed) {
+      explorerStatus("Suggestions are hidden. Think about the position first.");
+      panel.querySelector('[data-explorer="stop"]').disabled = true;
+      return;
+    }
     explorerStatus("Stockfish is analyzing", false, true);
-    const stream = await request("/api/stream-position", {fen: history[0].fen, moves}, controller.signal);
+    const targetDepth = state.analysisSettings?.explorerDepth ?? DEFAULT_EXPLORER_DEPTH;
+    const stream = await request("/api/stream-position", {fen: history[0].fen, moves, depth: targetDepth}, controller.signal);
     const reader = stream.body.getReader(), decoder = new TextDecoder();
-    let pending = "", depth = 0;
+    let pending = "", depth = 0, completed = false;
     while (true) {
       const {value, done} = await reader.read();
       pending += decoder.decode(value || new Uint8Array(), {stream: !done});
@@ -260,20 +282,24 @@ async function loadExplorerPosition(move, history, variation = []) {
         const info = JSON.parse(record);
         if (info.error) throw new Error(info.error);
         if (explorer !== current || controller.signal.aborted) return;
+        if (info.complete) { completed = true; depth = info.depth; continue; }
         const line = panel.querySelector(`.explorer-line[data-line="${info.index}"]`);
         if (!line) continue;
         depth = Math.max(depth, info.depth);
-        panel.querySelector(".explorer-depth").textContent = `(depth ${depth})`;
-        const evaluation = info.mate !== null ? `Mate ${info.mate}` :
-          `${info.cp >= 0 ? "+" : ""}${(info.cp / 100).toFixed(2)}`;
-        line.textContent = `${evaluation} · ${info.line}`;
-        line.dataset.move = info.move;
-        line.dataset.variation = JSON.stringify(info.moves);
+        panel.querySelector(".explorer-depth").textContent = `(depth ${depth} / ${targetDepth})`;
+        const button = line.querySelector("button");
+        button.querySelector("strong").textContent = info.description;
+        button.querySelector(".line-evaluation").textContent = evaluationLabel(info, selectedReview().color);
+        button.dataset.variation = JSON.stringify(info.moves);
+        line.querySelector(".line-notation").textContent = info.line;
         line.hidden = false;
       }
       if (done) break;
     }
-    if (!controller.signal.aborted) explorerStatus("Engine stopped. Restart analysis to continue.");
+    if (!controller.signal.aborted) {
+      if (!completed) throw new Error("Engine analysis ended unexpectedly.");
+      explorerStatus("Analysis complete", false, false, `(depth ${depth} / ${targetDepth})`);
+    }
   } catch (error) {
     if (error.name !== "AbortError" && explorer === current && !controller.signal.aborted) {
       if (current.position) renderExplorerPosition();
@@ -287,46 +313,59 @@ async function loadExplorerPosition(move, history, variation = []) {
 }
 function startExplorer(index) {
   closeExplorer();
-  document.querySelectorAll(".position-explorer").forEach((panel) => panel.remove());
   const move = selectedReview().moves[index];
-  explorer = {index, position: null, selected: "", variation: [], history: [{fen: move.fen, san: ""}], controller: null};
-  const panel = document.createElement("section");
-  panel.id = "position-explorer";
-  panel.className = "position-explorer";
-  panel.innerHTML = `<h4>Explore this position</h4>
-    <p class="hint">Select a piece and a destination, or select an engine line and use Next line move to follow it. Evaluations are in pawns from White's perspective; a negative mate score favors Black.</p>
-    <div class="explorer-layout"><div><div class="explorer-position"></div><p class="explorer-turn"></p>
-    <div class="explorer-controls"><button type="button" class="button secondary" data-explorer="back">Back</button>
-    <button type="button" class="button secondary" data-explorer="reset">Reset</button>
-    <button type="button" class="button secondary" data-explorer="next" disabled>Next line move</button></div></div>
-    <div><p class="explorer-history"></p><div class="explorer-activity"><span class="explorer-status" role="status"></span>
-    <span class="explorer-depth" aria-live="off" hidden></span><progress class="explorer-progress" aria-label="Stockfish analysis in progress" hidden></progress></div>
-    <div class="explorer-lines">${[1, 2, 3].map((n) => `<button type="button" class="explorer-line" data-line="${n}" hidden></button>`).join("")}</div>
-    <div class="explorer-controls"><button type="button" class="button secondary" data-explorer="restart">Restart engine</button>
-    <button type="button" class="button secondary" data-explorer="stop">Stop engine</button>
-    <button type="button" class="button secondary" data-explorer="close">Close explorer</button></div></div></div>`;
-  document.querySelector(`.review-move[data-index="${index}"]`).append(panel);
+  explorer = {index, position: null, selected: "", revealed: false, variation: [], choice: "",
+    history: [{fen: move.fen, san: ""}], controller: null, gameController: null};
   loadExplorerPosition(null, explorer.history);
 }
 function renderReviews() {
   closeExplorer();
+  $("#explorer-depth-setting").value = state.analysisSettings?.explorerDepth ?? DEFAULT_EXPLORER_DEPTH;
   const reviews = state.gameReviews || [];
   $("#analysis-select").innerHTML = '<option value="">Select a saved review</option>' +
     reviews.map((review) => `<option value="${escapeHTML(review.id)}">${escapeHTML(review.white)} vs ${escapeHTML(review.black)} · ${escapeHTML(review.result)} · ${escapeHTML(review.color)}</option>`).join("");
   $("#analysis-select").value = selectedReviewId;
   const review = selectedReview();
-  if (!review) { $("#analysis-review").innerHTML = '<p class="subtle">No review selected.</p>'; return; }
-  $("#analysis-review").innerHTML = `<p class="hint">Engine: ${escapeHTML(review.engine)}, depth ${escapeHTML(review.depth)}. Evaluations are from your side; mate scores are ranked with a large fixed value. Estimates may change at greater depth.</p>` +
-    review.moves.map((move, index) => `<article class="review-move" data-index="${index}"><h3>${index + 1}. Move ${escapeHTML(move.moveNumber)}${review.color === "black" ? "..." : "."} ${escapeHTML(move.played)}</h3>
-      <div class="review-layout">${boardHTML(move.fen, review.color)}<div>
-      <p>Played: <strong>${escapeHTML(move.played)}</strong> (${escapeHTML(move.playedEvaluation)} centipawns or mate)</p>
-      <p>Engine: <strong>${escapeHTML(move.best)}</strong> (${escapeHTML(move.bestEvaluation)} centipawns or mate)</p>
-      <p>Suggested line: ${escapeHTML(move.line)}</p>
-      <button type="button" class="button secondary" data-explore="${index}">Explore with engine</button>
-      <label>Why did I play this move?<textarea data-index="${index}" data-field="whyPlayed" rows="3">${escapeHTML(move.whyPlayed)}</textarea></label>
-      <label>Why was the engine move better?<textarea data-index="${index}" data-field="whyBetter" rows="3">${escapeHTML(move.whyBetter)}</textarea></label>
-      <label>Takeaways: How can I prevent this in the future?<textarea data-index="${index}" data-field="takeaways" rows="3">${escapeHTML(move.takeaways ?? "")}</textarea></label>
-      </div></div></article>`).join("") + '<button id="save-review" class="button primary" type="button">Save review notes</button>';
+  $("#analysis-import").open = !review;
+  if (!review || !review.moves.length) {
+    reviewDraft = null;
+    $("#analysis-review").innerHTML = '<p class="subtle">No review selected.</p>';
+    return;
+  }
+  reviewDraft = clone(review.moves);
+  reviewPositionIndex = 0;
+  renderReviewPosition();
+}
+function renderReviewPosition() {
+  const review = selectedReview(), index = reviewPositionIndex, move = reviewDraft[index];
+  $("#analysis-review").innerHTML = `<article class="review-move" data-index="${index}">
+    <div class="review-heading"><div><p class="eyebrow">POSITION ${index + 1} OF ${review.moves.length}</p>
+    <h3>Move ${escapeHTML(move.moveNumber)}${review.color === "black" ? "..." : "."}</h3></div>
+    <div class="position-navigation"><button type="button" class="button secondary" data-position="previous" ${index === 0 ? "disabled" : ""}>Previous position</button>
+    <button type="button" class="button secondary" data-position="next" ${index === review.moves.length - 1 ? "disabled" : ""}>Next position</button></div></div>
+    <section id="position-explorer" class="position-explorer">
+    <div class="explorer-layout"><div><div class="explorer-position"></div><p class="explorer-turn"></p>
+    <div class="explorer-controls"><button type="button" class="button secondary" data-explorer="back">Back</button>
+    <button type="button" class="button secondary" data-explorer="next" disabled>Next move</button>
+    <button type="button" class="button secondary" data-explorer="reset">Reset board</button></div>
+    <p class="explorer-history"></p><p class="explorer-choice" role="status"></p></div><div>
+    <p>You played: <strong>${escapeHTML(move.played)}</strong></p>
+    <button type="button" class="button secondary" data-explorer="game" ${Number.isInteger(move.ply) ? "" : "disabled"}>See what happened</button>
+    <p class="hint">Play the game continuation, try your own moves, or explore Stockfish's suggestions.</p>
+    <button type="button" class="button primary" data-explorer="reveal">Reveal suggestions</button>
+    <div class="explorer-activity"><span class="explorer-status" role="status"></span>
+    <span class="explorer-depth" aria-live="off"></span><progress class="explorer-progress" aria-label="Stockfish analysis in progress" hidden></progress></div>
+    <div class="explorer-suggestions" hidden><div class="explorer-lines">${[1, 2, 3].map((n) => `<div class="explorer-line" data-line="${n}" hidden>
+      <button type="button" data-explorer-line><span>${n === 1 ? "Stockfish's top choice" : "Another option"}</span><strong></strong><span class="line-evaluation"></span></button>
+      <details><summary>Full line</summary><p class="line-notation"></p></details></div>`).join("")}</div>
+    <p class="hint">Evaluations are estimates from your perspective, in pawns. Select a line, then use Next move. Suggestions can change as Stockfish searches.</p>
+    <div class="explorer-controls"><button type="button" class="button secondary" data-explorer="restart">Restart engine</button>
+    <button type="button" class="button secondary" data-explorer="stop">Stop engine</button></div></div></div></div></section>
+    <div class="review-notes"><label>Why did I play this move?<textarea data-index="${index}" data-field="whyPlayed" rows="3">${escapeHTML(move.whyPlayed)}</textarea></label>
+    <label>Why was the engine move better?<textarea data-index="${index}" data-field="whyBetter" rows="3">${escapeHTML(move.whyBetter)}</textarea></label>
+    <label>Takeaways: How can I prevent this in the future?<textarea data-index="${index}" data-field="takeaways" rows="3">${escapeHTML(move.takeaways ?? "")}</textarea></label></div>
+    <button id="save-review" class="button primary" type="button">Save review notes</button></article>`;
+  startExplorer(index);
 }
 function renderHome() {
   const set = selectedSet(), items = exercisesFor(cycleNo);
@@ -343,7 +382,8 @@ function openWorkspace(id) {
   }
   if (!$("#game-analysis").hidden) {
     if (!canLeaveReview()) return;
-    renderReviews();
+    closeExplorer();
+    reviewDraft = null;
   }
   if (id === "home") renderHome();
   if (id === "analysis") renderReviews();
@@ -803,14 +843,37 @@ function registerEvents() {
     button.addEventListener("click", () => openWorkspace(button.dataset.openWorkspace));
   }
   $("#analysis-select").addEventListener("change", (event) => {
-    if (!canLeaveReview()) { event.target.value = selectedReviewId; return; }
+    if (analysing || !canLeaveReview()) { event.target.value = selectedReviewId; return; }
     selectedReviewId = event.target.value; renderReviews();
+  });
+  $("#analysis-settings-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (analysing) return;
+    const input = $("#explorer-depth-setting"), depth = Number(input.value), button = event.submitter;
+    if (!isInteger(depth, 1) || depth > MAX_EXPLORER_DEPTH) {
+      notify(`Explorer depth must be an integer from 1 to ${MAX_EXPLORER_DEPTH}.`, true);
+      return;
+    }
+    analysing = true;
+    input.disabled = true; button.disabled = true;
+    try {
+      const next = clone(state);
+      next.analysisSettings = {...next.analysisSettings, explorerDepth: depth};
+      await persist(next);
+      notify("Analysis settings saved.");
+      if (explorer?.revealed) loadExplorerPosition(null, explorer.history, explorer.variation);
+    } catch (error) {
+      input.value = state.analysisSettings?.explorerDepth ?? DEFAULT_EXPLORER_DEPTH;
+      notify(error.message, true);
+    } finally {
+      analysing = false;
+      input.disabled = false; button.disabled = false;
+    }
   });
   $("#analysis-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     if (analysing || !canLeaveReview()) return;
     closeExplorer();
-    $("#position-explorer")?.remove();
     const button = event.submitter;
     analysing = true;
     $("#analysis-status").textContent = "Analyzing locally. Please keep this page open.";
@@ -830,6 +893,7 @@ function registerEvents() {
     } catch (error) {
       $("#analysis-status").textContent = `Analysis failed: ${error.message}`;
       notify(error.message, true);
+      if (selectedReview() && $("#position-explorer")) startExplorer(reviewPositionIndex);
     } finally {
       analysing = false; setBusy(button, false);
       $("#home-workspace-button").disabled = false; $("#analysis-workspace-button").disabled = false; $("#tracker-workspace-button").disabled = false;
@@ -837,14 +901,50 @@ function registerEvents() {
       const currentSave = $("#save-review"); if (currentSave) currentSave.disabled = false;
     }
   });
+  $("#analysis-review").addEventListener("input", (event) => {
+    const input = event.target.closest("textarea[data-field]");
+    if (input && reviewDraft) reviewDraft[Number(input.dataset.index)][input.dataset.field] = input.value;
+  });
   $("#analysis-review").addEventListener("click", async (event) => {
     if (analysing) return;
-    const explore = event.target.closest("[data-explore]");
-    if (explore) { startExplorer(Number(explore.dataset.explore)); return; }
+    const navigation = event.target.closest("[data-position]")?.dataset.position;
+    if (navigation) {
+      reviewPositionIndex += navigation === "next" ? 1 : -1;
+      renderReviewPosition();
+      return;
+    }
     const panel = event.target.closest("#position-explorer");
     if (panel && explorer) {
       const action = event.target.closest("[data-explorer]")?.dataset.explorer;
-      if (action === "close") { closeExplorer(); panel.remove(); return; }
+      if (action === "reveal") {
+        explorer.revealed = !explorer.revealed;
+        panel.querySelector(".explorer-suggestions").hidden = !explorer.revealed;
+        event.target.textContent = explorer.revealed ? "Hide suggestions" : "Reveal suggestions";
+        loadExplorerPosition(null, explorer.history);
+        return;
+      }
+      if (action === "game") {
+        const current = explorer, button = event.target, move = selectedReview().moves[current.index];
+        current.gameController?.abort();
+        const controller = new AbortController();
+        current.gameController = controller;
+        button.disabled = true;
+        try {
+          const response = await request("/api/game-continuation", {
+            pgn: selectedReview().pgn, ply: move.ply, fen: move.fen,
+          }, controller.signal);
+          const game = await response.json();
+          if (explorer === current && !controller.signal.aborted && game.moves.length) {
+            current.choice = "Original game";
+            loadExplorerPosition(game.moves[0], current.history.slice(0, 1), game.moves.slice(1));
+          }
+        } catch (error) {
+          if (error.name !== "AbortError" && explorer === current) explorerStatus(error.message, true);
+        } finally {
+          if (button.isConnected) button.disabled = false;
+        }
+        return;
+      }
       if (action === "stop") {
         explorer.controller?.abort();
         if (explorer.position) renderExplorerPosition();
@@ -866,10 +966,12 @@ function registerEvents() {
         loadExplorerPosition(null, history);
         return;
       }
-      const line = event.target.closest(".explorer-line");
+      const line = event.target.closest("[data-explorer-line]");
       if (line && explorer.position) {
-        const variation = JSON.parse(line.dataset.variation);
-        loadExplorerPosition(line.dataset.move, explorer.history, variation.slice(1));
+        explorer.variation = JSON.parse(line.dataset.variation);
+        explorer.choice = line.querySelector("strong").textContent;
+        explorer.selected = "";
+        renderExplorerPosition();
         return;
       }
       const square = event.target.closest("[data-square]")?.dataset.square;
@@ -901,8 +1003,10 @@ function registerEvents() {
     for (const input of $("#analysis-review").querySelectorAll("textarea")) input.readOnly = true;
     try {
       const next = clone(state), review = next.gameReviews.find((item) => item.id === selectedReviewId);
-      for (const input of $("#analysis-review").querySelectorAll("textarea")) {
-        review.moves[Number(input.dataset.index)][input.dataset.field] = input.value;
+      for (let index = 0; index < reviewDraft.length; index++) {
+        for (const field of ["whyPlayed", "whyBetter", "takeaways"]) {
+          review.moves[index][field] = reviewDraft[index][field] ?? "";
+        }
       }
       button.dataset.label = button.textContent; setBusy(button, true, "Saving…");
       await persist(next); notify("Game review saved locally.");

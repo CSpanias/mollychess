@@ -262,7 +262,8 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator("#analysis-pgn").fill(response["pgn"])
         self.page.locator("#analysis-form button").click()
         self.page.wait_for_function("document.querySelector('#analysis-status').textContent.includes('complete')")
-        self.assertEqual(self.page.locator(".analysis-board span").count(), 64)
+        self.page.wait_for_selector(".explorer-board button")
+        self.assertEqual(self.page.locator(".explorer-board button").count(), 64)
         self.assertEqual(self.saved_data()["sets"], self.data["sets"])
         self.page.locator("#home-workspace-button").click()
         self.assertTrue(self.page.locator("#home-workspace").is_visible())
@@ -276,15 +277,19 @@ class TrackerBrowserTests(unittest.TestCase):
         stream_requests = []
 
         def stream_line(route):
-            moves = route.request.post_data_json["moves"]
+            payload = route.request.post_data_json
+            moves = payload["moves"]
             stream_requests.append(moves)
             move = "e7e5" if len(moves) % 2 else "d2d4"
             line = {"index": 1, "depth": 12, "move": move, "moves": [move, "d7d5"],
-                    "line": "Test line", "cp": 25, "mate": None}
-            route.fulfill(status=200, content_type="application/x-ndjson", body=json.dumps(line) + "\n")
+                    "line": "Test line", "description": "Pawn to d4", "cp": 25, "mate": None}
+            self.assertEqual(payload["depth"], 16)
+            route.fulfill(status=200, content_type="application/x-ndjson",
+                          body=json.dumps(line) + "\n" + json.dumps({"complete": True, "depth": 12}) + "\n")
 
         self.page.route("**/api/stream-position", stream_line)
-        self.page.locator('[data-explore="0"]').click()
+        self.assertEqual(stream_requests, [])
+        self.page.locator('[data-explorer="reveal"]').click()
         self.page.locator('.explorer-line[data-line="1"]').wait_for()
         self.assertIn("+0.25", self.page.locator(".explorer-line").first.inner_text())
         self.page.locator('[data-square="e2"]').click()
@@ -294,7 +299,9 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(stream_requests[-1], ["e2e4"])
         self.page.locator('[data-explorer="back"]').click()
         self.page.wait_for_function("document.querySelector('.explorer-history').textContent === 'Starting position'")
-        self.page.locator('.explorer-line[data-line="1"]').click()
+        self.page.locator('.explorer-line[data-line="1"] button').click()
+        self.assertIn("Starting position", self.page.locator(".explorer-history").inner_text())
+        self.page.locator('[data-explorer="next"]').click()
         self.page.wait_for_function("document.querySelector('.explorer-history').textContent.includes('d4')")
         self.page.locator('[data-explorer="next"]').click()
         self.page.wait_for_function("document.querySelector('.explorer-history').textContent.includes('d5')")
@@ -319,7 +326,8 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator("#analysis-select").select_option(review_id)
         self.assertEqual(self.page.locator('[data-field="whyBetter"]').input_value(), "It keeps the centre.")
         self.assertEqual(self.page.locator('[data-field="takeaways"]').input_value(), "Check the opponent's threats first.")
-        self.assertEqual(self.page.locator(".analysis-board span").count(), 64)
+        self.page.wait_for_selector(".explorer-board button")
+        self.assertEqual(self.page.locator(".explorer-board button").count(), 64)
 
     def test_live_depth_and_activity_reset_for_each_position(self):
         self.data["gameReviews"] = [{
@@ -347,28 +355,108 @@ class TrackerBrowserTests(unittest.TestCase):
             }), {headers: {"Content-Type": "application/x-ndjson"}}));
           };
         }""")
-        self.page.locator('[data-explore="0"]').click()
+        self.page.wait_for_selector(".explorer-board button")
+        self.page.locator('[data-explorer="reveal"]').click()
         self.page.locator(".explorer-progress").wait_for()
         self.assertIsNone(self.page.locator(".explorer-progress").get_attribute("value"))
         self.page.evaluate("""() => {
           for (const [index, depth] of [[1, 13], [2, 12], [3, 12]]) {
-            window.sendEngineLine({index, depth, move: "e2e4", moves: ["e2e4"], line: "1. e4", cp: 25, mate: null});
+            window.sendEngineLine({index, depth, move: "e2e4", moves: ["e2e4"], line: "1. e4", description: "Pawn to e4", cp: 25, mate: null});
           }
         }""")
-        self.page.wait_for_function("document.querySelector('.explorer-depth').textContent === '(depth 13)'")
+        self.page.wait_for_function("document.querySelector('.explorer-depth').textContent === '(depth 13 / 16)'")
         self.assertEqual(self.page.locator(".explorer-line:visible").count(), 3)
         self.assertNotIn("depth", self.page.locator(".explorer-lines").inner_text())
-        self.page.locator('[data-square="e2"]').click()
-        self.page.locator('[data-square="e4"]').click()
+        self.page.locator('.explorer-line[data-line="1"] button').click()
+        self.page.evaluate("""() => window.sendEngineLine(
+          {index: 1, depth: 14, move: "d2d4", moves: ["d2d4"], line: "1. d4", description: "Pawn to d4", cp: 30, mate: null})""")
+        self.page.wait_for_function("document.querySelector('.explorer-depth').textContent === '(depth 14 / 16)'")
+        self.assertIn("Pawn to e4", self.page.locator(".explorer-choice").inner_text())
+        self.page.locator('[data-explorer="next"]').click()
         self.page.wait_for_function("document.querySelector('.explorer-history').textContent.includes('e4')")
         self.page.locator(".explorer-progress").wait_for()
         self.assertEqual(self.page.locator(".explorer-depth").inner_text(), "")
         self.page.evaluate("""() => window.sendEngineLine(
-          {index: 1, depth: 5, move: "e7e5", moves: ["e7e5"], line: "1... e5", cp: 20, mate: null})""")
-        self.page.wait_for_function("document.querySelector('.explorer-depth').textContent === '(depth 5)'")
+          {index: 1, depth: 5, move: "e7e5", moves: ["e7e5"], line: "1... e5", description: "Pawn to e5", cp: 20, mate: null})""")
+        self.page.wait_for_function("document.querySelector('.explorer-depth').textContent === '(depth 5 / 16)'")
         self.page.locator('[data-explorer="stop"]').click()
         self.assertFalse(self.page.locator(".explorer-progress").is_visible())
         self.assertIn("Engine stopped", self.page.locator(".explorer-status").inner_text())
+
+    def test_guided_positions_preserve_notes_and_play_the_game(self):
+        move = {"ply": 1, "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                "moveNumber": 1, "played": "e4", "best": "d4", "line": "1. d4",
+                "whyPlayed": "", "whyBetter": "", "takeaways": ""}
+        self.data["gameReviews"] = [{
+            "id": "review", "pgn": '[Result "1-0"]\n\n1. e4 e5 2. Nf3 Nc6 1-0', "color": "white",
+            "white": "A", "black": "B", "result": "1-0", "engine": "Test", "depth": 12,
+            "moves": [copy.deepcopy(move), copy.deepcopy(move), copy.deepcopy(move)],
+        }]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.locator("#analysis-workspace-button").click()
+        self.page.locator("#analysis-select").select_option("review")
+        self.page.wait_for_selector(".explorer-board button")
+        self.assertGreater(self.page.locator(".explorer-board").bounding_box()["width"], 320)
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"),
+                             self.page.evaluate("document.documentElement.clientWidth"))
+        self.assertIn("POSITION 1 OF 3", self.page.locator(".review-heading").inner_text())
+        self.assertFalse(self.page.locator(".explorer-suggestions").is_visible())
+        self.page.locator('[data-field="whyPlayed"]').fill("First position")
+        self.page.locator('[data-position="next"]').click()
+        self.assertIn("POSITION 2 OF 3", self.page.locator(".review-heading").inner_text())
+        self.page.locator('[data-field="takeaways"]').fill("Second position")
+        self.page.locator('[data-position="previous"]').click()
+        self.assertEqual(self.page.locator('[data-field="whyPlayed"]').input_value(), "First position")
+        self.page.locator('[data-explorer="game"]').click()
+        self.page.wait_for_function("document.querySelector('.explorer-history').textContent.includes('e4')")
+        self.page.locator('[data-explorer="next"]').click()
+        self.page.wait_for_function("document.querySelector('.explorer-history').textContent.includes('e5')")
+        self.page.locator("#save-review").click()
+        self.page.wait_for_function("document.querySelector('#notice').textContent.includes('Game review saved')")
+        moves = self.saved_data()["gameReviews"][0]["moves"]
+        self.assertEqual((moves[0]["whyPlayed"], moves[1]["takeaways"]), ("First position", "Second position"))
+
+    def test_explorer_depth_setting_and_black_evaluation(self):
+        self.data["gameReviews"] = [{
+            "id": "review", "pgn": "1. e4 e5 1-0", "color": "black",
+            "white": "A", "black": "B", "result": "1-0", "engine": "Test", "depth": 12,
+            "moves": [{"ply": 2, "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+                       "moveNumber": 1, "played": "e5", "best": "e5", "line": "1... e5",
+                       "whyPlayed": "", "whyBetter": ""}],
+        }]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.locator("#analysis-workspace-button").click()
+        self.page.locator(".analysis-settings summary").click()
+        self.assertEqual(self.page.locator("#explorer-depth-setting").input_value(), "16")
+        self.page.locator("#explorer-depth-setting").fill("18")
+        self.page.locator("#analysis-settings-form button").click()
+        self.page.wait_for_function("document.querySelector('#notice').textContent.includes('settings saved')")
+        self.assertEqual(self.saved_data()["analysisSettings"]["explorerDepth"], 18)
+        requests = []
+
+        def line(route):
+            requests.append(route.request.post_data_json)
+            info = {"index": 1, "depth": 18, "move": "e7e5", "moves": ["e7e5"],
+                    "line": "1... e5", "description": "Pawn from e7 to e5", "cp": -125, "mate": None}
+            route.fulfill(status=200, content_type="application/x-ndjson",
+                          body=json.dumps(info) + "\n" + json.dumps({"complete": True, "depth": 18}) + "\n")
+
+        self.page.route("**/api/stream-position", line)
+        self.page.locator("#analysis-select").select_option("review")
+        self.page.wait_for_selector(".explorer-board button")
+        self.page.locator('[data-explorer="reveal"]').click()
+        self.page.wait_for_function("document.querySelector('.explorer-status').textContent === 'Analysis complete'")
+        self.assertEqual(requests[-1]["depth"], 18)
+        self.assertIn("Advantage for you (+1.25)", self.page.locator(".explorer-line").first.inner_text())
+        self.assertFalse(self.page.locator(".explorer-progress").is_visible())
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.assertEqual(self.page.locator("#explorer-depth-setting").input_value(), "18")
 
     def test_analysis_reports_missing_engine(self):
         self.page.locator("#analysis-workspace-button").click()

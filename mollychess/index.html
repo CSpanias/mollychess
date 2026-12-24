@@ -131,22 +131,22 @@
           <div class="puzzle-clock"><button type="button" id="puzzle-timer" class="button primary">Start</button>
             <span id="puzzle-remaining" role="timer"></span></div>
           <p class="hint puzzle-solve-hint">The timer stops when you make a move. Check your book, then enter your score in the exercise log.</p>
+          <p id="puzzle-status" role="status"></p>
+          <div id="puzzle-import" hidden>
+            <form id="puzzle-import-form" class="stack">
+              <label>FEN or PGN<textarea id="puzzle-text" rows="5" maxlength="30000" required placeholder="Paste FEN or PGN from Chessvision"></textarea></label>
+              <label>For PGN, use<select id="puzzle-pgn-position"><option value="start">Starting position</option><option value="end">Final position after main line</option></select></label>
+              <button type="submit" class="button secondary">Save position</button>
+            </form>
+            <p class="hint">Check the board and side to move after importing. PGN moves are not saved as a solution. Positions are shared across this set's cycles.</p>
+            <button type="button" id="puzzle-remove" class="button secondary">Remove position</button>
+          </div>
           <div class="puzzle-layout">
             <div><p id="puzzle-turn" class="puzzle-turn" role="status"></p><div id="puzzle-board"></div>
               <div class="explorer-controls"><button type="button" class="button secondary" data-puzzle-action="back">Back</button>
                 <button type="button" class="button secondary" data-puzzle-action="reset">Reset board</button>
                 <button type="button" class="button secondary" data-puzzle-action="flip">Flip board</button></div>
               <p id="puzzle-history"></p></div>
-            <div><p id="puzzle-status" role="status"></p>
-              <details id="puzzle-import"><summary>Add or replace position</summary>
-                <form id="puzzle-import-form" class="stack">
-                  <label>FEN or PGN<textarea id="puzzle-text" rows="5" maxlength="30000" required placeholder="Paste FEN or PGN from Chessvision"></textarea></label>
-                  <label>For PGN, use<select id="puzzle-pgn-position"><option value="start">Starting position</option><option value="end">Final position after main line</option></select></label>
-                  <button type="submit" class="button secondary">Save position</button>
-                </form>
-                <p class="hint">Check the board and side to move after importing. PGN moves are not saved as a solution. Positions are shared across this set's cycles.</p>
-                <button type="button" id="puzzle-remove" class="button secondary">Remove position</button>
-              </details></div>
           </div>
         </section>
         <div class="table-wrap"><table><thead><tr><th>Exercise</th><th>Position</th><th>Planned / actual date</th><th>Solve seconds</th><th>Score</th><th>Maximum</th><th>Motif</th><th>Timer</th></tr></thead><tbody id="exercise-rows"></tbody></table></div>

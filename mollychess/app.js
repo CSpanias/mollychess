@@ -40,7 +40,7 @@ const displayDate = (date) => date || "—";
 const isInteger = (v, min = 0) => Number.isInteger(v) && v >= min;
 
 function notify(message, error = false) {
-  const el = $("#notice");
+  const el = $("#puzzle-dialog").open ? $("#puzzle-notice") : $("#notice");
   el.textContent = message;
   el.className = error ? "error" : "";
   el.hidden = false;
@@ -796,6 +796,7 @@ function stopPuzzleTimer(expired = false) {
     notify(`Time is up for exercise ${button.closest("tr").dataset.position}. Check the solution, enter your score, and save exercises.`);
   } else {
     display.textContent = "";
+    $("#puzzle-notice").hidden = true;
   }
   if (puzzle && puzzle.number === Number(button.closest("tr").dataset.position)) {
     $("#puzzle-timer").textContent = "Start";
@@ -828,6 +829,7 @@ function closePuzzle() {
   }
   $("#puzzle-panel").hidden = true;
   $("#puzzle-text").value = "";
+  $("#puzzle-notice").hidden = true;
 }
 function renderPuzzle() {
   if (!puzzle) return;
@@ -868,7 +870,7 @@ async function loadPuzzle(history, move = null) {
     }
   }
 }
-function openPuzzle(number, addModal = false) {
+function openPuzzle(number) {
   if (timer && Number(timer.button.closest("tr").dataset.position) !== number) {
     notify("Stop the current exercise timer before opening another puzzle.", true); return;
   }
@@ -887,11 +889,9 @@ function openPuzzle(number, addModal = false) {
   $("#puzzle-timer").textContent = timer ? "Stop" : "Start";
   $("#puzzle-remaining").textContent = row.querySelector(".timer-remaining").textContent;
   renderPuzzle();
-  if (addModal && !fen) {
-    $("#puzzle-dialog").append($("#puzzle-panel"));
-    $("#puzzle-dialog").showModal();
-    $("#puzzle-text").focus({preventScroll: true});
-  }
+  $("#puzzle-dialog").append($("#puzzle-panel"));
+  $("#puzzle-dialog").showModal();
+  if (!fen) $("#puzzle-text").focus({preventScroll: true});
   if (fen) loadPuzzle(puzzle.history);
 }
 function dirtyCycle() {
@@ -1557,7 +1557,7 @@ function registerEvents() {
     if (timer && !selectedSet().puzzles?.[number]) {
       notify("Stop the exercise timer before adding a puzzle position.", true); return;
     }
-    openPuzzle(number, true);
+    openPuzzle(number);
   });
   function dismissPuzzle() {
     if (analysing) return;
@@ -1599,6 +1599,10 @@ function registerEvents() {
           $("#puzzle-status").classList.add("error-text");
           return;
         }
+      }
+      if (timer) {
+        updatePuzzleTimer();
+        if (timer) stopPuzzleTimer();
       }
       loadPuzzle(puzzle.history, move);
     } else {
@@ -1706,6 +1710,7 @@ function registerEvents() {
       if (startValue >= limit) throw new Error("Solve time has reached the puzzle limit. Clear solve seconds for a new attempt or increase the limit.");
       timer = {button, input, display: button.closest("tr").querySelector(".timer-remaining"),
         started: performance.now(), startValue, limit, interval: setInterval(updatePuzzleTimer, 250)};
+      $("#puzzle-notice").hidden = true;
       input.readOnly = true;
       $("#puzzle-limit").disabled = true;
       button.textContent = "Stop";

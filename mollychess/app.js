@@ -384,6 +384,7 @@ function renderReviews() {
     reviews.map((review) => `<option value="${escapeHTML(review.id)}">${escapeHTML(review.white)} vs ${escapeHTML(review.black)} · ${escapeHTML(review.result)} · ${escapeHTML(review.color)}</option>`).join("");
   $("#analysis-select").value = selectedReviewId;
   const review = selectedReview();
+  $("#delete-review").disabled = analysing || !review;
   $("#analysis-import").open = !review;
   if (!review || !review.moves.length) {
     reviewDraft = null;
@@ -906,6 +907,29 @@ function registerEvents() {
     if (analysing || !canLeaveReview()) { event.target.value = selectedReviewId; return; }
     selectedReviewId = event.target.value; renderReviews();
   });
+  $("#delete-review").addEventListener("click", async (event) => {
+    const review = selectedReview(), button = event.currentTarget;
+    if (analysing || !review) return;
+    const unsaved = dirtyReview() ? "\nUnsaved review notes will also be lost." : "";
+    if (!window.confirm(`Permanently delete the review of ${review.white} vs ${review.black} (${review.result}, ${review.color})?\nReview ID: ${review.id}\n\nThe game analysis and its notes will be deleted.${unsaved} Other reviews and training data will be kept. Export a backup first if needed.`)) return;
+    analysing = true;
+    setBusy(button, true, "Deleting…");
+    $("#game-analysis").inert = true;
+    try {
+      const next = clone(state);
+      next.gameReviews.splice(next.gameReviews.findIndex((item) => item.id === review.id), 1);
+      await persist(next);
+      selectedReviewId = "";
+      renderReviews();
+      notify("Game review deleted.");
+    } catch (error) { notify(error.message, true); }
+    finally {
+      analysing = false;
+      $("#game-analysis").inert = false;
+      setBusy(button, false);
+      button.disabled = !selectedReview();
+    }
+  });
   $("#analysis-settings-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     if (analysing) return;
@@ -915,6 +939,7 @@ function registerEvents() {
       return;
     }
     analysing = true;
+    $("#delete-review").disabled = true;
     input.disabled = true; button.disabled = true;
     try {
       const next = clone(state);
@@ -927,6 +952,7 @@ function registerEvents() {
       notify(error.message, true);
     } finally {
       analysing = false;
+      $("#delete-review").disabled = !selectedReview();
       input.disabled = false; button.disabled = false;
     }
   });
@@ -936,6 +962,7 @@ function registerEvents() {
     closeExplorer();
     const button = event.submitter;
     analysing = true;
+    $("#delete-review").disabled = true;
     $("#analysis-status").textContent = "Analyzing locally. Please keep this page open.";
     $("#home-workspace-button").disabled = true; $("#analysis-workspace-button").disabled = true; $("#tracker-workspace-button").disabled = true;
     $("#analysis-select").disabled = true;
@@ -956,6 +983,7 @@ function registerEvents() {
       if (selectedReview() && $("#position-explorer")) startExplorer(reviewPositionIndex);
     } finally {
       analysing = false; setBusy(button, false);
+      $("#delete-review").disabled = !selectedReview();
       $("#home-workspace-button").disabled = false; $("#analysis-workspace-button").disabled = false; $("#tracker-workspace-button").disabled = false;
       $("#analysis-select").disabled = false;
       const currentSave = $("#save-review"); if (currentSave) currentSave.disabled = false;
@@ -1057,6 +1085,7 @@ function registerEvents() {
     if (event.target.id !== "save-review") return;
     const button = event.target;
     analysing = true;
+    $("#delete-review").disabled = true;
     $("#analysis-select").disabled = true;
     $("#home-workspace-button").disabled = true;
     $("#tracker-workspace-button").disabled = true;
@@ -1074,6 +1103,7 @@ function registerEvents() {
     } catch (error) { notify(error.message, true); }
     finally {
       analysing = false;
+      $("#delete-review").disabled = !selectedReview();
       $("#analysis-select").disabled = false;
       $("#home-workspace-button").disabled = false;
       $("#tracker-workspace-button").disabled = false;

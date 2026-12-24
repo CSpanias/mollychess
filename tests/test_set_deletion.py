@@ -34,6 +34,16 @@ def training_set(identifier, start, scored=False):
     }
 
 
+def game_review(identifier, white):
+    return {
+        "id": identifier, "pgn": "1. e4 e5 1-0", "color": "white",
+        "white": white, "black": "B", "result": "1-0", "engine": "Test", "depth": 12,
+        "moves": [{"ply": 1, "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                   "moveNumber": 1, "played": "e4", "best": "d4", "line": "1. d4",
+                   "whyPlayed": "Saved note", "whyBetter": "", "takeaways": ""}],
+    }
+
+
 @unittest.skipUnless(sync_playwright, "Playwright is required for browser tests")
 class TrackerBrowserTests(unittest.TestCase):
     @classmethod
@@ -245,6 +255,75 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.wait_for_selector("#set-select option", state="attached")
         self.assertFalse(self.page.locator(".motif-picker").evaluate("(el) => el.open"))
         self.assertFalse(self.page.locator("#motif-analysis").evaluate("(el) => el.open"))
+
+    def test_delete_review_requires_confirmation_and_preserves_other_data(self):
+        reviews = [game_review("first", "Alice"), game_review("second", "Carol")]
+        self.data["gameReviews"] = reviews
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.locator("#analysis-workspace-button").click()
+        self.assertTrue(self.page.locator("#delete-review").is_disabled())
+        self.page.locator("#analysis-select").select_option("first")
+        self.page.locator('[data-field="whyPlayed"]').fill("Unsaved note")
+        messages = []
+        self.page.once("dialog", lambda dialog: (messages.append(dialog.message), dialog.dismiss()))
+        self.page.locator("#delete-review").click()
+        self.assertIn("Alice vs B", messages[0])
+        self.assertIn("Review ID: first", messages[0])
+        self.assertIn("Unsaved review notes", messages[0])
+        self.assertEqual(self.saved_data(), self.data)
+        self.assertEqual(self.page.locator('[data-field="whyPlayed"]').input_value(), "Unsaved note")
+
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        self.page.locator("#delete-review").click()
+        self.page.wait_for_function("document.querySelector('#notice').textContent === 'Game review deleted.'")
+        self.assertEqual(self.saved_data()["gameReviews"], [reviews[1]])
+        self.assertEqual(self.saved_data()["sets"], self.data["sets"])
+        self.assertEqual(self.saved_data()["profiles"], self.data["profiles"])
+        self.assertEqual(self.page.locator("#analysis-select").input_value(), "")
+        self.assertTrue(self.page.locator("#delete-review").is_disabled())
+        self.page.reload()
+        self.page.wait_for_selector("#analysis-select option[value='second']", state="attached")
+        self.assertEqual(self.page.locator("#analysis-select option").count(), 2)
+        self.page.locator("#analysis-select").select_option("second")
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        self.page.locator("#delete-review").click()
+        self.page.wait_for_function("document.querySelector('#notice').textContent === 'Game review deleted.'")
+        self.assertEqual(self.saved_data()["gameReviews"], [])
+        self.assertTrue(self.page.locator("#delete-review").is_disabled())
+
+    def test_stale_review_deletion_preserves_review_and_unsaved_notes(self):
+        self.data["gameReviews"] = [game_review("first", "Alice")]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.locator("#analysis-workspace-button").click()
+        self.page.locator("#analysis-select").select_option("first")
+        self.page.locator('[data-field="whyPlayed"]').fill("Unsaved note")
+        changed = copy.deepcopy(self.data)
+        changed["gameReviews"][0]["moves"][0]["whyPlayed"] = "Newer saved note"
+        write_json(Handler.data_path, changed)
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        self.page.locator("#delete-review").click()
+        self.page.wait_for_function("document.querySelector('#notice').textContent.includes('another tab')")
+        self.assertEqual(self.saved_data(), changed)
+        self.assertEqual(self.page.locator("#analysis-select").input_value(), "first")
+        self.assertEqual(self.page.locator('[data-field="whyPlayed"]').input_value(), "Unsaved note")
+        self.assertTrue(self.page.locator("#delete-review").is_enabled())
+
+    def test_delete_review_keeps_other_review_with_duplicate_id(self):
+        reviews = [game_review("same", "Alice"), game_review("same", "Carol")]
+        self.data["gameReviews"] = reviews
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.locator("#analysis-workspace-button").click()
+        self.page.locator("#analysis-select").select_option("same")
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        self.page.locator("#delete-review").click()
+        self.page.wait_for_function("document.querySelector('#notice').textContent === 'Game review deleted.'")
+        self.assertEqual(self.saved_data()["gameReviews"], [reviews[1]])
 
     def test_analyze_and_save_game_review_without_affecting_training(self):
         response = {

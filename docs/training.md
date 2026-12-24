@@ -59,7 +59,7 @@ The daily table on **Session totals** groups exercises by their entered dates. U
 
 ## Game Analysis
 
-Install [Stockfish](https://stockfishchess.org/download/) separately and add its executable to PATH, or start the tracker with `--engine PATH_TO_STOCKFISH`. Open **Game Analysis**, paste one completed standard-chess PGN, select your colour, and select **Analyse game**. Automatic game import is not yet available.
+Install [Stockfish](https://stockfishchess.org/download/) separately and add its executable to PATH, or start the tracker with `--engine PATH_TO_STOCKFISH`. Open **Game Analysis**, paste one completed standard-chess PGN, select your colour, and select **Analyse game**. Copy the full PGN from Chess.com, including the moves and result; a FEN describes only one position and cannot provide the game history. Automatic game import is not yet available.
 
 The local engine initially analyses each of your moves at depth 12, then rechecks all of them at the configured analysis depth before selecting positions. Pawn evaluations must drop by at least 0.50 pawns to qualify. Allowing a forced mate also qualifies; missing a forced mate qualifies only if your move no longer has at least a three-pawn advantage. A slower forced mate for the same side is not treated as an evaluation drop. Mate-related results are prioritised separately from pawn losses, without assigning a synthetic pawn value to mate. Up to three positions are selected, so a game can have fewer or none. These are estimates, not proof that a move was good or bad. The rules apply to newly analysed games; saved reviews remain unchanged unless you analyse the game again.
 

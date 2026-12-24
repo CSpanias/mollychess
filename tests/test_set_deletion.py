@@ -1290,6 +1290,16 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.wait_for_function("document.querySelector('#analysis-status').textContent.includes('Stockfish was not found')")
         self.assertEqual(self.saved_data(), self.data)
 
+    def test_analysis_explains_fen_without_game_moves(self):
+        fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+        self.page.locator("#analysis-workspace-button").click()
+        self.page.locator("#analysis-pgn").fill(fen)
+        self.page.locator("#analysis-form button").click()
+        self.page.wait_for_function("document.querySelector('#analysis-status').textContent.includes('FEN position, not a game')")
+        self.assertIn("PGN", self.page.locator("#analysis-status").inner_text())
+        self.assertEqual(self.page.locator("#analysis-pgn").input_value(), fen)
+        self.assertEqual(self.saved_data(), self.data)
+
     def test_clearing_legacy_motif_and_missing_maximum(self):
         exercise = self.data["sets"][0]["exercises"][0]
         exercise.update(note="Fork", score=1, maximum=None)

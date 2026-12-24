@@ -57,6 +57,8 @@ def analyse_game(pgn, color, engine_path, depth=EXPLORER_DEPTH):
         raise ValueError("Choose White or Black.")
     if type(depth) is not int or not 1 <= depth <= MAX_EXPLORER_DEPTH:
         raise ValueError(f"Analysis depth must be an integer from 1 to {MAX_EXPLORER_DEPTH}.")
+    if re.match(r"^\s*(?:[prnbqkPRNBQK1-8]+/){7}[prnbqkPRNBQK1-8]+(?:\s|$)", pgn):
+        raise ValueError("This is a FEN position, not a game. Copy the completed game's PGN, including its moves and result.")
     if has_unrecognised_pgn_text(pgn):
         raise ValueError("Enter one valid PGN game; unrecognised text was found.")
     stream = io.StringIO(pgn)

@@ -124,6 +124,15 @@ class AnalysisTests(unittest.TestCase):
             with self.subTest(depth=depth), self.assertRaisesRegex(ValueError, "Analysis depth"):
                 analyse_game(self.pgn, "white", "engine", depth)
 
+    def test_analysis_explains_fen_is_not_a_complete_game(self):
+        fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+        self.assertEqual(import_puzzle(fen, "start")["fen"], fen)
+        with self.assertRaisesRegex(ValueError, "FEN position, not a game.*PGN.*moves and result"):
+            analyse_game(fen, "white", None)
+        setup_pgn = f'[SetUp "1"]\n[FEN "{fen}"]\n[Result "1-0"]\n\n1. e4 e5 1-0'
+        with self.assertRaisesRegex(ValueError, "Stockfish was not found"):
+            analyse_game(setup_pgn, "white", None)
+
     def test_exploration_validates_moves_and_preserves_history(self):
         fen = chess.STARTING_FEN
         position = exploration_position(fen, ["e2e4", "e7e5", "g1f3"])

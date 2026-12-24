@@ -28,4 +28,4 @@ If two tabs have the app open, a stale save is rejected rather than silently ove
 
 The app contacts the Chess.com public API only when you refresh a username. Training entries stay in local storage and are not submitted to Chess.com.
 
-There are no accounts or automatic cross-device synchronization. A future hosted version would need separate authentication, authorization, secure storage, and a deployment review; do not expose this local server to the internet.
+There are no accounts or automatic cross-device synchronisation. A future hosted version would need separate authentication, authorisation, secure storage, and a deployment review; do not expose this local server to the internet.

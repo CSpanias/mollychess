@@ -13,7 +13,7 @@ import chess
 import chess.engine
 from openpyxl import load_workbook
 
-from mollychess.server import Handler, analyse_game, default_data_path, exploration_position, export_workbook, game_continuation, main, score_details, stream_position
+from mollychess.server import Handler, analyse_game, default_data_path, exploration_position, export_workbook, game_continuation, main, review_candidate, score_details, stream_position
 
 
 class AnalysisTests(unittest.TestCase):
@@ -41,12 +41,75 @@ class AnalysisTests(unittest.TestCase):
         with patch("mollychess.server.chess.engine.SimpleEngine.popen_uci", return_value=FakeEngine()):
             result = analyse_game(self.pgn, "black", "engine")
         self.assertEqual(result["engine"], "Test engine")
-        self.assertTrue(depths and all(depth == 12 for depth in depths))
-        self.assertEqual([move["ply"] for move in result["moves"]], [6, 4, 2])
-        self.assertEqual([move["played"] for move in result["moves"]], ["Nf6", "Nc6", "e5"])
-        self.assertEqual([move["loss"] for move in result["moves"]], [50, 30, 10])
+        self.assertEqual(set(depths), {12, 16})
+        self.assertEqual(result["depth"], 16)
+        self.assertEqual([move["ply"] for move in result["moves"]], [6])
+        self.assertEqual([move["played"] for move in result["moves"]], ["Nf6"])
+        self.assertEqual([move["loss"] for move in result["moves"]], [50])
         self.assertTrue(all(move["whyPlayed"] == "" and move["whyBetter"] == "" and move["takeaways"] == ""
                             for move in result["moves"]))
+
+    def test_rechecks_every_move_before_selecting_review_positions(self):
+        actual = {0: "e2e4", 2: "d1h5", 4: "f1c4", 6: "h5f7"}
+        calls = []
+
+        class FakeEngine:
+            id = {"name": "Test"}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                pass
+
+            def analyse(self, board, limit, root_moves=None):
+                calls.append((board.ply(), limit.depth, bool(root_moves)))
+                move = root_moves[0] if root_moves else next(m for m in board.legal_moves if m.uci() != actual[board.ply()])
+                if board.ply() == 0:
+                    score = (chess.engine.Mate(6) if not root_moves else chess.engine.Cp(1498)) if limit.depth == 12 else chess.engine.Mate(5)
+                else:
+                    score = chess.engine.Cp(({2: 51, 4: 50, 6: -150}[board.ply()] if root_moves else 100))
+                return {"pv": [move], "score": chess.engine.PovScore(score, board.turn)}
+
+        with patch("mollychess.server.chess.engine.SimpleEngine.popen_uci", return_value=FakeEngine()):
+            result = analyse_game(self.pgn, "white", "engine", 18)
+        self.assertEqual([item["ply"] for item in result["moves"]], [7, 5])
+        self.assertEqual([item["loss"] for item in result["moves"]], [250, 50])
+        self.assertEqual({(ply, depth) for ply, depth, _ in calls},
+                         {(ply, depth) for ply in (0, 2, 4, 6) for depth in (12, 18)})
+        self.assertEqual(result["depth"], 18)
+
+    def test_review_selection_handles_mates_and_thresholds_without_fake_pawn_scores(self):
+        cp, mate = chess.engine.Cp, chess.engine.Mate
+        self.assertIsNone(review_candidate(cp(100), cp(51)))
+        self.assertEqual(review_candidate(cp(100), cp(50)), (0, 50, "pawn_loss"))
+        self.assertIsNone(review_candidate(mate(5), mate(5)))
+        self.assertIsNone(review_candidate(mate(3), mate(5)))
+        self.assertIsNone(review_candidate(mate(5), cp(1498)))
+        self.assertIsNone(review_candidate(mate(5), cp(300)))
+        self.assertEqual(review_candidate(mate(5), cp(299)), (1, None, "missed_mate"))
+        self.assertEqual(review_candidate(cp(200), mate(-5)), (2, None, "allowed_mate"))
+        self.assertEqual(review_candidate(mate(5), mate(-5)), (2, None, "allowed_mate"))
+        self.assertIsNone(review_candidate(mate(-3), mate(-2)))
+
+    def test_analysis_returns_no_positions_when_no_move_qualifies(self):
+        class FakeEngine:
+            id = {"name": "Test"}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                pass
+
+            def analyse(self, board, limit, root_moves=None):
+                move = root_moves[0] if root_moves else next(iter(board.legal_moves))
+                return {"pv": [move], "score": chess.engine.PovScore(chess.engine.Cp(100), board.turn)}
+
+        with patch("mollychess.server.chess.engine.SimpleEngine.popen_uci", return_value=FakeEngine()):
+            result = analyse_game(self.pgn, "black", "engine", 12)
+        self.assertEqual(result["moves"], [])
+        self.assertEqual(result["depth"], 12)
 
     def test_rejects_bad_games_and_missing_engine(self):
         for pgn in ("", "1. e4 e5 *", self.pgn + "\n\n" + self.pgn,
@@ -57,6 +120,9 @@ class AnalysisTests(unittest.TestCase):
             analyse_game(self.pgn, "white", None)
         with self.assertRaisesRegex(ValueError, "Choose White or Black"):
             analyse_game(self.pgn, "invalid", "engine")
+        for depth in (0, 31, 1.5, True, "16", None):
+            with self.subTest(depth=depth), self.assertRaisesRegex(ValueError, "Analysis depth"):
+                analyse_game(self.pgn, "white", "engine", depth)
 
     def test_exploration_validates_moves_and_preserves_history(self):
         fen = chess.STARTING_FEN
@@ -82,7 +148,11 @@ class AnalysisTests(unittest.TestCase):
         board = chess.Board()
         board.push_san("e4")
         board.push_san("e5")
-        self.assertEqual(game_continuation(self.pgn, 3, board.fen())["moves"][:3], ["d1h5", "b8c6", "f1c4"])
+        continuation = game_continuation(self.pgn, 3, board.fen())
+        self.assertEqual(continuation["moves"][:3], ["d1h5", "b8c6", "f1c4"])
+        self.assertEqual(continuation["line"], "2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7#")
+        board.push_san("Qh5")
+        self.assertTrue(game_continuation(self.pgn, 4, board.fen())["line"].startswith("2...Nc6"))
         with self.assertRaisesRegex(ValueError, "does not match"):
             game_continuation(self.pgn, 3, chess.STARTING_FEN)
         with self.assertRaisesRegex(ValueError, "does not identify"):
@@ -112,7 +182,8 @@ class AnalysisTests(unittest.TestCase):
             def analysis(self, board, limit, multipv=None, root_moves=None):
                 self.calls.append((limit.depth, multipv, root_moves))
                 if root_moves:
-                    return FakeAnalysis([{"depth": limit.depth, "score": chess.engine.PovScore(chess.engine.Cp(-50), chess.WHITE)}])
+                    return FakeAnalysis([{"depth": limit.depth, "pv": root_moves,
+                                          "score": chess.engine.PovScore(chess.engine.Cp(-50), chess.WHITE)}])
                 return FakeAnalysis([
                     {"depth": limit.depth, "multipv": 1, "pv": [chess.Move.from_uci("e2e4")],
                      "score": chess.engine.PovScore(chess.engine.Cp(100), chess.WHITE)},
@@ -143,6 +214,7 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(engine.calls, [(18, 3, None), (18, None, [chess.Move.from_uci("g1f3")])])
         self.assertEqual([(item.get("type"), item.get("cp")) for item in records],
                          [(None, 100), (None, 30), ("phase", None), ("played", -50), (None, None)])
+        self.assertEqual((records[3]["line"], records[3]["moves"]), ("1. Nf3", ["g1f3"]))
 
         engine, handler = FakeEngine(), FakeHandler()
         with patch("mollychess.server.chess.engine.SimpleEngine.popen_uci", return_value=engine):

@@ -180,6 +180,7 @@ function closeExplorer() {
   if (explorer) {
     explorer.controller?.abort();
     explorer.gameController?.abort();
+    explorer.continuationController?.abort();
     explorer = null;
   }
 }
@@ -265,8 +266,10 @@ async function loadExplorerPosition(move, history, variation = []) {
   current.playedReady = false;
   panel.querySelectorAll(".explorer-line").forEach((line) => { line.hidden = true; });
   panel.querySelector(".played-result").hidden = history.length !== 1 || !!move;
-  panel.querySelector(".played-evaluation").textContent = "Analyzing your move…";
+  panel.querySelector(".played-evaluation").textContent = "Analysing your move…";
   panel.querySelector(".played-comparison").textContent = "";
+  panel.querySelector(".played-line").textContent = "Analysing…";
+  panel.querySelector('[data-explorer="played-line"]').disabled = true;
   panel.querySelector(".explorer-position").innerHTML = "";
   panel.querySelector('[data-explorer="back"]').disabled = true;
   panel.querySelector('[data-explorer="reset"]').disabled = true;
@@ -295,7 +298,7 @@ async function loadExplorerPosition(move, history, variation = []) {
       panel.querySelector('[data-explorer="stop"]').disabled = true;
       return;
     }
-    explorerStatus("Stockfish is analyzing", false, true);
+    explorerStatus("Stockfish is analysing", false, true);
     const targetDepth = state.analysisSettings?.explorerDepth ?? DEFAULT_EXPLORER_DEPTH;
     const originalPosition = moves.length === 0;
     panel.querySelector(".played-result").hidden = !originalPosition;
@@ -314,6 +317,11 @@ async function loadExplorerPosition(move, history, variation = []) {
       if (playedInfo) {
         panel.querySelector(".played-evaluation").textContent = evaluationLabel(playedInfo, color);
         panel.querySelector(".played-comparison").textContent = comparisonLabel(playedInfo, top, color);
+        const playedLine = panel.querySelector(".played-line");
+        playedLine.textContent = playedInfo.line || "Stockfish did not return a continuation for your move.";
+        const follow = panel.querySelector('[data-explorer="played-line"]');
+        follow.disabled = !playedInfo.moves?.length;
+        follow.dataset.variation = JSON.stringify(playedInfo.moves || []);
       }
     }
     while (true) {
@@ -372,14 +380,33 @@ async function loadExplorerPosition(move, history, variation = []) {
 }
 function startExplorer(index) {
   closeExplorer();
-  const move = selectedReview().moves[index];
+  const review = selectedReview(), move = review.moves[index];
   explorer = {index, position: null, selected: "", revealed: false, variation: [], choice: "",
     history: [{fen: move.fen, san: ""}], controller: null, gameController: null};
   loadExplorerPosition(null, explorer.history);
+  if (Number.isInteger(move.ply)) loadGameContinuation(explorer, review, move);
+}
+async function loadGameContinuation(current, review, move) {
+  const line = $("#position-explorer .game-continuation-line");
+  const controller = new AbortController();
+  current.continuationController = controller;
+  try {
+    const response = await request("/api/game-continuation", {
+      pgn: review.pgn, ply: move.ply, fen: move.fen,
+    }, controller.signal);
+    const game = await response.json();
+    if (explorer !== current || controller.signal.aborted) return;
+    current.gameLine = game;
+    line.textContent = game.line;
+  } catch (error) {
+    if (error.name !== "AbortError" && explorer === current) {
+      line.textContent = `Unable to load game continuation: ${error.message}`;
+      line.classList.add("error-text");
+    }
+  }
 }
 function renderReviews() {
   closeExplorer();
-  $("#explorer-depth-setting").value = state.analysisSettings?.explorerDepth ?? DEFAULT_EXPLORER_DEPTH;
   const reviews = state.gameReviews || [];
   $("#analysis-select").innerHTML = '<option value="">Select a saved review</option>' +
     reviews.map((review) => `<option value="${escapeHTML(review.id)}">${escapeHTML(review.white)} vs ${escapeHTML(review.black)} · ${escapeHTML(review.result)} · ${escapeHTML(review.color)}</option>`).join("");
@@ -389,7 +416,9 @@ function renderReviews() {
   $("#analysis-import").open = !review;
   if (!review || !review.moves.length) {
     reviewDraft = null;
-    $("#analysis-review").innerHTML = '<p class="subtle">No review selected.</p>';
+    $("#analysis-review").textContent = review
+      ? `No significant evaluation drops found at depth ${review.depth}. This is an estimate, not proof of perfect play.`
+      : "No review selected.";
     return;
   }
   reviewDraft = clone(review.moves);
@@ -410,23 +439,29 @@ function renderReviewPosition() {
     <button type="button" class="button secondary" data-explorer="reset">Reset board</button></div>
     <p class="explorer-history"></p><p class="explorer-choice" role="status"></p></div><div>
     <p>You played: <strong>${escapeHTML(move.played)}</strong></p>
+    <div class="game-continuation"><strong>Game continuation</strong><p class="game-continuation-line">${Number.isInteger(move.ply) ? "Loading…" : "Unavailable for this saved review."}</p></div>
     <button type="button" class="button secondary" data-explorer="game" ${Number.isInteger(move.ply) ? "" : "disabled"}>See what happened</button>
     <p class="hint">Play the game continuation, try your own moves, or explore Stockfish's suggestions.</p>
     <button type="button" class="button primary" data-explorer="reveal">Reveal suggestions</button>
     <div class="explorer-activity"><span class="explorer-status" role="status"></span>
     <span class="explorer-depth" aria-live="off"></span><progress class="explorer-progress" aria-label="Stockfish analysis in progress" hidden></progress></div>
     <div class="explorer-suggestions" hidden><div class="played-result"><strong>Your move: ${escapeHTML(move.played)}</strong>
-    <div class="played-evaluation"></div><div class="played-comparison"></div></div>
+    <div class="played-evaluation"></div><div class="played-comparison"></div>
+    <details><summary>Stockfish continuation for your move</summary><p class="played-line">Analysing…</p>
+    <button type="button" class="button secondary" data-explorer="played-line" disabled>Follow this line</button></details></div>
     <div class="explorer-lines">${[1, 2, 3].map((n) => `<div class="explorer-line" data-line="${n}" hidden>
       <button type="button" data-explorer-line><span>${n === 1 ? "Stockfish's top choice" : "Another option"}</span><strong></strong><span class="line-evaluation"></span><span class="line-comparison"></span></button>
       <details><summary>Full line</summary><p class="line-notation"></p></details></div>`).join("")}</div>
     <p class="hint">Evaluations and differences are estimates from your perspective; a positive score favors you. M5 means mate in five moves, not a pawn score. Comparisons use matching search depths. Select a line, then use Next move.</p>
     <div class="explorer-controls"><button type="button" class="button secondary" data-explorer="restart">Restart engine</button>
-    <button type="button" class="button secondary" data-explorer="stop">Stop engine</button></div></div></div></div></section>
-    <div class="review-notes"><label>Why did I play this move?<textarea data-index="${index}" data-field="whyPlayed" rows="3">${escapeHTML(move.whyPlayed)}</textarea></label>
-    <label>Why was the engine move better?<textarea data-index="${index}" data-field="whyBetter" rows="3">${escapeHTML(move.whyBetter)}</textarea></label>
-    <label>Takeaways: How can I prevent this in the future?<textarea data-index="${index}" data-field="takeaways" rows="3">${escapeHTML(move.takeaways ?? "")}</textarea></label></div>
-    <button id="save-review" class="button primary" type="button">Save review notes</button></article>`;
+    <button type="button" class="button secondary" data-explorer="stop">Stop engine</button></div></div></div>
+    <div class="review-notes"><strong>Review notes</strong><p class="review-question-count">Question 1 of 3</p>
+    <label data-question-index="0">Why did I play this move?<textarea data-index="${index}" data-field="whyPlayed" rows="4">${escapeHTML(move.whyPlayed)}</textarea></label>
+    <label data-question-index="1" hidden>What can I learn from the engine's suggestions?<textarea data-index="${index}" data-field="whyBetter" rows="4">${escapeHTML(move.whyBetter)}</textarea></label>
+    <label data-question-index="2" hidden>Takeaways: How can I prevent this in the future?<textarea data-index="${index}" data-field="takeaways" rows="4">${escapeHTML(move.takeaways ?? "")}</textarea></label>
+    <div class="review-question-controls"><button type="button" class="button secondary" data-question="previous" disabled>Previous question</button>
+    <button type="button" class="button secondary" data-question="next">Next question</button></div>
+    <button id="save-review" class="button primary" type="button">Save review notes</button></div></div></section></article>`;
   startExplorer(index);
 }
 function renderHome() {
@@ -449,10 +484,12 @@ function openWorkspace(id) {
   }
   if (id === "home") renderHome();
   if (id === "analysis") renderReviews();
+  if (id === "settings") $("#explorer-depth-setting").value = state.analysisSettings?.explorerDepth ?? DEFAULT_EXPLORER_DEPTH;
   $("#home-workspace").hidden = id !== "home";
   $("#tracker-workspace").hidden = id !== "tracker";
   $("#game-analysis").hidden = id !== "analysis";
-  for (const name of ["home", "tracker", "analysis"]) {
+  $("#settings-workspace").hidden = id !== "settings";
+  for (const name of ["home", "tracker", "analysis", "settings"]) {
     const button = $(`#${name}-workspace-button`);
     button.classList.toggle("active", name === id);
     if (name === id) button.setAttribute("aria-current", "page");
@@ -798,7 +835,7 @@ function mapGame(game, username) {
   if (!color || !game.url || !Number.isFinite(game.end_time)) throw new Error("Chess.com returned a game with missing player or date data.");
   const player = game[color], opponent = game[color === "white" ? "black" : "white"];
   const result = player.result === "win" ? "Win" : DRAW_RESULTS.has(player.result) ? "Draw" : LOSS_RESULTS.has(player.result) ? "Loss" : null;
-  if (!result) throw new Error(`Unrecognized Chess.com game result: ${player.result}`);
+  if (!result) throw new Error(`Unrecognised Chess.com game result: ${player.result}`);
   const endTime = new Date(game.end_time * 1000).toISOString();
   return {date: endTime.slice(0, 10), endTime, url: game.url, result,
     color: color === "white" ? "White" : "Black", rating: player.rating ?? null,
@@ -898,7 +935,7 @@ function registerEvents() {
     for (const page of document.querySelectorAll(".page")) page.hidden = page.id !== tab.dataset.tab;
     if (tab.dataset.tab === "chess") renderChess();
   });
-  for (const id of ["home", "tracker", "analysis"]) {
+  for (const id of ["home", "tracker", "analysis", "settings"]) {
     $(`#${id}-workspace-button`).addEventListener("click", () => openWorkspace(id));
   }
   for (const button of document.querySelectorAll("[data-open-workspace]")) {
@@ -964,13 +1001,16 @@ function registerEvents() {
     const button = event.submitter;
     analysing = true;
     $("#delete-review").disabled = true;
-    $("#analysis-status").textContent = "Analyzing locally. Please keep this page open.";
-    $("#home-workspace-button").disabled = true; $("#analysis-workspace-button").disabled = true; $("#tracker-workspace-button").disabled = true;
+    $("#analysis-status").textContent = "Analysing locally. Please keep this page open.";
+    $("#home-workspace-button").disabled = true; $("#analysis-workspace-button").disabled = true; $("#tracker-workspace-button").disabled = true; $("#settings-workspace-button").disabled = true;
     $("#analysis-select").disabled = true;
     const save = $("#save-review"); if (save) save.disabled = true;
-    setBusy(button, true, "Analyzing…");
+    setBusy(button, true, "Analysing…");
     try {
-      const response = await request("/api/analyse-game", {pgn: $("#analysis-pgn").value, color: $("#analysis-color").value});
+      const response = await request("/api/analyse-game", {
+        pgn: $("#analysis-pgn").value, color: $("#analysis-color").value,
+        depth: state.analysisSettings?.explorerDepth ?? DEFAULT_EXPLORER_DEPTH,
+      });
       const result = await response.json();
       const next = clone(state);
       const review = {...result, id: crypto.randomUUID()};
@@ -985,7 +1025,7 @@ function registerEvents() {
     } finally {
       analysing = false; setBusy(button, false);
       $("#delete-review").disabled = !selectedReview();
-      $("#home-workspace-button").disabled = false; $("#analysis-workspace-button").disabled = false; $("#tracker-workspace-button").disabled = false;
+      $("#home-workspace-button").disabled = false; $("#analysis-workspace-button").disabled = false; $("#tracker-workspace-button").disabled = false; $("#settings-workspace-button").disabled = false;
       $("#analysis-select").disabled = false;
       const currentSave = $("#save-review"); if (currentSave) currentSave.disabled = false;
     }
@@ -996,6 +1036,19 @@ function registerEvents() {
   });
   $("#analysis-review").addEventListener("click", async (event) => {
     if (analysing) return;
+    const questionAction = event.target.closest("[data-question]")?.dataset.question;
+    if (questionAction) {
+      const notes = event.target.closest(".review-notes"), questions = [...notes.querySelectorAll("[data-question-index]")];
+      const current = questions.findIndex((question) => !question.hidden);
+      const next = current + (questionAction === "next" ? 1 : -1);
+      if (next < 0 || next >= questions.length) return;
+      questions[current].hidden = true; questions[next].hidden = false;
+      notes.querySelector(".review-question-count").textContent = `Question ${next + 1} of ${questions.length}`;
+      notes.querySelector('[data-question="previous"]').disabled = next === 0;
+      notes.querySelector('[data-question="next"]').disabled = next === questions.length - 1;
+      questions[next].querySelector("textarea").focus();
+      return;
+    }
     const navigation = event.target.closest("[data-position]")?.dataset.position;
     if (navigation) {
       reviewPositionIndex += navigation === "next" ? 1 : -1;
@@ -1003,7 +1056,7 @@ function registerEvents() {
       return;
     }
     const panel = event.target.closest("#position-explorer");
-    if (panel && explorer) {
+    if (panel && explorer && event.target.id !== "save-review") {
       const action = event.target.closest("[data-explorer]")?.dataset.explorer;
       if (action === "reveal") {
         explorer.revealed = !explorer.revealed;
@@ -1019,10 +1072,16 @@ function registerEvents() {
         current.gameController = controller;
         button.disabled = true;
         try {
-          const response = await request("/api/game-continuation", {
-            pgn: selectedReview().pgn, ply: move.ply, fen: move.fen,
-          }, controller.signal);
-          const game = await response.json();
+          let game = current.gameLine;
+          if (!game) {
+            const response = await request("/api/game-continuation", {
+              pgn: selectedReview().pgn, ply: move.ply, fen: move.fen,
+            }, controller.signal);
+            game = await response.json();
+            current.gameLine = game;
+            panel.querySelector(".game-continuation-line").textContent = game.line;
+            panel.querySelector(".game-continuation-line").classList.remove("error-text");
+          }
           if (explorer === current && !controller.signal.aborted && game.moves.length) {
             current.choice = "Original game";
             loadExplorerPosition(game.moves[0], current.history.slice(0, 1), game.moves.slice(1));
@@ -1032,6 +1091,13 @@ function registerEvents() {
         } finally {
           if (button.isConnected) button.disabled = false;
         }
+        return;
+      }
+      if (action === "played-line" && explorer.position) {
+        explorer.variation = JSON.parse(event.target.dataset.variation);
+        explorer.choice = "Stockfish continuation for your move";
+        explorer.selected = "";
+        renderExplorerPosition();
         return;
       }
       if (action === "stop") {
@@ -1091,6 +1157,7 @@ function registerEvents() {
     $("#home-workspace-button").disabled = true;
     $("#tracker-workspace-button").disabled = true;
     $("#analysis-workspace-button").disabled = true;
+    $("#settings-workspace-button").disabled = true;
     for (const input of $("#analysis-review").querySelectorAll("textarea")) input.readOnly = true;
     try {
       const next = clone(state), review = next.gameReviews.find((item) => item.id === selectedReviewId);
@@ -1109,6 +1176,7 @@ function registerEvents() {
       $("#home-workspace-button").disabled = false;
       $("#tracker-workspace-button").disabled = false;
       $("#analysis-workspace-button").disabled = false;
+      $("#settings-workspace-button").disabled = false;
       for (const input of $("#analysis-review").querySelectorAll("textarea")) input.readOnly = false;
       if (button.isConnected) setBusy(button, false);
     }
@@ -1369,7 +1437,7 @@ async function main() {
     $("#set-start").value = addDays(today(), 1);
     registerEvents(); renderTraining(); renderChess(); renderReviews(); renderHome();
     const workspace = sessionStorage.getItem("workspace");
-    if (["tracker", "analysis"].includes(workspace)) openWorkspace(workspace);
+    if (["tracker", "analysis", "settings"].includes(workspace)) openWorkspace(workspace);
     if (!data || data.version === 1) {
       await persist(state);
       notify(data ? "Your existing training records were preserved in the original set." : "New tracker ready. Enter your training directly in the app.");

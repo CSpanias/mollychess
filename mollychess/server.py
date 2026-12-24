@@ -26,24 +26,41 @@ MAX_BODY = 20 * 1024 * 1024
 ANALYSIS_DEPTH = 12
 EXPLORER_DEPTH = 16
 MAX_EXPLORER_DEPTH = 30
+MIN_REVIEW_LOSS = 50
+WINNING_ADVANTAGE = 300
 
 
-def analyse_game(pgn, color, engine_path):
+def review_candidate(best_score, played_score):
+    best_mate, played_mate = best_score.is_mate(), played_score.is_mate()
+    if played_mate and played_score < chess.engine.Cp(0) and not (best_mate and best_score < chess.engine.Cp(0)):
+        return 2, None, "allowed_mate"
+    if best_mate and best_score > chess.engine.Cp(0) and not played_mate and played_score.score() < WINNING_ADVANTAGE:
+        return 1, None, "missed_mate"
+    if not best_mate and not played_mate:
+        loss = max(0, best_score.score() - played_score.score())
+        if loss >= MIN_REVIEW_LOSS:
+            return 0, loss, "pawn_loss"
+    return None
+
+
+def analyse_game(pgn, color, engine_path, depth=EXPLORER_DEPTH):
     if not isinstance(pgn, str) or not pgn.strip() or len(pgn) > 30000:
         raise ValueError("Paste one completed PGN game of at most 30,000 characters.")
     if color not in ("white", "black"):
         raise ValueError("Choose White or Black.")
+    if type(depth) is not int or not 1 <= depth <= MAX_EXPLORER_DEPTH:
+        raise ValueError(f"Analysis depth must be an integer from 1 to {MAX_EXPLORER_DEPTH}.")
     text = re.sub(r"(?m)^\s*\[[^\n]*\]\s*$|^\s*%[^\n]*|;[^\n]*|\{[^}]*\}", " ", pgn)
     text = re.sub(r"\d+\.(?:\.\.)?|\.\.\.|e\.p\.", " ", text)
     text = chess.pgn.MOVETEXT_REGEX.sub(" ", text)
     if re.sub(r"[\s+#]", "", text):
-        raise ValueError("Enter one valid PGN game; unrecognized text was found.")
+        raise ValueError("Enter one valid PGN game; unrecognised text was found.")
     stream = io.StringIO(pgn)
     game = chess.pgn.read_game(stream)
     if not game or game.errors or chess.pgn.read_game(stream):
         raise ValueError("Enter one valid PGN game.")
     if game.headers.get("Result") not in ("1-0", "0-1", "1/2-1/2"):
-        raise ValueError("Only completed games with a PGN result can be analyzed.")
+        raise ValueError("Only completed games with a PGN result can be analysed.")
     if game.headers.get("Variant", "Standard").lower() not in ("standard", "chess", "normal"):
         raise ValueError("Only standard chess games are supported.")
     moves = list(game.mainline_moves())
@@ -52,6 +69,7 @@ def analyse_game(pgn, color, engine_path):
     if not engine_path:
         raise ValueError("Stockfish was not found. Install Stockfish and add it to PATH, or start the app with --engine PATH.")
     candidates = []
+    player_moves = 0
     try:
         engine = chess.engine.SimpleEngine.popen_uci(engine_path, timeout=15)
     except OSError as exc:
@@ -61,28 +79,38 @@ def analyse_game(pgn, color, engine_path):
         board = game.board()
         for move in moves:
             if board.turn == (color == "white"):
+                player_moves += 1
                 best = engine.analyse(board, chess.engine.Limit(depth=ANALYSIS_DEPTH))
                 best_move = best["pv"][0]
                 played = best if move == best_move else engine.analyse(
                     board, chess.engine.Limit(depth=ANALYSIS_DEPTH), root_moves=[move])
+                if depth != ANALYSIS_DEPTH:
+                    best = engine.analyse(board, chess.engine.Limit(depth=depth))
+                    best_move = best["pv"][0]
+                    played = best if move == best_move else engine.analyse(
+                        board, chess.engine.Limit(depth=depth), root_moves=[move])
                 best_score = best["score"].pov(board.turn)
                 played_score = played["score"].pov(board.turn)
-                loss = max(0, best_score.score(mate_score=100000) - played_score.score(mate_score=100000))
-                candidates.append({
-                    "ply": board.ply() + 1, "fen": board.fen(),
-                    "moveNumber": board.fullmove_number, "played": board.san(move),
-                    "best": board.san(best_move), "line": board.variation_san(best["pv"]),
-                    "bestEvaluation": str(best_score), "playedEvaluation": str(played_score),
-                    "loss": loss, "whyPlayed": "", "whyBetter": "", "takeaways": "",
-                })
+                candidate = review_candidate(best_score, played_score)
+                if candidate:
+                    priority, loss, reason = candidate
+                    candidates.append((priority, loss or 0, {
+                        "ply": board.ply() + 1, "fen": board.fen(),
+                        "moveNumber": board.fullmove_number, "played": board.san(move),
+                        "best": board.san(best_move), "line": board.variation_san(best["pv"]),
+                        "bestEvaluation": str(best_score), "playedEvaluation": str(played_score),
+                        "loss": loss, "selectionReason": reason,
+                        "whyPlayed": "", "whyBetter": "", "takeaways": "",
+                    }))
             board.push(move)
-    if not candidates:
+    if not player_moves:
         raise ValueError("The selected side has no moves in this game.")
-    candidates.sort(key=lambda item: (-item["loss"], item["ply"]))
+    candidates.sort(key=lambda item: (-item[0], -item[1], item[2]["ply"]))
     return {
         "pgn": pgn, "color": color, "white": game.headers.get("White", "?"),
         "black": game.headers.get("Black", "?"), "result": game.headers["Result"],
-        "engine": engine_name, "depth": ANALYSIS_DEPTH, "moves": candidates[:3],
+        "engine": engine_name, "depth": depth, "scanDepth": ANALYSIS_DEPTH,
+        "moves": [item[2] for item in candidates[:3]],
     }
 
 
@@ -150,7 +178,8 @@ def game_continuation(pgn, ply, fen):
         if board.ply() + 1 == ply:
             if board.fen() != fen:
                 raise ValueError("The saved position does not match the game.")
-            return {"moves": [item.uci() for item in moves[index:]]}
+            continuation = moves[index:]
+            return {"moves": [item.uci() for item in continuation], "line": board.variation_san(continuation)}
         board.push(move)
     raise ValueError("The saved move was not found in the game.")
 
@@ -232,6 +261,9 @@ def stream_position(handler, fen, moves, engine_path, depth=EXPLORER_DEPTH, play
                             played_depth = max(played_depth, info["depth"])
                             result = {"type": "played", "depth": info["depth"], "move": played_move.uci(),
                                       **score_details(info["score"].white())}
+                            if info.get("pv") and info["pv"][0] == played_move:
+                                result["line"] = board.variation_san(info["pv"])
+                                result["moves"] = [move.uci() for move in info["pv"]]
                             handler.wfile.write((json.dumps(result) + "\n").encode("utf-8"))
                             handler.wfile.flush()
                     if not played_depth:
@@ -317,7 +349,7 @@ def export_workbook(data):
             if any(item.get(key) is not None for key in ("seconds", "score", "maximum")) or item.get("note"):
                 recorded.append(row)
     games = wb.create_sheet("Rapid games")
-    games.append(["Username", "Game end date (UTC)", "Result", "Color", "Archived game rating",
+    games.append(["Username", "Game end date (UTC)", "Result", "Colour", "Archived game rating",
                   "Opponent rating", "Time control", "Rated", "Game URL", "Note"])
     ratings = wb.create_sheet("Rapid ratings")
     ratings.append(["Username", "Date", "Rating", "Phase", "Note"])
@@ -430,7 +462,8 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/analyse-game":
                 if not isinstance(body, dict):
                     raise ValueError("Invalid analysis request.")
-                result = analyse_game(body.get("pgn"), body.get("color"), self.engine_path)
+                result = analyse_game(body.get("pgn"), body.get("color"), self.engine_path,
+                                      body.get("depth", EXPLORER_DEPTH))
                 return self.send_json(200, result)
             if self.path == "/api/explore-position":
                 if not isinstance(body, dict):

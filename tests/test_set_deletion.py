@@ -137,7 +137,7 @@ class TrackerBrowserTests(unittest.TestCase):
 
     def test_mobile_workspace_navigation_fits_viewport(self):
         self.page.set_viewport_size({"width": 390, "height": 844})
-        for workspace in ("home", "analysis"):
+        for workspace in ("home", "analysis", "settings"):
             self.page.locator(f"#{workspace}-workspace-button").click()
             self.assertLessEqual(
                 self.page.evaluate("document.documentElement.scrollWidth"),
@@ -347,12 +347,21 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator("#home-workspace-button").click()
         self.assertTrue(self.page.locator("#home-workspace").is_visible())
         self.page.locator("#analysis-workspace-button").click()
+        self.page.locator('[data-question="next"]').click()
+        self.page.locator('[data-question="next"]').click()
         self.page.locator('[data-field="takeaways"]').fill("Check the opponent's threats first.")
         self.page.once("dialog", lambda dialog: dialog.dismiss())
         self.page.locator("#home-workspace-button").click()
         self.assertTrue(self.page.locator("#game-analysis").is_visible())
+        self.page.locator('[data-question="previous"]').click()
+        self.page.locator('[data-question="previous"]').click()
         self.page.locator('[data-field="whyPlayed"]').fill("I expected a tactic.")
+        self.page.locator('[data-question="next"]').click()
         self.page.locator('[data-field="whyBetter"]').fill("It keeps the centre.")
+        self.page.once("dialog", lambda dialog: dialog.dismiss())
+        self.page.locator("#settings-workspace-button").click()
+        self.assertTrue(self.page.locator("#game-analysis").is_visible())
+        self.assertEqual(self.page.locator('[data-field="whyBetter"]').input_value(), "It keeps the centre.")
         stream_requests = []
 
         def stream_line(route):
@@ -480,14 +489,26 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator("#analysis-select").select_option("review")
         self.page.wait_for_selector(".explorer-board button")
         self.assertGreater(self.page.locator(".explorer-board").bounding_box()["width"], 320)
+        notes = self.page.locator(".review-notes").bounding_box()
+        board = self.page.locator(".explorer-board").bounding_box()
+        self.assertGreater(notes["x"], board["x"] + board["width"])
+        self.assertAlmostEqual(notes["y"], board["y"], delta=1)
         self.page.set_viewport_size({"width": 390, "height": 844})
         self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"),
                              self.page.evaluate("document.documentElement.clientWidth"))
         self.assertIn("POSITION 1 OF 3", self.page.locator(".review-heading").inner_text())
         self.assertFalse(self.page.locator(".explorer-suggestions").is_visible())
+        self.page.wait_for_function("document.querySelector('.game-continuation-line').textContent === '1. e4 e5 2. Nf3 Nc6'")
+        self.assertTrue(self.page.locator('[data-field="whyPlayed"]').is_visible())
+        self.assertFalse(self.page.locator('[data-field="whyBetter"]').is_visible())
+        self.assertTrue(self.page.locator('[data-question="previous"]').is_disabled())
         self.page.locator('[data-field="whyPlayed"]').fill("First position")
         self.page.locator('[data-position="next"]').click()
         self.assertIn("POSITION 2 OF 3", self.page.locator(".review-heading").inner_text())
+        self.page.locator('[data-question="next"]').click()
+        self.page.locator('[data-question="next"]').click()
+        self.assertIn("Question 3 of 3", self.page.locator(".review-question-count").inner_text())
+        self.assertTrue(self.page.locator('[data-question="next"]').is_disabled())
         self.page.locator('[data-field="takeaways"]').fill("Second position")
         self.page.locator('[data-position="previous"]').click()
         self.assertEqual(self.page.locator('[data-field="whyPlayed"]').input_value(), "First position")
@@ -499,6 +520,61 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.wait_for_function("document.querySelector('#notice').textContent.includes('Game review saved')")
         moves = self.saved_data()["gameReviews"][0]["moves"]
         self.assertEqual((moves[0]["whyPlayed"], moves[1]["takeaways"]), ("First position", "Second position"))
+
+    def test_compare_game_and_played_move_engine_continuations(self):
+        self.data["gameReviews"] = [game_review("review", "A")]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.locator("#analysis-workspace-button").click()
+        self.page.locator("#analysis-select").select_option("review")
+
+        def stream(route):
+            payload = route.request.post_data_json
+            info = {"index": 1, "depth": 16, "move": "d2d4", "moves": ["d2d4"],
+                    "line": "1. d4", "description": "Pawn to d4", "cp": 20, "mate": None}
+            played = {"type": "played", "depth": 16, "move": "e2e4", "moves": ["e2e4", "c7c5"],
+                      "line": "1. e4 c5", "cp": 10, "mate": None}
+            records = [info] + ([played] if not payload["moves"] else []) + [{"complete": True, "depth": 16}]
+            route.fulfill(status=200, content_type="application/x-ndjson",
+                          body="".join(json.dumps(item) + "\n" for item in records))
+
+        self.page.route("**/api/stream-position", stream)
+        self.page.wait_for_function("document.querySelector('.game-continuation-line').textContent === '1. e4 e5'")
+        self.page.locator('[data-explorer="reveal"]').click()
+        self.page.wait_for_function("document.querySelector('.explorer-status').textContent === 'Analysis complete'")
+        self.page.locator(".played-result summary").click()
+        self.assertEqual(self.page.locator(".played-line").inner_text(), "1. e4 c5")
+        self.page.locator('[data-explorer="played-line"]').click()
+        self.page.locator('[data-explorer="next"]').click()
+        self.page.wait_for_function("document.querySelector('.explorer-history').textContent.includes('e4')")
+        self.page.locator('[data-explorer="next"]').click()
+        self.page.wait_for_function("document.querySelector('.explorer-history').textContent.includes('c5')")
+        self.page.locator('[data-explorer="game"]').click()
+        self.page.wait_for_function("document.querySelector('.explorer-history').textContent === 'Exploring: e4'")
+        self.page.locator('[data-explorer="next"]').click()
+        self.page.wait_for_function("document.querySelector('.explorer-history').textContent.includes('e5')")
+
+    def test_analysis_with_no_qualifying_moves_is_saved_and_explained(self):
+        self.data["analysisSettings"] = {"explorerDepth": 18}
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        response = {**game_review("ignored", "A"), "moves": [], "depth": 18}
+        requests = []
+        def analyze(route):
+            requests.append(route.request.post_data_json)
+            route.fulfill(json=response)
+
+        self.page.route("**/api/analyse-game", analyze)
+        self.page.locator("#analysis-workspace-button").click()
+        self.page.locator("#analysis-pgn").fill(response["pgn"])
+        self.page.locator("#analysis-form button").click()
+        self.page.wait_for_function("document.querySelector('#analysis-status').textContent.includes('complete')")
+        self.assertEqual(requests[0]["depth"], 18)
+        self.assertIn("No significant evaluation drops found at depth 18", self.page.locator("#analysis-review").inner_text())
+        self.assertEqual(self.saved_data()["gameReviews"][0]["moves"], [])
+        self.assertTrue(self.page.locator("#delete-review").is_enabled())
 
     def test_explorer_board_square_sizes_and_coordinates(self):
         move = {"fen": "7k/8/8/8/8/8/P7/7K w - - 0 1", "moveNumber": 1,
@@ -551,8 +627,9 @@ class TrackerBrowserTests(unittest.TestCase):
         write_json(Handler.data_path, self.data)
         self.page.reload()
         self.page.wait_for_selector("#set-select option", state="attached")
-        self.page.locator("#analysis-workspace-button").click()
-        self.page.locator(".analysis-settings summary").click()
+        self.page.locator("#settings-workspace-button").click()
+        self.assertTrue(self.page.locator("#settings-workspace").is_visible())
+        self.assertFalse(self.page.locator("#game-analysis").is_visible())
         self.assertEqual(self.page.locator("#explorer-depth-setting").input_value(), "16")
         self.page.locator("#explorer-depth-setting").fill("18")
         self.page.locator("#analysis-settings-form button").click()
@@ -569,6 +646,7 @@ class TrackerBrowserTests(unittest.TestCase):
                                        (info, {**info, "type": "played"}, {"complete": True, "depth": 18})))
 
         self.page.route("**/api/stream-position", line)
+        self.page.locator("#analysis-workspace-button").click()
         self.page.locator("#analysis-select").select_option("review")
         self.page.wait_for_selector(".explorer-board button")
         self.page.locator('[data-explorer="reveal"]').click()
@@ -578,6 +656,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertFalse(self.page.locator(".explorer-progress").is_visible())
         self.page.reload()
         self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.locator("#settings-workspace-button").click()
         self.assertEqual(self.page.locator("#explorer-depth-setting").input_value(), "18")
 
     def test_move_comparisons_use_player_perspective_and_matching_depth(self):

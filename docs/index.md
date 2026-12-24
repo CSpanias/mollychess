@@ -22,4 +22,4 @@ The app does not contain chess exercises. Use your own legally obtained training
 4. [Back up your records](data.md) regularly.
 
 !!! note
-    The app runs on your own computer. It does not provide sign-in, cloud synchronization, or remote access.
+    The app runs on your own computer. It does not provide sign-in, cloud synchronisation, or remote access.

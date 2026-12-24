@@ -94,6 +94,8 @@ class TrackerBrowserTests(unittest.TestCase):
             messages.append(dialog.message)
             dialog.accept() if accept else dialog.dismiss()
 
+        if not self.page.locator("#setup").is_visible():
+            self.page.locator('[data-tab="setup"]').click()
         self.page.once("dialog", handle)
         self.page.locator("#delete-set").click()
         return messages
@@ -109,6 +111,9 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.saved_data()["sets"][0]["puzzles"]["1"],
                          "7k/P7/8/8/8/8/8/7K w - - 0 1")
         self.assertEqual(self.page.locator("#puzzle-turn").inner_text(), "White to move")
+        self.assertTrue(self.page.locator("#puzzle-dialog").evaluate("(dialog) => dialog.open"))
+        self.page.locator("#puzzle-close").click()
+        self.page.locator(".open-puzzle").click()
         self.page.locator("#puzzle-timer").click()
         self.assertEqual(self.page.locator(".timer-button").inner_text(), "Stop")
         self.assertIn("left", self.page.locator("#puzzle-remaining").inner_text())
@@ -146,13 +151,32 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.saved_data()["sets"][0]["puzzles"]["1"], fen)
         self.assertEqual(self.page.locator("#puzzle-turn").inner_text(), "White to move")
 
+    def test_puzzle_import_blocks_shared_selectors_until_saved(self):
+        self.page.evaluate("""() => {
+            const originalFetch = window.fetch;
+            window.fetch = (...args) => args[0] === "/api/import-puzzle"
+                ? new Promise(resolve => { window.releasePuzzleImport = () => resolve(originalFetch(...args)); })
+                : originalFetch(...args);
+        }""")
+        self.page.locator(".open-puzzle").click()
+        self.page.locator("#puzzle-text").fill("7k/P7/8/8/8/8/8/7K w - - 0 1")
+        self.page.locator("#puzzle-import-form button").click()
+        self.page.wait_for_function("typeof window.releasePuzzleImport === 'function'")
+        self.assertTrue(self.page.locator("#tracker-workspace").evaluate("(tracker) => tracker.inert"))
+        self.page.evaluate("window.releasePuzzleImport()")
+        self.page.get_by_text("Position saved. Check the board and side to move.").wait_for()
+        self.assertFalse(self.page.locator("#tracker-workspace").evaluate("(tracker) => tracker.inert"))
+
     def test_puzzle_turn_is_only_shown_at_start(self):
         fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1"
         self.page.locator(".open-puzzle").click()
         self.page.locator("#puzzle-text").fill(fen)
         self.page.locator("#puzzle-import-form button").click()
         self.page.get_by_text("Position saved. Check the board and side to move.").wait_for()
+        self.page.locator("#puzzle-close").click()
+        self.page.locator(".open-puzzle").click()
         label = self.page.locator("#puzzle-turn")
+        self.page.get_by_text("Black to move", exact=True).wait_for()
         self.assertTrue(label.is_visible())
         self.assertEqual(label.inner_text(), "Black to move")
         self.assertLess(label.bounding_box()["y"], self.page.locator("#puzzle-board").bounding_box()["y"])
@@ -194,11 +218,59 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.page.locator("#puzzle-text").input_value(), "7k/P7/8/8/8/8/8/7K w - - 0 1")
         self.assertNotIn("puzzles", self.saved_data()["sets"][0])
 
+    def test_add_puzzle_modal_keeps_scroll_and_protects_unsaved_input(self):
+        button = self.page.locator(".open-puzzle")
+        button.scroll_into_view_if_needed()
+        scroll = self.page.evaluate("window.scrollY")
+        button.click()
+        modal = self.page.locator("#puzzle-dialog")
+        self.assertTrue(modal.evaluate("(dialog) => dialog.open"))
+        self.assertTrue(self.page.locator("#puzzle-text").evaluate("(input) => document.activeElement === input"))
+        self.assertAlmostEqual(self.page.evaluate("window.scrollY"), scroll, delta=2)
+        bounds = modal.bounding_box()
+        self.assertGreaterEqual(bounds["y"], 0)
+        self.assertLessEqual(bounds["y"] + bounds["height"], self.page.viewport_size["height"])
+        self.page.locator("#puzzle-text").fill("unfinished")
+        self.page.once("dialog", lambda dialog: dialog.dismiss())
+        self.page.keyboard.press("Escape")
+        self.assertTrue(modal.evaluate("(dialog) => dialog.open"))
+        self.assertEqual(self.page.locator("#puzzle-text").input_value(), "unfinished")
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        self.page.keyboard.press("Escape")
+        self.assertFalse(modal.evaluate("(dialog) => dialog.open"))
+        self.assertEqual(self.page.locator("#puzzle-text").input_value(), "")
+        self.assertTrue(button.evaluate("(item) => document.activeElement === item"))
+        self.assertNotIn("puzzles", self.saved_data()["sets"][0])
+
+    def test_add_puzzle_requires_stopping_timer(self):
+        self.page.locator(".timer-button").click()
+        self.page.locator(".open-puzzle").click()
+        self.assertIn("Stop the exercise timer", self.page.locator("#notice").inner_text())
+        self.assertFalse(self.page.locator("#puzzle-dialog").evaluate("(dialog) => dialog.open"))
+        self.assertEqual(self.page.locator(".timer-button").inner_text(), "Stop")
+        self.page.locator(".timer-button").click()
+
+    def test_add_puzzle_modal_fits_mobile_viewport(self):
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        self.page.locator(".open-puzzle").click()
+        modal = self.page.locator("#puzzle-dialog")
+        self.assertTrue(modal.evaluate("(dialog) => dialog.open"))
+        bounds = modal.bounding_box()
+        self.assertGreaterEqual(bounds["x"], 0)
+        self.assertLessEqual(bounds["x"] + bounds["width"], 390)
+        self.assertGreaterEqual(bounds["y"], 0)
+        self.assertLessEqual(bounds["y"] + bounds["height"], 844)
+        self.assertTrue(self.page.locator("#puzzle-text").is_visible())
+        self.page.keyboard.press("Escape")
+        self.assertFalse(modal.evaluate("(dialog) => dialog.open"))
+
     def test_puzzle_position_can_be_removed_without_losing_exercise_records(self):
         self.page.locator(".open-puzzle").click()
         self.page.locator("#puzzle-text").fill("7k/P7/8/8/8/8/8/7K w - - 0 1")
         self.page.locator("#puzzle-import-form button").click()
         self.page.get_by_text("Position saved. Check the board and side to move.").wait_for()
+        self.page.locator("#puzzle-close").click()
+        self.page.locator(".open-puzzle").click()
         self.page.locator("#puzzle-timer").click()
         self.page.locator("#puzzle-import").evaluate("(element) => element.open = true")
         self.page.locator("#puzzle-remove").click()
@@ -223,7 +295,8 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertFalse(self.page.locator("#backup-button").is_visible())
         self.assertIn("0 / 1 scored", self.page.locator("#home-training-status").inner_text())
         self.page.locator('[data-open-workspace="tracker"]').first.click()
-        self.assertTrue(self.page.locator(".intro").is_visible())
+        self.assertTrue(self.page.locator("#cycle-stats").is_visible())
+        self.assertFalse(self.page.locator(".intro").is_visible())
         self.assertTrue(self.page.locator("#backup-button").is_visible())
         self.page.locator(".timer-button").click()
         self.page.locator("#home-workspace-button").click()
@@ -247,6 +320,34 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.wait_for_selector("#set-select option", state="attached")
         self.assertTrue(self.page.locator("#game-analysis").is_visible())
         self.assertEqual(self.page.locator("#analysis-workspace-button").get_attribute("aria-current"), "page")
+
+    def test_tracker_tabs_separate_setup_and_analysis_and_guard_changes(self):
+        self.assertTrue(self.page.locator("#cycle-stats").is_visible())
+        self.assertTrue(self.page.locator("#progress-bars").is_visible())
+        self.assertTrue(self.page.locator("#exercise-rows").is_visible())
+        for section in ("setup", "motifs", "sessions"):
+            self.assertFalse(self.page.locator(f"#{section}").is_visible())
+
+        self.page.locator('[data-tab="setup"]').click()
+        self.assertTrue(self.page.locator("#set-form").is_visible())
+        self.assertTrue(self.page.locator("#cycle-form").is_visible())
+        self.assertTrue(self.page.locator("#set-select").is_visible())
+        self.page.locator("#cycle-target").fill("20")
+        self.page.once("dialog", lambda dialog: dialog.dismiss())
+        self.page.locator('[data-tab="training"]').click()
+        self.assertTrue(self.page.locator("#setup").is_visible())
+        self.assertEqual(self.page.locator("#cycle-target").input_value(), "20")
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        self.page.locator('[data-tab="training"]').click()
+        self.assertTrue(self.page.locator("#training").is_visible())
+        self.assertEqual(self.page.locator("#cycle-target").input_value(), "28")
+
+        self.page.locator('[data-tab="motifs"]').click()
+        self.assertTrue(self.page.locator("#motif-analysis-rows").is_visible())
+        self.assertTrue(self.page.locator("#cycle-select").is_visible())
+        self.page.locator('[data-tab="sessions"]').click()
+        self.assertTrue(self.page.locator("#session-rows").is_visible())
+        self.assertFalse(self.page.locator("#motifs").is_visible())
 
     def test_mobile_workspace_navigation_fits_viewport(self):
         self.page.set_viewport_size({"width": 390, "height": 844})
@@ -298,21 +399,41 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.saved_data()["sets"], [self.data["sets"][0]])
         self.assertEqual(self.saved_data()["profiles"], self.data["profiles"])
 
+    def test_set_deletion_blocks_navigation_until_saved(self):
+        self.page.evaluate("""() => {
+            const originalFetch = window.fetch;
+            window.fetch = (...args) => args[0] === "/api/data"
+                ? new Promise(resolve => { window.releaseSetDeletion = () => resolve(originalFetch(...args)); })
+                : originalFetch(...args);
+        }""")
+        self.confirm(True)
+        self.page.wait_for_function("typeof window.releaseSetDeletion === 'function'")
+        self.assertTrue(self.page.locator("#tracker-workspace").evaluate("(tracker) => tracker.inert"))
+        self.page.locator("#home-workspace-button").click()
+        self.assertTrue(self.page.locator("#tracker-workspace").is_visible())
+        self.page.evaluate("window.releaseSetDeletion()")
+        self.page.wait_for_function("!document.querySelector('#tracker-workspace').inert")
+        self.assertEqual(self.saved_data()["sets"], [self.data["sets"][1]])
+
     def test_unsaved_exercise_cycle_and_timer_block_deletion(self):
         self.page.locator(".motif-picker summary").click()
         motif = self.page.locator('.motif-options input[value="Fork"]')
         motif.check()
-        self.page.locator("#delete-set").click()
-        self.assertIn("Save or discard unsaved edits", self.page.locator("#notice").inner_text())
+        self.page.once("dialog", lambda dialog: dialog.dismiss())
+        self.page.locator('[data-tab="setup"]').click()
+        self.assertTrue(self.page.locator("#training").is_visible())
         self.assertTrue(motif.is_checked())
         motif.uncheck()
+        self.page.locator('[data-tab="setup"]').click()
         self.page.locator("#cycle-target").fill("20")
         self.page.locator("#delete-set").click()
         self.assertIn("Save or discard unsaved edits", self.page.locator("#notice").inner_text())
         self.page.locator("#cycle-target").fill("28")
+        self.page.locator('[data-tab="training"]').click()
         self.page.locator(".timer-button").click()
-        self.page.locator("#delete-set").click()
+        self.page.locator('[data-tab="setup"]').click()
         self.assertIn("Stop the exercise timer", self.page.locator("#notice").inner_text())
+        self.assertTrue(self.page.locator("#training").is_visible())
         self.page.locator(".timer-button").click()
         self.assertEqual(self.saved_data(), self.data)
 
@@ -337,7 +458,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.select_option("#cycle-select", "1")
         picker = self.page.locator(".motif-picker")
         self.assertFalse(picker.evaluate("(el) => el.open"))
-        self.assertFalse(self.page.locator("#motif-analysis").evaluate("(el) => el.open"))
+        self.assertFalse(self.page.locator("#motifs").is_visible())
         picker.locator("summary").click()
         self.assertTrue(picker.locator('input[value="Old free text"]').is_checked())
         self.assertEqual(picker.locator('input[value="Later note"]').count(), 0)
@@ -359,7 +480,7 @@ class TrackerBrowserTests(unittest.TestCase):
         picker.locator("summary").click()
         for value in ("Fork", "M3", "Back rank"):
             self.assertTrue(picker.locator(f'input[value="{value}"]').is_checked())
-        self.page.locator("#motif-analysis summary").click()
+        self.page.locator('[data-tab="motifs"]').click()
         rows = self.page.locator("#motif-analysis-rows tr").all_inner_texts()
         self.assertEqual(len(rows), 6)
         self.assertTrue(any("Fork" in row and "0 / 2" in row and "0.0%" in row for row in rows))
@@ -367,7 +488,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.reload()
         self.page.wait_for_selector("#set-select option", state="attached")
         self.assertFalse(self.page.locator(".motif-picker").evaluate("(el) => el.open"))
-        self.assertFalse(self.page.locator("#motif-analysis").evaluate("(el) => el.open"))
+        self.assertFalse(self.page.locator("#motifs").is_visible())
 
     def test_delete_review_requires_confirmation_and_preserves_other_data(self):
         reviews = [game_review("first", "Alice"), game_review("second", "Carol")]
@@ -1009,14 +1130,16 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.reload()
         self.page.wait_for_selector("#set-select option", state="attached")
         self.page.select_option("#cycle-select", "1")
-        self.page.locator("#motif-analysis summary").click()
+        self.page.locator('[data-tab="motifs"]').click()
         self.assertIn("1 missing maximum", self.page.locator("#motif-analysis-rows").inner_text())
+        self.page.locator('[data-tab="training"]').click()
         self.page.locator(".motif-picker summary").click()
         self.page.locator('.motif-options input[value="Fork"]').uncheck()
         self.page.locator("#save-exercises").click()
         self.page.wait_for_function("document.querySelector('#notice').textContent === 'Exercises saved locally.'")
         self.assertEqual(self.saved_data()["sets"][0]["motifs"]["1"], [])
         self.assertEqual(self.saved_data()["sets"][0]["exercises"][0]["note"], "Fork")
+        self.page.locator('[data-tab="motifs"]').click()
         self.assertIn("No scored exercises", self.page.locator("#motif-analysis-rows").inner_text())
         self.page.reload()
         self.page.wait_for_selector("#set-select option", state="attached")

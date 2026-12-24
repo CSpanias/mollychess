@@ -4,11 +4,11 @@
 
 [The Woodpecker Method](https://www.newinchess.com/the-woodpecker-method) by Axel Smith and Hans Tikkanen contains 222 Easy exercises (1–222), 762 Intermediate exercises (223–984), and 144 Advanced exercises (985–1,128). No book positions are included; add your own.
 
-A **set** is the group of exercises you repeat. A **cycle** is one pass through that set, normally repeated for up to seven cycles.
+A **set** is the group of exercises you repeat. A **cycle** is one pass through that set, normally repeated for up to seven cycles. The set and cycle selectors apply throughout Woodpecker Tracker. **Training** shows the summary, cycle progress and exercise log; use **Sets & cycles** to manage plans, and the separate **Motif analysis** and **Session totals** tabs to review results.
 
-A new tracker starts with the Easy set. To create another, select **Easy** or **Custom range**, enter an optional name, start date, and target days, then select **Create set**. Custom endpoints are inclusive: for example, 400–700 contains 301 exercises. All seven cycles retain the book's exercise numbers. The new set is selected automatically; use the **Set** selector to return to any previous set. Existing records are not replaced.
+A new tracker starts with the Easy set. In **Sets & cycles**, select **Easy** or **Custom range**, enter an optional name, start date, and target days, then select **Create set**. Custom endpoints are inclusive: for example, 400–700 contains 301 exercises. All seven cycles retain the book's exercise numbers. The new set is selected automatically; use the **Set** selector to return to any previous set. Existing records are not replaced.
 
-To delete a set, select it using the **Set** selector, then choose **Delete selected set** and review the confirmation. The selector shows the first cycle's start date and scored count to help distinguish sets with the same name. Deleting permanently removes all of that set's cycles and exercise records, but leaves other sets and Chess.com data intact. Export a JSON backup first if you may need to restore it. At least one set must remain; stop any timer and save or discard edits before deleting.
+To delete a set, select it using the **Set** selector, then open **Sets & cycles**, choose **Delete selected set** and review the confirmation. The selector shows the first cycle's start date and scored count to help distinguish sets with the same name. Deleting permanently removes all of that set's cycles and exercise records, but leaves other sets and Chess.com data intact. Export a JSON backup first if you may need to restore it. At least one set must remain; stop any timer and save or discard edits before deleting.
 
 The first cycle is scheduled across the chosen target days. The app divides the number of exercises by the target days, rounding up to a daily target, then schedules the remainder on the final scheduled day. For small sets or long targets, the schedule may end before the planned finish.
 
@@ -27,7 +27,7 @@ For later cycles, a suggested target is half the previous cycle's actual elapsed
 
 When you open or reload the app, it selects the first cycle with an unscored exercise in the active set and shows the group containing that exercise. A score of zero counts as scored. If every cycle is scored, it shows the last group of the last cycle. You can still select any cycle or group manually; the app does not change your records or start dates when choosing where to open.
 
-Select **Add** in an exercise's Position column and paste a FEN or PGN, such as the text shown by Chessvision's browser extension. For a PGN, choose either its starting position (the default, including a FEN setup header if present) or its final main-line position. Select **Save position**, then verify the board and side to move: the scanner may not know whose turn it is. Correct an inaccurate FEN or PGN in the source and import it again.
+Select **Add** in an exercise's Position column to open a pop-up, then paste a FEN or PGN, such as the text shown by Chessvision's browser extension. For a PGN, choose either its starting position (the default, including a FEN setup header if present) or its final main-line position. Select **Save position**, then verify the board and side to move in the pop-up: the scanner may not know whose turn it is. Close the pop-up when finished. Correct an inaccurate FEN or PGN in the source and import it again.
 
 Select **Open** to play moves for both sides on the board. Select a piece and destination, and use **Back**, **Reset board** or **Flip board** as needed. Start and stop the existing exercise timer beside the board. The app checks whether moves are legal, but does not check the book's answer or play an opponent; compare your line with the book and record your own score. The PGN's moves are not saved as a solution.
 
@@ -41,7 +41,7 @@ Positions belong to the exercise in that set, so they are available in all seven
 
 Motifs belong to a puzzle within a set and are shared across its cycles. M1 through M5 mean mate in one through five. Existing note text is preserved per cycle. For puzzles without an explicitly saved motif selection, the earliest non-empty cycle note is treated as one legacy motif, without splitting or changing the text. Show the motifs to review and replace it with standard selections if appropriate; clearing the selection prevents the legacy text from reappearing as a motif.
 
-Open **Show motif analysis** when you want to review the selected set. It groups scored attempts by motif and cycle, with points and percentage where every attempt has a maximum. An attempt with multiple motifs contributes its full score to each motif, so rows overlap. An unscored puzzle does not count as an attempt. Missing maxima hide the percentage rather than implying a result. Small samples and repeated puzzles may not represent general strengths or weaknesses. Analysis uses saved data and is hidden until opened.
+Open **Motif analysis** when you want to review the selected set. It groups scored attempts by motif and cycle, with points and percentage where every attempt has a maximum. An attempt with multiple motifs contributes its full score to each motif, so rows overlap. An unscored puzzle does not count as an attempt. Missing maxima hide the percentage rather than implying a result. Small samples and repeated puzzles may not represent general strengths or weaknesses. Analysis uses saved data and is hidden until opened.
 
 **Start** begins a countdown for that puzzle. Only one timer can run at a time. Stop it when you settle on an answer or give up, before consulting the solution. At the limit, an alarm sounds, the timer stops automatically, records the limit in solve seconds, and displays a time-up message. It does not enter or change your score or save automatically; check the solution, enter your score, and select **Save exercises**.
 
@@ -55,7 +55,7 @@ The alarm is scheduled when you select **Start**, so you can switch to another b
 
 Zero is a valid score and counts as an attempted exercise. Leave the score blank for unattempted exercises. Maximum points can differ between exercises; enter the maximum from your training material. The score percentage is hidden until a maximum is entered for every scored exercise.
 
-The daily table groups exercises by their entered dates. Unscored exercises with future dates are scheduled, not completed.
+The daily table on **Session totals** groups exercises by their entered dates. Unscored exercises with future dates are scheduled, not completed.
 
 ## Game Analysis
 

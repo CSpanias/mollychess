@@ -56,24 +56,27 @@
     </section>
     <div id="tracker-workspace" hidden>
     <div class="workspace-heading"><div><p class="eyebrow">TACTICAL TRAINING</p><h2>Woodpecker Tracker</h2></div><div class="workspace-actions"><button id="backup-button" class="button secondary">Export backup</button><button id="export-button" class="button secondary">Export XLSX</button></div></div>
-    <section class="intro">
-      <div>
-        <p class="eyebrow">YOUR CHESS TRAINING, IN ONE PLACE</p>
-        <h2>Make the repetitions count.</h2>
-        <p>Track every solve, follow your cycles, and see how your Rapid games change over time.</p>
-      </div>
-      <div class="intro-badge"><strong>01—07</strong><span>cycles, one position at a time</span></div>
-    </section>
+    <div class="training-selectors tracker-selectors"><label class="inline-label">Set <select id="set-select" aria-label="Select set"></select></label>
+      <label class="inline-label">Cycle <select id="cycle-select" aria-label="Select cycle"></select></label></div>
     <nav class="tabs" aria-label="App sections">
       <button class="tab active" data-tab="training" aria-selected="true">Training</button>
+      <button class="tab" data-tab="setup" aria-selected="false">Sets &amp; cycles</button>
+      <button class="tab" data-tab="motifs" aria-selected="false">Motif analysis</button>
+      <button class="tab" data-tab="sessions" aria-selected="false">Session totals</button>
       <button class="tab" data-tab="chess" aria-selected="false">Chess.com Rapid</button>
       <button class="tab" data-tab="data" aria-selected="false">Data &amp; settings</button>
     </nav>
 
-    <section id="training" class="page">
-      <div class="section-title"><div><p class="eyebrow">THE WORK</p><h2>Training dashboard</h2></div>
-        <div class="training-selectors"><label class="inline-label">Set <select id="set-select" aria-label="Select set"></select></label>
-        <label class="inline-label">Cycle <select id="cycle-select" aria-label="Select cycle"></select></label></div></div>
+    <section id="setup" class="page" hidden>
+      <div class="section-title"><div><p class="eyebrow">YOUR PLAN</p><h2>Sets &amp; cycles</h2></div></div>
+      <section class="intro">
+        <div>
+          <p class="eyebrow">YOUR CHESS TRAINING, IN ONE PLACE</p>
+          <h2>Make the repetitions count.</h2>
+          <p>Track every solve, follow your cycles, and see how your Rapid games change over time.</p>
+        </div>
+        <div class="intro-badge"><strong>01—07</strong><span>cycles, one position at a time</span></div>
+      </section>
       <section class="card">
         <div class="card-heading"><div><p class="eyebrow">THE WOODPECKER METHOD</p><h3>Your exercise sets</h3></div>
           <a href="https://www.newinchess.com/the-woodpecker-method" target="_blank" rel="noopener noreferrer">About the book ↗</a></div>
@@ -92,31 +95,34 @@
         </form>
         <p class="hint">The range is inclusive. Seven cycles use the original exercise numbers; the first cycle is scheduled across the target days.</p>
       </section>
+      <section class="card cycle-card">
+        <div class="card-heading"><div><p class="eyebrow">THE PLAN</p><h3>Cycle details</h3></div><span class="pill" id="cycle-status"></span></div>
+        <form id="cycle-form" class="cycle-form">
+          <label>Start date<input id="cycle-start" type="date"></label>
+          <label>Target days<input id="cycle-target" type="number" min="1" max="366" step="1"></label>
+          <label>Actual finish date<input id="cycle-finish" type="date"></label>
+          <div class="planned"><span>Planned finish</span><strong id="planned-finish">—</strong></div>
+          <button type="submit" class="button primary">Save cycle</button>
+          <button type="button" class="button secondary" id="plan-dates">Plan exercise dates</button>
+        </form>
+        <p class="hint">The actual finish is filled from the latest exercise date when all exercises are scored. You can override it. A later cycle’s suggested target is half the previous cycle’s actual elapsed days, rounded up. Save a start date and target, then plan dates for unscored exercises. Rest days are between cycles.</p>
+      </section>
+    </section>
+    <section id="training" class="page">
+      <div class="section-title"><div><p class="eyebrow">THE WORK</p><h2>Training dashboard</h2></div></div>
       <div id="cycle-stats" class="stats-grid"></div>
-      <div class="layout">
-        <section class="card cycle-card">
-          <div class="card-heading"><div><p class="eyebrow">THE PLAN</p><h3>Cycle details</h3></div><span class="pill" id="cycle-status"></span></div>
-          <form id="cycle-form" class="cycle-form">
-            <label>Start date<input id="cycle-start" type="date"></label>
-            <label>Target days<input id="cycle-target" type="number" min="1" max="366" step="1"></label>
-            <label>Actual finish date<input id="cycle-finish" type="date"></label>
-            <div class="planned"><span>Planned finish</span><strong id="planned-finish">—</strong></div>
-            <button type="submit" class="button primary">Save cycle</button>
-            <button type="button" class="button secondary" id="plan-dates">Plan exercise dates</button>
-          </form>
-          <p class="hint">The actual finish is filled from the latest exercise date when all exercises are scored. You can override it. A later cycle’s suggested target is half the previous cycle’s actual elapsed days, rounded up. Save a start date and target, then plan dates for unscored exercises. Rest days are between cycles.</p>
-        </section>
-        <section class="card">
-          <div class="card-heading"><div><p class="eyebrow">CONSISTENCY OVER SPEED</p><h3>Cycle progress</h3></div></div>
-          <div id="progress-bars" class="progress-list"></div>
-          <p class="hint">A scored exercise counts as attempted, including a score of zero. Solve time excludes solution review, research, and breaks.</p>
-        </section>
-      </div>
+      <section class="card">
+        <div class="card-heading"><div><p class="eyebrow">CONSISTENCY OVER SPEED</p><h3>Cycle progress</h3></div></div>
+        <div id="progress-bars" class="progress-list"></div>
+        <p class="hint">A scored exercise counts as attempted, including a score of zero. Solve time excludes solution review, research, and breaks.</p>
+      </section>
       <section class="card exercise-card">
         <div class="card-heading"><div><p class="eyebrow">YOUR SESSION</p><h3>Exercise log</h3><p class="subtle">Enter each solve directly here. Dates are editable plans until you record a score.</p></div>
           <div class="group-nav"><button id="prev-group" class="icon-button" aria-label="Previous group">←</button><span id="group-label"></span><button id="next-group" class="icon-button" aria-label="Next group">→</button></div>
         </div>
         <label class="inline-label">Puzzle limit (minutes)<input id="puzzle-limit" type="number" min="1" step="1" value="2" required></label>
+        <div id="puzzle-panel-anchor"></div>
+        <dialog id="puzzle-dialog" aria-labelledby="puzzle-title"></dialog>
         <section id="puzzle-panel" class="position-explorer puzzle-panel" aria-label="Puzzle board" hidden>
           <div class="card-heading"><h4 id="puzzle-title"></h4><button type="button" class="button secondary" id="puzzle-close">Close puzzle</button></div>
           <div class="puzzle-layout">
@@ -127,7 +133,7 @@
               <p id="puzzle-history"></p></div>
             <div><div class="puzzle-clock"><button type="button" id="puzzle-timer" class="button primary">Start</button>
               <span id="puzzle-remaining" role="timer"></span></div>
-              <p class="hint">Stop the timer before checking your book, then enter your own score in the exercise log.</p>
+              <p class="hint puzzle-solve-hint">Stop the timer before checking your book, then enter your own score in the exercise log.</p>
               <p id="puzzle-status" role="status"></p>
               <details id="puzzle-import"><summary>Add or replace position</summary>
                 <form id="puzzle-import-form" class="stack">
@@ -143,14 +149,18 @@
         <div class="table-wrap"><table><thead><tr><th>Exercise</th><th>Position</th><th>Planned / actual date</th><th>Solve seconds</th><th>Score</th><th>Maximum</th><th>Motif</th><th>Timer</th></tr></thead><tbody id="exercise-rows"></tbody></table></div>
         <div class="exercise-footer"><p class="hint">Start begins the countdown. Stop when you have an answer, before checking the solution. At the limit, an alarm sounds and timing stops automatically without changing your score. Save the group before navigating away.</p><button id="save-exercises" class="button primary">Save exercises</button></div>
       </section>
-      <section class="card">
-        <details id="motif-analysis"><summary><strong>Show motif analysis</strong></summary>
-          <p class="hint">Scored attempts in the selected set, grouped by motif and cycle. Each selected motif receives the puzzle's full score. Percentages are hidden when a maximum is missing. Small samples and repeated puzzles do not establish a general weakness.</p>
-          <div class="table-wrap"><table><thead><tr><th>Motif</th><th>Cycle</th><th>Scored attempts</th><th>Points</th><th>Score</th></tr></thead><tbody id="motif-analysis-rows"></tbody></table></div>
-        </details>
+    </section>
+    <section id="motifs" class="page" hidden>
+      <div class="section-title"><div><p class="eyebrow">YOUR PATTERNS</p><h2>Motif analysis</h2></div></div>
+      <section class="card" id="motif-analysis">
+        <p class="hint">Scored attempts in the selected set, grouped by motif and cycle. Each selected motif receives the puzzle's full score. Percentages are hidden when a maximum is missing. Small samples and repeated puzzles do not establish a general weakness.</p>
+        <div class="table-wrap"><table><thead><tr><th>Motif</th><th>Cycle</th><th>Scored attempts</th><th>Points</th><th>Score</th></tr></thead><tbody id="motif-analysis-rows"></tbody></table></div>
       </section>
+    </section>
+    <section id="sessions" class="page" hidden>
+      <div class="section-title"><div><p class="eyebrow">YOUR DAYS</p><h2>Session totals</h2></div></div>
       <section class="card">
-        <div class="card-heading"><div><p class="eyebrow">YOUR DAYS</p><h3>Session totals</h3><p class="subtle">Planned dates include unscored exercises. Times are the sum of individual solves.</p></div></div>
+        <p class="subtle">Planned dates include unscored exercises. Times are the sum of individual solves.</p>
         <div class="table-wrap"><table><thead><tr><th>Date</th><th>Scheduled / dated</th><th>Scored</th><th>Solve time</th><th>Points</th></tr></thead><tbody id="session-rows"></tbody></table></div>
       </section>
     </section>

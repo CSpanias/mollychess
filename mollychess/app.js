@@ -726,9 +726,10 @@ function renderExercises(items) {
   $("#exercise-rows").innerHTML = subset.map((e) => {
     const selected = motifsFor(selectedSet(), e.position);
     const options = motifOptions(selectedSet(), selected);
+    const action = selectedSet().puzzles?.[e.position] ? "Open" : "Add";
     return `<tr data-position="${e.position}">
     <td class="exercise-number">#${e.position}</td>
-    <td><button type="button" class="button secondary open-puzzle" aria-label="Open puzzle ${e.position}">${selectedSet().puzzles?.[e.position] ? "Open" : "Add"}</button></td>
+    <td><button type="button" class="button secondary open-puzzle" aria-label="${action} puzzle ${e.position}">${action}</button></td>
     <td><input data-field="date" type="date" aria-label="Exercise ${e.position} date" value="${escapeHTML(e.date)}"></td>
     <td><input data-field="seconds" type="number" min="0" step="1" aria-label="Exercise ${e.position} solve seconds" value="${escapeHTML(e.seconds ?? "")}"></td>
     <td><input data-field="score" type="number" min="0" step="1" aria-label="Exercise ${e.position} score" value="${escapeHTML(e.score ?? "")}"></td>
@@ -821,12 +822,17 @@ function canLeaveGroup() {
 function closePuzzle() {
   puzzle?.controller?.abort();
   puzzle = null;
+  if ($("#puzzle-dialog").open) {
+    $("#puzzle-dialog").close();
+    $("#puzzle-panel-anchor").after($("#puzzle-panel"));
+  }
   $("#puzzle-panel").hidden = true;
   $("#puzzle-text").value = "";
 }
 function renderPuzzle() {
   if (!puzzle) return;
   const position = puzzle.position;
+  $("#puzzle-panel").classList.toggle("no-position", !position);
   $("#puzzle-board").innerHTML = position ? explorerBoard(position, puzzle.color, puzzle.selected, "") : "";
   $("#puzzle-turn").textContent = position ? (position.result ? `Game over: ${position.result}` : `${position.turn} to move`) : "No position saved.";
   $("#puzzle-turn").hidden = puzzle.history.length > 1 && !position?.result;
@@ -862,7 +868,7 @@ async function loadPuzzle(history, move = null) {
     }
   }
 }
-function openPuzzle(number) {
+function openPuzzle(number, addModal = false) {
   if (timer && Number(timer.button.closest("tr").dataset.position) !== number) {
     notify("Stop the current exercise timer before opening another puzzle.", true); return;
   }
@@ -881,6 +887,11 @@ function openPuzzle(number) {
   $("#puzzle-timer").textContent = timer ? "Stop" : "Start";
   $("#puzzle-remaining").textContent = row.querySelector(".timer-remaining").textContent;
   renderPuzzle();
+  if (addModal && !fen) {
+    $("#puzzle-dialog").append($("#puzzle-panel"));
+    $("#puzzle-dialog").showModal();
+    $("#puzzle-text").focus({preventScroll: true});
+  }
   if (fen) loadPuzzle(puzzle.history);
 }
 function dirtyCycle() {
@@ -1104,8 +1115,8 @@ function registerEvents() {
   for (const button of document.querySelectorAll("button")) button.dataset.label = button.textContent;
   for (const tab of document.querySelectorAll('[aria-label="App sections"] .tab')) tab.addEventListener("click", () => {
     if (analysing) return;
-    if (tab.dataset.tab !== "training" && (!canLeaveGroup() || !canLeaveCycle())) return;
-    if (tab.dataset.tab !== "training") renderTraining();
+    if (tab.classList.contains("active") || !canLeaveGroup() || !canLeaveCycle()) return;
+    renderTraining();
     for (const item of document.querySelectorAll('[aria-label="App sections"] .tab')) {
       item.classList.toggle("active", item === tab);
       item.setAttribute("aria-selected", item === tab ? "true" : "false");
@@ -1493,14 +1504,14 @@ function registerEvents() {
       const next = clone(state);
       next.sets = next.sets.filter((item) => item.id !== set.id);
       next.activeSetId = next.sets[0].id;
-      deleting = true; setBusy(button, true, "Deleting…"); $("#training").inert = true;
+      deleting = true; analysing = true; setBusy(button, true, "Deleting…"); $("#tracker-workspace").inert = true;
       await persist(next);
       cycleNo = 1; groupNo = 0; $("#cycle-select").value = "1";
       renderTraining(); renderChess(); notify(`Deleted set: ${set.name}.`);
     } catch (error) { notify(error.message, true); }
     finally {
       if (deleting) {
-        $("#training").inert = false; setBusy(button, false);
+        analysing = false; $("#tracker-workspace").inert = false; setBusy(button, false);
         button.disabled = state.sets.length === 1;
       }
     }
@@ -1541,12 +1552,23 @@ function registerEvents() {
   $("#next-group").addEventListener("click", () => { if (canLeaveGroup() && canLeaveCycle()) { groupNo++; renderTraining(); } });
   $("#exercise-rows").addEventListener("click", (event) => {
     const button = event.target.closest(".open-puzzle");
-    if (button) openPuzzle(Number(button.closest("tr").dataset.position));
+    if (!button) return;
+    const number = Number(button.closest("tr").dataset.position);
+    if (timer && !selectedSet().puzzles?.[number]) {
+      notify("Stop the exercise timer before adding a puzzle position.", true); return;
+    }
+    openPuzzle(number, true);
   });
-  $("#puzzle-close").addEventListener("click", () => {
+  function dismissPuzzle() {
+    if (analysing) return;
     if (timer) { notify("Stop the exercise timer before closing the puzzle.", true); return; }
     if (dirtyPuzzleInput() && !window.confirm("Discard the unsaved puzzle import?")) return;
     closePuzzle();
+  }
+  $("#puzzle-close").addEventListener("click", dismissPuzzle);
+  $("#puzzle-dialog").addEventListener("cancel", (event) => {
+    event.preventDefault();
+    dismissPuzzle();
   });
   $("#puzzle-timer").addEventListener("click", () => {
     if (puzzle) $(`#exercise-rows tr[data-position="${puzzle.number}"] .timer-button`).click();
@@ -1592,7 +1614,7 @@ function registerEvents() {
     if (selectedSet().puzzles?.[puzzle.number] &&
         !window.confirm("Replace this position in all cycles of this set?")) return;
     const button = event.submitter, current = puzzle;
-    analysing = true; $("#training").inert = true;
+    analysing = true; $("#tracker-workspace").inert = true;
     setBusy(button, true, "Saving…");
     try {
       const response = await request("/api/import-puzzle", {
@@ -1606,7 +1628,9 @@ function registerEvents() {
       current.selected = ""; current.history = [{fen: position.fen, san: ""}];
       $("#puzzle-text").value = "";
       $("#puzzle-import").open = false;
-      $(`#exercise-rows tr[data-position="${current.number}"] .open-puzzle`).textContent = "Open";
+      const openButton = $(`#exercise-rows tr[data-position="${current.number}"] .open-puzzle`);
+      openButton.textContent = "Open";
+      openButton.setAttribute("aria-label", `Open puzzle ${current.number}`);
       $("#puzzle-status").textContent = "Position saved. Check the board and side to move.";
       $("#puzzle-status").classList.remove("error-text");
       renderPuzzle();
@@ -1614,7 +1638,7 @@ function registerEvents() {
       $("#puzzle-status").textContent = error.message;
       $("#puzzle-status").classList.add("error-text");
     } finally {
-      analysing = false; $("#training").inert = false; setBusy(button, false);
+      analysing = false; $("#tracker-workspace").inert = false; setBusy(button, false);
     }
   });
   $("#puzzle-remove").addEventListener("click", async (event) => {
@@ -1622,7 +1646,7 @@ function registerEvents() {
     if (timer) { notify("Stop the exercise timer before changing a puzzle position.", true); return; }
     if (!window.confirm("Remove this position from all cycles of this set? Exercise records will be kept.")) return;
     const button = event.currentTarget, current = puzzle;
-    analysing = true; $("#training").inert = true;
+    analysing = true; $("#tracker-workspace").inert = true;
     button.dataset.label = button.textContent; setBusy(button, true, "Removing…");
     try {
       const next = clone(state);
@@ -1630,7 +1654,9 @@ function registerEvents() {
       await persist(next);
       current.controller?.abort();
       current.position = null; current.selected = ""; current.history = [];
-      $(`#exercise-rows tr[data-position="${current.number}"] .open-puzzle`).textContent = "Add";
+      const openButton = $(`#exercise-rows tr[data-position="${current.number}"] .open-puzzle`);
+      openButton.textContent = "Add";
+      openButton.setAttribute("aria-label", `Add puzzle ${current.number}`);
       $("#puzzle-import").open = true;
       $("#puzzle-status").textContent = "Position removed.";
       $("#puzzle-status").classList.remove("error-text");
@@ -1639,7 +1665,7 @@ function registerEvents() {
       $("#puzzle-status").textContent = error.message;
       $("#puzzle-status").classList.add("error-text");
     } finally {
-      analysing = false; $("#training").inert = false; setBusy(button, false);
+      analysing = false; $("#tracker-workspace").inert = false; setBusy(button, false);
     }
   });
   $("#exercise-rows").addEventListener("click", (event) => {

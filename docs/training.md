@@ -50,3 +50,11 @@ The alarm is scheduled when you select **Start**, so you can switch to another b
 Zero is a valid score and counts as an attempted exercise. Leave the score blank for unattempted exercises. Maximum points can differ between exercises; enter the maximum from your training material. The score percentage is hidden until a maximum is entered for every scored exercise.
 
 The daily table groups exercises by their entered dates. Unscored exercises with future dates are scheduled, not completed.
+
+## Game Analysis
+
+Install [Stockfish](https://stockfishchess.org/download/) separately and add its executable to PATH, or start the tracker with `--engine PATH_TO_STOCKFISH`. Open **Game Analysis**, paste one completed standard-chess PGN, select your colour, and select **Analyze game**. Automatic game import is not yet available.
+
+The local engine analyzes each of your moves at depth 12, comparing its preferred move with the move you played from the same position. It displays up to three of the largest estimated losses, including the position before the move and the engine's suggested line. Ties are ordered by game move. Scores are in centipawns from your perspective, or mate notation; mate is ranked using a large fixed score. Engine scores are estimates and may change with engine version or depth. Games with fewer than three moves for your side show fewer results.
+
+Write why you played each move and why the engine move was better, then select **Save review notes**. Choose a saved review to return to it later. The PGN, engine name and depth, analysis, and saved notes are included in JSON backups, not XLSX exports. Games and analysis stay local.

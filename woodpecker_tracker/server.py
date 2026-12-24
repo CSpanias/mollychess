@@ -7,17 +7,81 @@ import io
 import json
 import os
 from pathlib import Path
+import re
+import shutil
 import sys
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
+import chess
+import chess.engine
+import chess.pgn
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 
 ROOT = Path(__file__).resolve().parent
 MAX_BODY = 20 * 1024 * 1024
+ANALYSIS_DEPTH = 12
+
+
+def analyse_game(pgn, color, engine_path):
+    if not isinstance(pgn, str) or not pgn.strip() or len(pgn) > 30000:
+        raise ValueError("Paste one completed PGN game of at most 30,000 characters.")
+    if color not in ("white", "black"):
+        raise ValueError("Choose White or Black.")
+    text = re.sub(r"(?m)^\s*\[[^\n]*\]\s*$|^\s*%[^\n]*|;[^\n]*|\{[^}]*\}", " ", pgn)
+    text = re.sub(r"\d+\.(?:\.\.)?|\.\.\.|e\.p\.", " ", text)
+    text = chess.pgn.MOVETEXT_REGEX.sub(" ", text)
+    if re.sub(r"[\s+#]", "", text):
+        raise ValueError("Enter one valid PGN game; unrecognized text was found.")
+    stream = io.StringIO(pgn)
+    game = chess.pgn.read_game(stream)
+    if not game or game.errors or chess.pgn.read_game(stream):
+        raise ValueError("Enter one valid PGN game.")
+    if game.headers.get("Result") not in ("1-0", "0-1", "1/2-1/2"):
+        raise ValueError("Only completed games with a PGN result can be analyzed.")
+    if game.headers.get("Variant", "Standard").lower() not in ("standard", "chess", "normal"):
+        raise ValueError("Only standard chess games are supported.")
+    moves = list(game.mainline_moves())
+    if not moves or len(moves) > 300:
+        raise ValueError("The game must contain between 1 and 300 half-moves.")
+    if not engine_path:
+        raise ValueError("Stockfish was not found. Install Stockfish and add it to PATH, or start the app with --engine PATH.")
+    candidates = []
+    try:
+        engine = chess.engine.SimpleEngine.popen_uci(engine_path, timeout=15)
+    except OSError as exc:
+        raise ValueError(f"Could not start the chess engine: {exc}") from exc
+    with engine:
+        engine_name = engine.id.get("name", "UCI engine")
+        board = game.board()
+        for move in moves:
+            if board.turn == (color == "white"):
+                best = engine.analyse(board, chess.engine.Limit(depth=ANALYSIS_DEPTH))
+                best_move = best["pv"][0]
+                played = best if move == best_move else engine.analyse(
+                    board, chess.engine.Limit(depth=ANALYSIS_DEPTH), root_moves=[move])
+                best_score = best["score"].pov(board.turn)
+                played_score = played["score"].pov(board.turn)
+                loss = max(0, best_score.score(mate_score=100000) - played_score.score(mate_score=100000))
+                candidates.append({
+                    "ply": board.ply() + 1, "fen": board.fen(),
+                    "moveNumber": board.fullmove_number, "played": board.san(move),
+                    "best": board.san(best_move), "line": board.variation_san(best["pv"]),
+                    "bestEvaluation": str(best_score), "playedEvaluation": str(played_score),
+                    "loss": loss, "whyPlayed": "", "whyBetter": "",
+                })
+            board.push(move)
+    if not candidates:
+        raise ValueError("The selected side has no moves in this game.")
+    candidates.sort(key=lambda item: (-item["loss"], item["ply"]))
+    return {
+        "pgn": pgn, "color": color, "white": game.headers.get("White", "?"),
+        "black": game.headers.get("Black", "?"), "result": game.headers["Result"],
+        "engine": engine_name, "depth": ANALYSIS_DEPTH, "moves": candidates[:3],
+    }
 
 
 def write_json(path, data):
@@ -119,6 +183,7 @@ def export_workbook(data):
 
 class Handler(BaseHTTPRequestHandler):
     data_path = None
+    engine_path = None
 
     def send_json(self, status, value):
         body = json.dumps(value, ensure_ascii=False).encode("utf-8")
@@ -191,20 +256,29 @@ class Handler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(result)
                 return
+            if self.path == "/api/analyse-game":
+                if not isinstance(body, dict):
+                    raise ValueError("Invalid analysis request.")
+                result = analyse_game(body.get("pgn"), body.get("color"), self.engine_path)
+                return self.send_json(200, result)
             return self.send_json(404, {"error": "Not found"})
         except (ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
             return self.send_json(400, {"error": str(exc)})
         except OSError as exc:
             return self.send_json(500, {"error": f"Storage error: {exc}"})
+        except (chess.engine.EngineError, TimeoutError) as exc:
+            return self.send_json(500, {"error": f"Chess engine failed: {exc}"})
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, default=Path.home() / ".woodpecker-tracker")
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--engine", help="Path to a local Stockfish executable (default: stockfish on PATH)")
     args = parser.parse_args()
     data_path = args.data_dir.expanduser().resolve() / "tracker.json"
     Handler.data_path = data_path
+    Handler.engine_path = args.engine or shutil.which("stockfish")
     try:
         server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     except OSError as exc:

@@ -15,6 +15,8 @@ let loading = false;
 let revision = null;
 let timer = null;
 let audioContext = null;
+let selectedReviewId = "";
+let analysing = false;
 const legacyMotifCache = new WeakMap();
 
 const escapeHTML = (value) => String(value ?? "").replace(/[&<>"']/g, (c) =>
@@ -142,6 +144,50 @@ function validateData(data) {
       throw new Error("Backup contains invalid Chess.com profile data.");
     }
   }
+  if (data.gameReviews !== undefined && (!Array.isArray(data.gameReviews) ||
+      data.gameReviews.some((review) => !review || typeof review.id !== "string" ||
+        typeof review.pgn !== "string" || !["white", "black"].includes(review.color) ||
+        !Array.isArray(review.moves) || review.moves.some((move) =>
+          !move || typeof move.fen !== "string" || typeof move.whyPlayed !== "string" ||
+          typeof move.whyBetter !== "string")))) {
+    throw new Error("Backup contains invalid game reviews.");
+  }
+}
+function selectedReview() { return (state.gameReviews || []).find((review) => review.id === selectedReviewId); }
+function dirtyReview() {
+  const review = selectedReview();
+  if (!review) return false;
+  return [...$("#analysis-review").querySelectorAll("textarea")].some((input) =>
+    input.value !== review.moves[Number(input.dataset.index)][input.dataset.field]);
+}
+function canLeaveReview() {
+  return !dirtyReview() || window.confirm("Discard unsaved game review notes?");
+}
+function boardHTML(fen, color) {
+  const symbols = {K: "♔", Q: "♕", R: "♖", B: "♗", N: "♘", P: "♙",
+    k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟"};
+  const rows = fen.split(" ")[0].split("/").map((rank) => [...rank].flatMap((piece) =>
+    /\d/.test(piece) ? Array(Number(piece)).fill("") : [symbols[piece] || ""]));
+  if (color === "black") { rows.reverse(); rows.forEach((row) => row.reverse()); }
+  return `<div class="analysis-board" role="img" aria-label="Position before the move">${rows.flatMap((row, rank) =>
+    row.map((piece, file) => `<span class="${(rank + file) % 2 ? "dark" : "light"}">${piece}</span>`)).join("")}</div>`;
+}
+function renderReviews() {
+  const reviews = state.gameReviews || [];
+  $("#analysis-select").innerHTML = '<option value="">Select a saved review</option>' +
+    reviews.map((review) => `<option value="${escapeHTML(review.id)}">${escapeHTML(review.white)} vs ${escapeHTML(review.black)} · ${escapeHTML(review.result)} · ${escapeHTML(review.color)}</option>`).join("");
+  $("#analysis-select").value = selectedReviewId;
+  const review = selectedReview();
+  if (!review) { $("#analysis-review").innerHTML = '<p class="subtle">No review selected.</p>'; return; }
+  $("#analysis-review").innerHTML = `<p class="hint">Engine: ${escapeHTML(review.engine)}, depth ${escapeHTML(review.depth)}. Evaluations are from your side; mate scores are ranked with a large fixed value. Estimates may change at greater depth.</p>` +
+    review.moves.map((move, index) => `<article class="review-move"><h3>${index + 1}. Move ${escapeHTML(move.moveNumber)}${review.color === "black" ? "..." : "."} ${escapeHTML(move.played)}</h3>
+      <div class="review-layout">${boardHTML(move.fen, review.color)}<div>
+      <p>Played: <strong>${escapeHTML(move.played)}</strong> (${escapeHTML(move.playedEvaluation)} centipawns or mate)</p>
+      <p>Engine: <strong>${escapeHTML(move.best)}</strong> (${escapeHTML(move.bestEvaluation)} centipawns or mate)</p>
+      <p>Suggested line: ${escapeHTML(move.line)}</p>
+      <label>Why did I play this move?<textarea data-index="${index}" data-field="whyPlayed" rows="3">${escapeHTML(move.whyPlayed)}</textarea></label>
+      <label>Why was the engine move better?<textarea data-index="${index}" data-field="whyBetter" rows="3">${escapeHTML(move.whyBetter)}</textarea></label>
+      </div></div></article>`).join("") + '<button id="save-review" class="button primary" type="button">Save review notes</button>';
 }
 function selectedSet(data = state) { return data.sets.find((set) => set.id === data.activeSetId); }
 function chosenCycle() { return selectedSet().cycles.find((c) => c.cycle === cycleNo); }
@@ -571,15 +617,90 @@ function exportFilename(kind, extension) {
 
 function registerEvents() {
   for (const button of document.querySelectorAll("button")) button.dataset.label = button.textContent;
-  for (const tab of document.querySelectorAll(".tab")) tab.addEventListener("click", () => {
+  for (const tab of document.querySelectorAll('[aria-label="App sections"] .tab')) tab.addEventListener("click", () => {
     if (tab.dataset.tab !== "training" && (!canLeaveGroup() || !canLeaveCycle())) return;
     if (tab.dataset.tab !== "training") renderTraining();
-    for (const item of document.querySelectorAll(".tab")) {
+    for (const item of document.querySelectorAll('[aria-label="App sections"] .tab')) {
       item.classList.toggle("active", item === tab);
       item.setAttribute("aria-selected", item === tab ? "true" : "false");
     }
     for (const page of document.querySelectorAll(".page")) page.hidden = page.id !== tab.dataset.tab;
     if (tab.dataset.tab === "chess") renderChess();
+  });
+  for (const id of ["tracker", "analysis"]) {
+    $(`#${id}-workspace-button`).addEventListener("click", () => {
+      if (analysing) return;
+      if ($(`#${id}-workspace-button`).getAttribute("aria-selected") === "true") return;
+      if (id === "analysis" && (!canLeaveGroup() || !canLeaveCycle())) return;
+      if (id === "tracker" && !canLeaveReview()) return;
+      if (id === "analysis") { renderTraining(); renderReviews(); }
+      if (id === "tracker") renderReviews();
+      $("#tracker-workspace").hidden = id !== "tracker";
+      $("#game-analysis").hidden = id !== "analysis";
+      for (const name of ["tracker", "analysis"]) {
+        const button = $(`#${name}-workspace-button`);
+        button.classList.toggle("active", name === id);
+        button.setAttribute("aria-selected", String(name === id));
+      }
+    });
+  }
+  $("#analysis-select").addEventListener("change", (event) => {
+    if (!canLeaveReview()) { event.target.value = selectedReviewId; return; }
+    selectedReviewId = event.target.value; renderReviews();
+  });
+  $("#analysis-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (analysing || !canLeaveReview()) return;
+    const button = event.submitter;
+    analysing = true;
+    $("#analysis-status").textContent = "Analyzing locally. Please keep this page open.";
+    $("#analysis-workspace-button").disabled = true; $("#tracker-workspace-button").disabled = true;
+    $("#analysis-select").disabled = true;
+    const save = $("#save-review"); if (save) save.disabled = true;
+    setBusy(button, true, "Analyzing…");
+    try {
+      const response = await request("/api/analyse-game", {pgn: $("#analysis-pgn").value, color: $("#analysis-color").value});
+      const result = await response.json();
+      const next = clone(state);
+      const review = {...result, id: crypto.randomUUID()};
+      (next.gameReviews ||= []).unshift(review);
+      await persist(next);
+      selectedReviewId = review.id; renderReviews();
+      $("#analysis-status").textContent = "Analysis complete and saved.";
+    } catch (error) {
+      $("#analysis-status").textContent = `Analysis failed: ${error.message}`;
+      notify(error.message, true);
+    } finally {
+      analysing = false; setBusy(button, false);
+      $("#analysis-workspace-button").disabled = false; $("#tracker-workspace-button").disabled = false;
+      $("#analysis-select").disabled = false;
+      const currentSave = $("#save-review"); if (currentSave) currentSave.disabled = false;
+    }
+  });
+  $("#analysis-review").addEventListener("click", async (event) => {
+    if (event.target.id !== "save-review" || analysing) return;
+    const button = event.target;
+    analysing = true;
+    $("#analysis-select").disabled = true;
+    $("#tracker-workspace-button").disabled = true;
+    $("#analysis-workspace-button").disabled = true;
+    for (const input of $("#analysis-review").querySelectorAll("textarea")) input.readOnly = true;
+    try {
+      const next = clone(state), review = next.gameReviews.find((item) => item.id === selectedReviewId);
+      for (const input of $("#analysis-review").querySelectorAll("textarea")) {
+        review.moves[Number(input.dataset.index)][input.dataset.field] = input.value;
+      }
+      button.dataset.label = button.textContent; setBusy(button, true, "Saving…");
+      await persist(next); renderReviews(); notify("Game review saved locally.");
+    } catch (error) { notify(error.message, true); }
+    finally {
+      analysing = false;
+      $("#analysis-select").disabled = false;
+      $("#tracker-workspace-button").disabled = false;
+      $("#analysis-workspace-button").disabled = false;
+      for (const input of $("#analysis-review").querySelectorAll("textarea")) input.readOnly = false;
+      if (button.isConnected) setBusy(button, false);
+    }
   });
   $("#set-select").addEventListener("change", async (event) => {
     const select = event.target;
@@ -790,17 +911,17 @@ function registerEvents() {
     $("#games-from").required = !e.target.checked;
   });
   $("#backup-button").addEventListener("click", () => {
-    if (timer || dirtyExerciseRows() || dirtyCycle()) { notify("Save your changes and stop any timer before exporting.", true); return; }
+    if (timer || analysing || dirtyReview() || dirtyExerciseRows() || dirtyCycle()) { notify("Save your changes and stop any timer before exporting.", true); return; }
     download(new Blob([JSON.stringify(state, null, 2)], {type: "application/json"}), exportFilename("backup", "json"));
   });
   $("#export-button").addEventListener("click", async (event) => {
     const button = event.currentTarget;
-    try { if (timer || dirtyExerciseRows() || dirtyCycle()) throw new Error("Save your changes and stop any timer before exporting."); const filename = exportFilename("export", "xlsx"); setBusy(button, true, "Exporting…"); const response = await request("/api/export-workbook", state); download(await response.blob(), filename); notify("XLSX exported."); }
+    try { if (timer || analysing || dirtyReview() || dirtyExerciseRows() || dirtyCycle()) throw new Error("Save your changes and stop any timer before exporting."); const filename = exportFilename("export", "xlsx"); setBusy(button, true, "Exporting…"); const response = await request("/api/export-workbook", state); download(await response.blob(), filename); notify("XLSX exported."); }
     catch (error) { notify(error.message, true); } finally { setBusy(button, false); }
   });
   $("#restore-form").addEventListener("submit", async (event) => {
     event.preventDefault();
-    if (!canLeaveGroup() || !canLeaveCycle()) return;
+    if (!canLeaveGroup() || !canLeaveCycle() || !canLeaveReview()) return;
     if (!window.confirm("Restoring replaces all current app data. Continue?")) return;
     const button = event.submitter;
     try {
@@ -808,7 +929,7 @@ function registerEvents() {
       const next = migrateData(JSON.parse(await $("#backup-file").files[0].text()));
       validateData(next); await persist(next); cycleNo = 1; groupNo = 0; $("#cycle-select").value = "1";
       activeUser = state.activeUser || Object.keys(state.profiles)[0] || ""; $("#username").value = activeUser;
-      renderTraining(); renderChess(); notify("Backup restored.");
+      selectedReviewId = ""; renderReviews(); renderTraining(); renderChess(); notify("Backup restored.");
     } catch (error) { notify(error.message, true); } finally { setBusy(button, false); }
   });
 }
@@ -835,7 +956,7 @@ async function main() {
     $("#username").value = activeUser;
     $("#games-from").value = addDays(chosenCycle().start || today(), -28);
     $("#set-start").value = addDays(today(), 1);
-    registerEvents(); renderTraining(); renderChess();
+    registerEvents(); renderTraining(); renderChess(); renderReviews();
     if (!data || data.version === 1) {
       await persist(state);
       notify(data ? "Your existing training records were preserved in the original set." : "New tracker ready. Enter your training directly in the app.");
@@ -844,5 +965,5 @@ async function main() {
 }
 main();
 window.addEventListener("beforeunload", (event) => {
-  if (timer || (state && (dirtyExerciseRows() || dirtyCycle()))) { event.preventDefault(); event.returnValue = ""; }
+  if (timer || analysing || (state && (dirtyReview() || dirtyExerciseRows() || dirtyCycle()))) { event.preventDefault(); event.returnValue = ""; }
 });

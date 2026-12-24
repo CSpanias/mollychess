@@ -7,10 +7,51 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 from http.server import ThreadingHTTPServer
+from unittest.mock import patch
 
+import chess
+import chess.engine
 from openpyxl import load_workbook
 
-from woodpecker_tracker.server import Handler, export_workbook
+from woodpecker_tracker.server import Handler, analyse_game, export_workbook
+
+
+class AnalysisTests(unittest.TestCase):
+    pgn = '[White "A"]\n[Black "B"]\n[Result "1-0"]\n\n1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0'
+
+    def test_ranks_only_selected_player_moves_using_same_position(self):
+        class FakeEngine:
+            id = {"name": "Test engine"}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                pass
+
+            def analyse(self, board, limit, root_moves=None):
+                best = next(iter(board.legal_moves))
+                move = root_moves[0] if root_moves else best
+                score = 0 if root_moves is None else -board.ply() * 10
+                return {"pv": [move], "score": chess.engine.PovScore(chess.engine.Cp(score), board.turn)}
+
+        with patch("woodpecker_tracker.server.chess.engine.SimpleEngine.popen_uci", return_value=FakeEngine()):
+            result = analyse_game(self.pgn, "black", "engine")
+        self.assertEqual(result["engine"], "Test engine")
+        self.assertEqual([move["ply"] for move in result["moves"]], [6, 4, 2])
+        self.assertEqual([move["played"] for move in result["moves"]], ["Nf6", "Nc6", "e5"])
+        self.assertEqual([move["loss"] for move in result["moves"]], [50, 30, 10])
+        self.assertTrue(all(move["whyPlayed"] == "" and move["whyBetter"] == "" for move in result["moves"]))
+
+    def test_rejects_bad_games_and_missing_engine(self):
+        for pgn in ("", "1. e4 e5 *", self.pgn + "\n\n" + self.pgn,
+                    '[Result "1-0"]\n\n1. e4 e5 2. Qz9 1-0'):
+            with self.subTest(pgn=pgn), self.assertRaises(ValueError):
+                analyse_game(pgn, "white", "engine")
+        with self.assertRaisesRegex(ValueError, "Stockfish was not found"):
+            analyse_game(self.pgn, "white", None)
+        with self.assertRaisesRegex(ValueError, "Choose White or Black"):
+            analyse_game(self.pgn, "invalid", "engine")
 
 
 class ExportTests(unittest.TestCase):

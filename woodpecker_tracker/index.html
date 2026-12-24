@@ -25,6 +25,11 @@
       </div>
       <div class="intro-badge"><strong>01—07</strong><span>cycles, one position at a time</span></div>
     </section>
+    <nav class="tabs" aria-label="Workspaces">
+      <button id="tracker-workspace-button" class="tab active" type="button" aria-selected="true">Woodpecker Tracker</button>
+      <button id="analysis-workspace-button" class="tab" type="button" aria-selected="false">Game Analysis</button>
+    </nav>
+    <div id="tracker-workspace">
     <nav class="tabs" aria-label="App sections">
       <button class="tab active" data-tab="training" aria-selected="true">Training</button>
       <button class="tab" data-tab="chess" aria-selected="false">Chess.com Rapid</button>
@@ -128,6 +133,23 @@
           <p class="hint">Restoring replaces all current app data. An XLSX export is available at the top of the page.</p>
         </section>
       </div>
+    </section>
+    </div>
+    <section id="game-analysis" hidden>
+      <div class="section-title"><div><p class="eyebrow">LEARN FROM YOUR GAMES</p><h2>Game Analysis</h2><p class="subtle">Review your three largest engine-estimated evaluation drops.</p></div></div>
+      <section class="card">
+        <form id="analysis-form" class="stack">
+          <label>Completed game PGN<textarea id="analysis-pgn" rows="7" maxlength="30000" required placeholder="Paste one completed PGN game"></textarea></label>
+          <label>Your colour<select id="analysis-color"><option value="white">White</option><option value="black">Black</option></select></label>
+          <button type="submit" class="button primary">Analyze game</button>
+        </form>
+        <p class="hint">Analysis uses a locally installed Stockfish engine. It may take a few minutes. Only completed standard chess games are supported.</p>
+        <p id="analysis-status" class="subtle" role="status"></p>
+      </section>
+      <section class="card">
+        <label>Saved reviews<select id="analysis-select" aria-label="Saved reviews"></select></label>
+        <div id="analysis-review"></div>
+      </section>
     </section>
   </main>
   <footer>WOODPECKER TRACKER <span>·</span> Local records. Deliberate practice.</footer>

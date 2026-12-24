@@ -23,6 +23,8 @@ By default, records are stored in `~/.woodpecker-tracker/tracker.json`, outside 
 
 To update an installed version from the local checkout, run `uv tool install --force .`. If the executable is not on your path, follow uv's setup instructions or run it from uv's tool bin directory.
 
+For Game Analysis, install [Stockfish](https://stockfishchess.org/download/) separately and put its executable on your PATH, or start the app with `woodpecker-tracker --engine "PATH_TO_STOCKFISH"`. The engine runs locally.
+
 For detailed instructions, see the [documentation](docs/index.md). To build the MkDocs site locally:
 
 ```sh
@@ -38,6 +40,7 @@ uv run --extra docs mkdocs build --strict
 - A score of zero counts as attempted. A cycle's points percentage is hidden until every scored exercise has a maximum. Session time is the sum of individual solve times and excludes review, research, and breaks.
 - Enter your Chess.com username and refresh. By default the app downloads all available public completed standard Rapid game archives through the current UTC date and saves a current Rapid rating snapshot. You can instead choose a starting date. Data is separated by username and retained locally. A refresh is not automatic.
 - Comparison uses all cached games before the selected cycle, during its actual dates, and after its actual finish. Before and after can include other cycles. The app warns when complete history has not been refreshed through today. Game counts, ratings, and results can vary for reasons other than training.
+- In **Game Analysis**, paste a single completed standard-chess PGN, select your colour, and analyze it locally. The app ranks up to three of your moves by estimated evaluation loss and saves the positions, engine lines, and manual review notes. Save notes before switching reviews or workspaces. This first version does not automatically import games.
 - Export a JSON backup regularly. Restoring it replaces all current data; older single-set backups remain supported. XLSX export includes every set and is for analysis and sharing, not restoration.
 
 ## Privacy and limitations

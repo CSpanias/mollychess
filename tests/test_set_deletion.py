@@ -196,6 +196,47 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertFalse(self.page.locator(".motif-picker").evaluate("(el) => el.open"))
         self.assertFalse(self.page.locator("#motif-analysis").evaluate("(el) => el.open"))
 
+    def test_analyze_and_save_game_review_without_affecting_training(self):
+        response = {
+            "pgn": '[Result "1-0"]\n\n1. e4 e5 1-0',
+            "color": "white", "white": "A", "black": "B", "result": "1-0",
+            "engine": "Test engine", "depth": 12,
+            "moves": [{"ply": 1, "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                       "moveNumber": 1, "played": "e4", "best": "d4", "line": "1. d4",
+                       "bestEvaluation": "+50", "playedEvaluation": "+10", "loss": 40,
+                       "whyPlayed": "", "whyBetter": ""}],
+        }
+        self.page.route("**/api/analyse-game", lambda route: route.fulfill(json=response))
+        self.page.locator("#analysis-workspace-button").click()
+        self.assertTrue(self.page.locator("#game-analysis").is_visible())
+        self.page.locator("#analysis-pgn").fill(response["pgn"])
+        self.page.locator("#analysis-form button").click()
+        self.page.wait_for_function("document.querySelector('#analysis-status').textContent.includes('complete')")
+        self.assertEqual(self.page.locator(".analysis-board span").count(), 64)
+        self.assertEqual(self.saved_data()["sets"], self.data["sets"])
+        self.page.locator('[data-field="whyPlayed"]').fill("I expected a tactic.")
+        self.page.locator('[data-field="whyBetter"]').fill("It keeps the centre.")
+        self.page.once("dialog", lambda dialog: dialog.dismiss())
+        self.page.locator("#tracker-workspace-button").click()
+        self.assertTrue(self.page.locator("#game-analysis").is_visible())
+        self.page.locator("#save-review").click()
+        self.page.wait_for_function("document.querySelector('#notice').textContent.includes('Game review saved')")
+        self.assertEqual(self.saved_data()["gameReviews"][0]["moves"][0]["whyPlayed"], "I expected a tactic.")
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.locator("#analysis-workspace-button").click()
+        review_id = self.saved_data()["gameReviews"][0]["id"]
+        self.page.locator("#analysis-select").select_option(review_id)
+        self.assertEqual(self.page.locator('[data-field="whyBetter"]').input_value(), "It keeps the centre.")
+        self.assertEqual(self.page.locator(".analysis-board span").count(), 64)
+
+    def test_analysis_reports_missing_engine(self):
+        self.page.locator("#analysis-workspace-button").click()
+        self.page.locator("#analysis-pgn").fill('[Result "1-0"]\n\n1. e4 e5 1-0')
+        self.page.locator("#analysis-form button").click()
+        self.page.wait_for_function("document.querySelector('#analysis-status').textContent.includes('Stockfish was not found')")
+        self.assertEqual(self.saved_data(), self.data)
+
     def test_clearing_legacy_motif_and_missing_maximum(self):
         exercise = self.data["sets"][0]["exercises"][0]
         exercise.update(note="Fork", score=1, maximum=None)

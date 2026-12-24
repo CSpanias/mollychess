@@ -116,6 +116,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator('#puzzle-board [data-square="a7"]').click()
         self.page.locator('#puzzle-board [data-square="a8"]').click()
         self.page.get_by_text("Moves: a8=N").wait_for()
+        self.assertIn("Game over:", self.page.locator("#puzzle-turn").inner_text())
         self.page.locator('[data-puzzle-action="back"]').click()
         self.page.locator("#puzzle-history").get_by_text("Starting position", exact=True).wait_for()
         self.page.locator("#puzzle-timer").click()
@@ -145,7 +146,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.saved_data()["sets"][0]["puzzles"]["1"], fen)
         self.assertEqual(self.page.locator("#puzzle-turn").inner_text(), "White to move")
 
-    def test_puzzle_turn_is_visible_above_board_and_updates(self):
+    def test_puzzle_turn_is_only_shown_at_start(self):
         fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1"
         self.page.locator(".open-puzzle").click()
         self.page.locator("#puzzle-text").fill(fen)
@@ -157,7 +158,13 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertLess(label.bounding_box()["y"], self.page.locator("#puzzle-board").bounding_box()["y"])
         self.page.locator('#puzzle-board [data-square="e7"]').click()
         self.page.locator('#puzzle-board [data-square="e5"]').click()
-        self.page.get_by_text("White to move", exact=True).wait_for()
+        self.page.get_by_text("Moves: e5", exact=True).wait_for()
+        self.assertTrue(label.is_hidden())
+        self.page.locator('[data-puzzle-action="back"]').click()
+        self.page.get_by_text("Black to move", exact=True).wait_for()
+        self.page.locator('#puzzle-board [data-square="e7"]').click()
+        self.page.locator('#puzzle-board [data-square="e5"]').click()
+        self.page.get_by_text("Moves: e5", exact=True).wait_for()
         self.page.locator('[data-puzzle-action="reset"]').click()
         self.page.get_by_text("Black to move", exact=True).wait_for()
 

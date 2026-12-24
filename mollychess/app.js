@@ -829,6 +829,7 @@ function renderPuzzle() {
   const position = puzzle.position;
   $("#puzzle-board").innerHTML = position ? explorerBoard(position, puzzle.color, puzzle.selected, "") : "";
   $("#puzzle-turn").textContent = position ? (position.result ? `Game over: ${position.result}` : `${position.turn} to move`) : "No position saved.";
+  $("#puzzle-turn").hidden = puzzle.history.length > 1 && !position?.result;
   $("#puzzle-history").textContent = puzzle.history.length > 1
     ? `Moves: ${puzzle.history.slice(1).map((item) => item.san).join(" ")}` : puzzle.history.length ? "Starting position" : "";
   $("#puzzle-panel").querySelector('[data-puzzle-action="back"]').disabled = !position || puzzle.history.length < 2;

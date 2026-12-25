@@ -145,6 +145,127 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.saved_data()["sets"][0]["puzzles"]["1"],
                          "7k/P7/8/8/8/8/8/7K w - - 0 1")
 
+    def test_puzzle_analysis_stops_timer_and_follows_engine_lines(self):
+        fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+        self.data["sets"][0]["puzzles"] = {"1": fen}
+        write_json(Handler.data_path, self.data)
+        requests = []
+
+        def stream(route):
+            payload = route.request.post_data_json
+            requests.append(payload)
+            moves = payload["moves"]
+            if not moves:
+                options = [
+                    {"index": 2, "move": "d2d4", "moves": ["d2d4"], "line": "1. d4", "description": "Pawn to d4"},
+                    {"index": 1, "move": "e2e4", "moves": ["e2e4", "e7e5"], "line": "1. e4 e5", "description": "Pawn to e4"},
+                ]
+            elif moves == ["e2e4"]:
+                options = [{"index": 1, "move": "e7e5", "moves": ["e7e5"], "line": "1... e5", "description": "Pawn to e5"}]
+            else:
+                options = [{"index": 1, "move": "g1f3", "moves": ["g1f3"], "line": "2. Nf3", "description": "Knight to f3"}]
+            records = [{**item, "depth": 16, "cp": 50, "mate": None} for item in options]
+            records.append({"complete": True, "depth": 16})
+            route.fulfill(content_type="application/x-ndjson", body="\n".join(map(json.dumps, records)) + "\n")
+
+        self.page.route("**/api/stream-position", stream)
+        self.page.set_viewport_size({"width": 1365, "height": 768})
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.clock.install()
+        self.page.locator("#tracker-workspace-button").click()
+        self.page.locator(".open-puzzle").click()
+        self.page.wait_for_selector("#puzzle-board button")
+        board = self.page.locator("#puzzle-board .explorer-board")
+        self.assertGreater(board.bounding_box()["width"], 450)
+        controls = self.page.locator("#puzzle-board + .explorer-controls").bounding_box()
+        dialog = self.page.locator("#puzzle-dialog").bounding_box()
+        self.assertLessEqual(controls["y"] + controls["height"], dialog["y"] + dialog["height"])
+        self.assertEqual(requests, [])
+        self.page.locator("#puzzle-timer").click()
+        self.page.clock.run_for(4000)
+        self.page.locator("#puzzle-analyse").click()
+        self.page.wait_for_function("document.querySelector('#puzzle-analysis-status').textContent === 'Analysis complete.'")
+        self.assertEqual(self.page.locator("#puzzle-timer").inner_text(), "Start")
+        self.assertGreaterEqual(int(self.page.locator('[aria-label="Exercise 1 solve seconds"]').input_value()), 4)
+        self.assertEqual(requests[0]["moves"], [])
+        self.assertEqual(requests[0]["fen"], fen)
+        self.assertGreater(board.bounding_box()["width"], 450)
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        bounds = board.bounding_box()
+        self.assertGreaterEqual(bounds["x"], 0)
+        self.assertLessEqual(bounds["x"] + bounds["width"], 390)
+        self.page.set_viewport_size({"width": 1365, "height": 768})
+        self.assertEqual(self.page.locator("#puzzle-analysis-lines .explorer-line").first.get_attribute("data-puzzle-line"), "1")
+        self.assertIn("+0.50", self.page.locator('#puzzle-analysis-lines [data-puzzle-line="1"]').inner_text())
+
+        self.page.locator('#puzzle-analysis-lines [data-puzzle-line="1"] summary').click()
+        self.page.locator('#puzzle-analysis-lines [data-puzzle-line="1"] .variation-move').nth(1).click()
+        self.page.wait_for_function("document.querySelector('#puzzle-history').textContent.includes('e4 e5')")
+        self.page.wait_for_function("document.querySelector('#puzzle-analysis-status').textContent === 'Analysis complete.'")
+        self.assertEqual(requests[-1]["moves"], ["e2e4", "e7e5"])
+        self.page.locator('[data-puzzle-action="back"]').click()
+        self.page.wait_for_function("document.querySelector('#puzzle-history').textContent === 'Moves: e4'")
+        self.page.wait_for_function("document.querySelector('#puzzle-analysis-status').textContent === 'Analysis complete.'")
+        self.assertEqual(requests[-1]["moves"], ["e2e4"])
+        self.page.locator('[data-puzzle-action="flip"]').click()
+        self.assertIn("+0.50", self.page.locator('#puzzle-analysis-lines [data-puzzle-line="1"]').inner_text())
+        self.page.locator("#puzzle-timer").click()
+        self.assertTrue(self.page.locator("#puzzle-analysis").is_hidden())
+        self.assertEqual(self.page.locator("#puzzle-timer").inner_text(), "Stop")
+        self.page.locator("#puzzle-timer").click()
+        self.assertEqual(self.saved_data()["sets"][0]["puzzles"]["1"], fen)
+        self.assertIsNone(self.saved_data()["sets"][0]["exercises"][0]["score"])
+
+    def test_puzzle_analysis_error_retry_and_close_cancels_engine(self):
+        fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1"
+        self.data["sets"][0]["puzzles"] = {"1": fen}
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.locator("#tracker-workspace-button").click()
+        self.page.locator(".open-puzzle").click()
+        self.page.wait_for_selector("#puzzle-board button")
+        self.page.evaluate("""() => {
+          const original = window.fetch.bind(window);
+          let attempts = 0;
+          window.engineAborts = 0;
+          window.fetch = (url, options) => {
+            if (url !== "/api/stream-position") return original(url, options);
+            if (++attempts === 1) return Promise.resolve(new Response(
+              JSON.stringify({error: "Stockfish unavailable"}), {status: 500}));
+            return Promise.resolve(new Response(new ReadableStream({
+              start(controller) {
+                controller.enqueue(new TextEncoder().encode(JSON.stringify({
+                  index: 1, depth: 8, move: "e7e5", moves: ["e7e5"], line: "1... e5",
+                  description: "Pawn to e5", cp: 10, mate: null
+                }) + "\\n"));
+                options.signal.addEventListener("abort", () => {
+                  window.engineAborts++;
+                  controller.error(new DOMException("Aborted", "AbortError"));
+                }, {once: true});
+              }
+            })));
+          };
+        }""")
+        self.page.locator("#puzzle-analyse").click()
+        self.page.wait_for_function("document.querySelector('#puzzle-analysis-status').textContent.includes('Stockfish unavailable')")
+        self.page.locator("#puzzle-analysis-retry").click()
+        self.page.wait_for_selector('#puzzle-analysis-lines [data-puzzle-line="1"]')
+        self.assertIn("-0.10", self.page.locator('#puzzle-analysis-lines [data-puzzle-line="1"]').inner_text())
+        self.page.locator('[data-puzzle-action="flip"]').click()
+        self.assertIn("-0.10", self.page.locator('#puzzle-analysis-lines [data-puzzle-line="1"]').inner_text())
+        self.page.locator("#puzzle-timer").click()
+        self.assertEqual(self.page.evaluate("window.engineAborts"), 1)
+        self.assertTrue(self.page.locator("#puzzle-analysis").is_hidden())
+        self.page.locator("#puzzle-analyse").click()
+        self.page.wait_for_selector('#puzzle-analysis-lines [data-puzzle-line="1"]')
+        self.page.locator("#puzzle-close").click()
+        self.assertEqual(self.page.evaluate("window.engineAborts"), 2)
+        self.page.locator(".open-puzzle").click()
+        self.page.wait_for_selector("#puzzle-board button")
+        self.assertTrue(self.page.locator("#puzzle-analysis").is_hidden())
+
     def test_puzzle_import_pgn_with_inline_result(self):
         fen = "3rrk2/R4ppB/7p/1p2N1q1/nPbP1p2/2PQ1P2/6PP/4R1K1 w - - 0 1"
         self.page.locator(".open-puzzle").click()

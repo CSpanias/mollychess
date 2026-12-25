@@ -335,7 +335,7 @@ function positionChangeLabel(before, after, color) {
   const difference = (after.cp - before.cp) * (color === "white" ? 1 : -1) / 100;
   return `${values} Change: ${difference >= 0 ? "+" : ""}${difference.toFixed(2)} pawns.`;
 }
-function renderVariation(element, line, moves) {
+function renderVariation(element, line, moves, action = "explorer") {
   element.replaceChildren();
   const tokens = (line || "").split(/(\d+\.(?:\.\.)?|\s+)/).filter(Boolean);
   const notation = tokens.filter((token) => !/^\s+$/.test(token) && !/^\d+\.(?:\.\.)?$/.test(token));
@@ -352,13 +352,34 @@ function renderVariation(element, line, moves) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "variation-move";
-    button.dataset.explorer = "jump-line";
+    button.dataset[action] = "jump-line";
     button.dataset.moves = JSON.stringify(moves.slice(0, index + 1).map((uci, i) => ({uci, san: notation[i]})));
     button.dataset.remaining = JSON.stringify(moves.slice(index + 1));
     button.textContent = token;
     button.setAttribute("aria-label", `Play through ${token}`);
     element.append(button);
     index++;
+  }
+}
+async function readEngineStream(payload, signal, onRecord) {
+  const stream = await request("/api/stream-position", payload, signal);
+  const reader = stream.body.getReader(), decoder = new TextDecoder();
+  let pending = "";
+  while (true) {
+    const {value, done} = await reader.read();
+    pending += decoder.decode(value || new Uint8Array(), {stream: !done});
+    const records = pending.split("\n");
+    pending = records.pop();
+    for (const record of records) {
+      if (!record) continue;
+      const info = JSON.parse(record);
+      if (info.error) throw new Error(info.error);
+      if (signal.aborted || onRecord(info) === false) return;
+    }
+    if (done) {
+      if (pending.trim()) throw new Error("Engine analysis ended unexpectedly.");
+      return;
+    }
   }
 }
 async function loadExplorerPosition(move, history, variation = []) {
@@ -413,9 +434,7 @@ async function loadExplorerPosition(move, history, variation = []) {
     panel.querySelector(".played-change").textContent = "Analysing the evaluation after your move…";
     const payload = {fen: history[0].fen, moves, depth: targetDepth};
     if (originalPosition) payload.played = selectedReview().moves[current.index].played;
-    const stream = await request("/api/stream-position", payload, controller.signal);
-    const reader = stream.body.getReader(), decoder = new TextDecoder();
-    let pending = "", depth = 0, completed = false, playedInfo = null, afterInfo = null, playedVariation = "";
+    let depth = 0, completed = false, playedInfo = null, afterInfo = null, playedVariation = "";
     const lines = new Map();
     function renderComparisons() {
       const top = lines.get(1), color = selectedReview().color;
@@ -443,52 +462,42 @@ async function loadExplorerPosition(move, history, variation = []) {
       }
       if (originalPosition) panel.querySelector(".played-change").textContent = positionChangeLabel(top, afterInfo, color);
     }
-    while (true) {
-      const {value, done} = await reader.read();
-      pending += decoder.decode(value || new Uint8Array(), {stream: !done});
-      const records = pending.split("\n");
-      pending = records.pop();
-      for (const record of records) {
-        if (!record) continue;
-        const info = JSON.parse(record);
-        if (info.error) throw new Error(info.error);
-        if (explorer !== current || controller.signal.aborted) return;
-        if (info.complete) { completed = true; depth = info.depth; continue; }
-        if (info.type === "phase" && info.phase === "played") {
-          explorerStatus("Evaluating your move", false, true);
-          continue;
-        }
-        if (info.type === "phase" && info.phase === "after") {
-          explorerStatus("Evaluating the position after your move", false, true);
-          continue;
-        }
-        if (info.type === "after") {
-          afterInfo = info;
-          renderComparisons();
-          continue;
-        }
-        if (info.type === "played") {
-          playedInfo = info;
-          current.playedReady = true;
-          panel.querySelector(".explorer-depth").textContent = `(depth ${info.depth} / ${targetDepth})`;
-          renderComparisons();
-          continue;
-        }
-        const line = panel.querySelector(`.explorer-line[data-line="${info.index}"]`);
-        if (!line) continue;
-        lines.set(info.index, info);
-        depth = Math.max(depth, info.depth);
-        panel.querySelector(".explorer-depth").textContent = `(depth ${depth} / ${targetDepth})`;
-        const button = line.querySelector("button");
-        button.querySelector("strong").textContent = info.description;
-        button.querySelector(".line-evaluation").textContent = evaluationLabel(info, selectedReview().color);
-        button.dataset.variation = JSON.stringify(info.moves);
-        renderVariation(line.querySelector(".line-notation"), info.line, info.moves);
-        line.hidden = false;
-        renderComparisons();
+    await readEngineStream(payload, controller.signal, (info) => {
+      if (explorer !== current) return false;
+      if (info.complete) { completed = true; depth = info.depth; return; }
+      if (info.type === "phase" && info.phase === "played") {
+        explorerStatus("Evaluating your move", false, true);
+        return;
       }
-      if (done) break;
-    }
+      if (info.type === "phase" && info.phase === "after") {
+        explorerStatus("Evaluating the position after your move", false, true);
+        return;
+      }
+      if (info.type === "after") {
+        afterInfo = info;
+        renderComparisons();
+        return;
+      }
+      if (info.type === "played") {
+        playedInfo = info;
+        current.playedReady = true;
+        panel.querySelector(".explorer-depth").textContent = `(depth ${info.depth} / ${targetDepth})`;
+        renderComparisons();
+        return;
+      }
+      const line = panel.querySelector(`.explorer-line[data-line="${info.index}"]`);
+      if (!line) return;
+      lines.set(info.index, info);
+      depth = Math.max(depth, info.depth);
+      panel.querySelector(".explorer-depth").textContent = `(depth ${depth} / ${targetDepth})`;
+      const button = line.querySelector("button");
+      button.querySelector("strong").textContent = info.description;
+      button.querySelector(".line-evaluation").textContent = evaluationLabel(info, selectedReview().color);
+      button.dataset.variation = JSON.stringify(info.moves);
+      renderVariation(line.querySelector(".line-notation"), info.line, info.moves);
+      line.hidden = false;
+      renderComparisons();
+    });
     if (!controller.signal.aborted) {
       if (!completed) throw new Error("Engine analysis ended unexpectedly.");
       if (!lines.has(1)) throw new Error("No top-choice evaluation was returned.");
@@ -1012,11 +1021,13 @@ function canLeaveGroup() {
 }
 function closePuzzle() {
   puzzle?.controller?.abort();
+  puzzle?.analysisController?.abort();
   puzzle = null;
   if ($("#puzzle-dialog").open) {
     $("#puzzle-dialog").close();
     $("#puzzle-panel-anchor").after($("#puzzle-panel"));
   }
+  $("#puzzle-dialog").classList.remove("analysis-open");
   $("#puzzle-panel").hidden = true;
   $("#puzzle-text").value = "";
   $("#puzzle-notice").hidden = true;
@@ -1033,30 +1044,108 @@ function renderPuzzle() {
   $("#puzzle-panel").querySelector('[data-puzzle-action="back"]').disabled = !position || puzzle.history.length < 2;
   $("#puzzle-panel").querySelector('[data-puzzle-action="reset"]').disabled = !position || puzzle.history.length < 2;
   $("#puzzle-panel").querySelector('[data-puzzle-action="flip"]').disabled = !position;
+  $("#puzzle-analyse").disabled = !position || (!puzzle.analysisActive && !!position.result);
+  $("#puzzle-analyse").textContent = puzzle.analysisActive ? "Hide analysis" : "Analyse position";
+  $("#puzzle-analysis").hidden = !puzzle.analysisActive;
+  $("#puzzle-panel .puzzle-layout").classList.toggle("show-analysis", puzzle.analysisActive);
+  $("#puzzle-dialog").classList.toggle("analysis-open", puzzle.analysisActive);
   $("#puzzle-remove").hidden = !selectedSet().puzzles?.[puzzle.number];
+}
+function hidePuzzleAnalysis() {
+  if (!puzzle) return;
+  puzzle.analysisActive = false;
+  puzzle.analysisController?.abort();
+  $("#puzzle-analysis-lines").replaceChildren();
+  $("#puzzle-analysis-status").textContent = "";
+  $("#puzzle-analysis-retry").hidden = true;
+  renderPuzzle();
+}
+async function analysePuzzlePosition() {
+  const current = puzzle;
+  current.analysisController?.abort();
+  const controller = new AbortController();
+  current.analysisController = controller;
+  const status = $("#puzzle-analysis-status"), lines = $("#puzzle-analysis-lines");
+  lines.replaceChildren();
+  $("#puzzle-analysis-retry").hidden = true;
+  status.classList.remove("error-text");
+  if (current.position.result) { status.textContent = "This position has ended."; return; }
+  status.textContent = "Stockfish is analysing…";
+  const depth = state.analysisSettings?.explorerDepth ?? DEFAULT_EXPLORER_DEPTH;
+  const payload = {fen: current.history[0].fen, moves: current.history.slice(1).map((item) => item.uci), depth};
+  let completed = false, top = false, analysedDepth = 0;
+  try {
+    await readEngineStream(payload, controller.signal, (info) => {
+      if (puzzle !== current || !current.analysisActive) return false;
+      if (info.complete) { completed = true; return; }
+      if (![1, 2, 3].includes(info.index)) return;
+      if (info.index === 1) top = true;
+      let line = lines.querySelector(`[data-puzzle-line="${info.index}"]`);
+      if (!line) {
+        line = document.createElement("div");
+        line.className = "explorer-line";
+        line.dataset.puzzleLine = info.index;
+        line.innerHTML = '<button type="button" data-puzzle-action="line"><span></span><strong></strong><span class="line-evaluation"></span></button><details><summary>Full line</summary><p class="line-notation"></p></details>';
+        const later = [...lines.children].find((item) => Number(item.dataset.puzzleLine) > info.index);
+        lines.insertBefore(line, later || null);
+      }
+      const button = line.querySelector("button");
+      button.querySelector("span").textContent = info.index === 1 ? "Stockfish's top choice" : "Another option";
+      button.querySelector("strong").textContent = info.description;
+      button.querySelector(".line-evaluation").textContent = evaluationLabel(info, current.solverColor);
+      button.dataset.move = info.moves?.[0] || "";
+      button.disabled = !button.dataset.move;
+      renderVariation(line.querySelector(".line-notation"), info.line, info.moves, "puzzleAction");
+      analysedDepth = Math.max(analysedDepth, info.depth);
+      status.textContent = `Stockfish is analysing… (depth ${analysedDepth} / ${depth})`;
+    });
+    if (!controller.signal.aborted) {
+      if (!completed || !top) throw new Error("Engine analysis ended unexpectedly.");
+      status.textContent = "Analysis complete.";
+    }
+  } catch (error) {
+    if (error.name !== "AbortError" && puzzle === current && !controller.signal.aborted) {
+      status.textContent = `Analysis failed: ${error.message}`;
+      status.classList.add("error-text");
+      $("#puzzle-analysis-retry").hidden = false;
+    }
+  }
 }
 async function loadPuzzle(history, move = null) {
   const current = puzzle;
   current.controller?.abort();
+  current.analysisController?.abort();
+  if (current.analysisActive) {
+    $("#puzzle-analysis-lines").replaceChildren();
+    $("#puzzle-analysis-status").textContent = "Loading position…";
+    $("#puzzle-analysis-retry").hidden = true;
+  }
   const controller = new AbortController();
   current.controller = controller;
   $("#puzzle-status").textContent = "Loading position…";
   $("#puzzle-status").classList.remove("error-text");
   try {
     const moves = history.slice(1).map((item) => item.uci);
-    if (move) moves.push(move);
+    if (Array.isArray(move)) moves.push(...move.map((item) => item.uci));
+    else if (move) moves.push(move);
     const response = await request("/api/explore-position", {fen: history[0].fen, moves}, controller.signal);
     const position = await response.json();
     if (puzzle !== current || controller.signal.aborted) return;
     current.position = position;
     current.selected = "";
-    current.history = move ? [...history, {fen: position.fen, san: position.san, uci: move}] : history;
+    current.history = Array.isArray(move) ? [...history, ...move] :
+      move ? [...history, {fen: position.fen, san: position.san, uci: move}] : history;
     renderPuzzle();
     $("#puzzle-status").textContent = "";
+    if (current.analysisActive) void analysePuzzlePosition();
   } catch (error) {
     if (error.name !== "AbortError" && puzzle === current) {
       $("#puzzle-status").textContent = `Unable to load position: ${error.message}`;
       $("#puzzle-status").classList.add("error-text");
+      if (current.analysisActive) {
+        $("#puzzle-analysis-status").textContent = "Position unchanged. Retry analysis for the current board.";
+        $("#puzzle-analysis-retry").hidden = false;
+      }
     }
   }
 }
@@ -1067,7 +1156,8 @@ function openPuzzle(number, editing = false) {
   if (dirtyPuzzleInput() && !window.confirm("Discard the unsaved puzzle import?")) return;
   closePuzzle();
   const fen = selectedSet().puzzles?.[number];
-  puzzle = {number, color: fen?.split(" ")[1] === "b" ? "black" : "white",
+  const solverColor = fen?.split(" ")[1] === "b" ? "black" : "white";
+  puzzle = {number, color: solverColor, solverColor, analysisActive: false, analysisController: null,
     position: null, selected: "", history: fen ? [{fen, san: ""}] : [], controller: null};
   $("#puzzle-title").textContent = editing ? `${fen ? "Edit" : "Add"} position · Exercise ${number}` : `Exercise ${number}`;
   $("#puzzle-panel").hidden = false;
@@ -1904,7 +1994,29 @@ function registerEvents() {
   });
   $("#puzzle-panel").addEventListener("click", (event) => {
     if (!puzzle?.position || analysing) return;
+    if (event.target.closest("#puzzle-analyse")) {
+      if (puzzle.analysisActive) { hidePuzzleAnalysis(); return; }
+      if (timer) {
+        updatePuzzleTimer();
+        if (timer) stopPuzzleTimer();
+      }
+      puzzle.analysisActive = true;
+      renderPuzzle();
+      void analysePuzzlePosition();
+      return;
+    }
+    if (event.target.closest("#puzzle-analysis-retry")) { void analysePuzzlePosition(); return; }
     const action = event.target.closest("[data-puzzle-action]")?.dataset.puzzleAction;
+    if (action === "line") {
+      const move = event.target.closest("[data-puzzle-action]").dataset.move;
+      if (move) loadPuzzle(puzzle.history, move);
+      return;
+    }
+    if (action === "jump-line") {
+      const moves = JSON.parse(event.target.closest("[data-puzzle-action]").dataset.moves);
+      if (moves.length) loadPuzzle(puzzle.history, moves);
+      return;
+    }
     if (action === "flip") {
       puzzle.color = puzzle.color === "white" ? "black" : "white";
       renderPuzzle(); return;
@@ -2040,6 +2152,7 @@ function registerEvents() {
       if (minutes === null || !Number.isSafeInteger(minutes * 60)) throw new Error("Enter a puzzle limit in whole minutes of at least 1.");
       const limit = minutes * 60;
       if (startValue >= limit) throw new Error("Solve time has reached the puzzle limit. Clear solve seconds for a new attempt or increase the limit.");
+      if (puzzle?.number === number && puzzle.analysisActive) hidePuzzleAnalysis();
       timer = {button, input, display: button.closest("tr").querySelector(".timer-remaining"),
         started: performance.now(), startValue, limit, interval: setInterval(updatePuzzleTimer, 250)};
       $("#puzzle-notice").hidden = true;

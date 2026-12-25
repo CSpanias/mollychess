@@ -31,6 +31,8 @@ Select **Add** in an exercise's Position column to open a pop-up, then paste a F
 
 Select **Open** to practise in a pop-up. Start the timer, calculate your answer, then select a piece and destination: a legal move stops the timer automatically. Selecting a piece or an invalid destination does not stop it. Play moves for both sides and use **Back**, **Reset board** or **Flip board** as needed. The app checks whether moves are legal, but does not check the book's answer or play an opponent; compare your line with the book and record your own score. The PGN's moves are not saved as a solution.
 
+Select **Analyse position** in the pop-up to stop the timer and request up to three Stockfish suggestions for the current board. Select a suggestion or a move in its **Full line** to play through it; analysis follows the board as you explore. **Reset board** returns to the saved starting position. Evaluations are from the starting side's perspective, even if you flip the board. Select **Hide analysis**, or restart the timer, to hide suggestions and stop the engine. Analysis requires a local Stockfish installation and uses the depth from **Settings > Game Analysis**. It does not change the saved position or score.
+
 Positions belong to the exercise in that set, so they are available in all seven cycles. Replacing or removing a position affects every cycle but keeps the exercise records. They are saved locally and included in JSON backups, not XLSX exports. Moves played on the board are temporary.
 
 1. Choose the set and cycle and use the arrows to navigate groups of eight.

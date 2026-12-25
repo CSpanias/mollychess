@@ -145,8 +145,15 @@
             <div><p id="puzzle-turn" class="puzzle-turn" role="status"></p><div id="puzzle-board"></div>
               <div class="explorer-controls"><button type="button" class="button secondary" data-puzzle-action="back">Back</button>
                 <button type="button" class="button secondary" data-puzzle-action="reset">Reset board</button>
-                <button type="button" class="button secondary" data-puzzle-action="flip">Flip board</button></div>
+                <button type="button" class="button secondary" data-puzzle-action="flip">Flip board</button>
+                <button type="button" class="button secondary" id="puzzle-analyse">Analyse position</button></div>
               <p id="puzzle-history"></p></div>
+            <div id="puzzle-analysis" hidden>
+              <p id="puzzle-analysis-status" role="status"></p>
+              <div id="puzzle-analysis-lines"></div>
+              <button type="button" id="puzzle-analysis-retry" class="button secondary" hidden>Retry analysis</button>
+              <p class="hint">Evaluations are from the starting side's perspective. Select a move to play it on the board.</p>
+            </div>
           </div>
         </section>
         <div class="table-wrap"><table><thead><tr><th>Exercise</th><th>Position</th><th>Planned / actual date</th><th>Solve seconds</th><th>Score</th><th>Maximum</th><th>Motif</th><th>Timer</th></tr></thead><tbody id="exercise-rows"></tbody></table></div>

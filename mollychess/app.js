@@ -7,7 +7,7 @@ const DEFAULT_EXPLORER_DEPTH = 16;
 const MAX_EXPLORER_DEPTH = 30;
 const RECENT_GAME_LIMIT = 20;
 const USERNAME = /^[A-Za-z0-9_-]{1,50}$/;
-const JOURNAL_FIELDS = ["title", "source", "chapter", "notes", "cue"];
+const JOURNAL_FIELDS = ["title", "source", "chapter", "sourceUrl", "notes", "cue"];
 const STUDY_OUTCOMES = {applied: "Applied", missed: "Missed opportunity", unsure: "Not sure"};
 const DEFAULT_MOTIFS = ["Advantage", "Fork", "Pin", "Skewer", "Discovered Attack", "Discovered Check",
   "Double Check", "Deflection", "Decoy", "Removal of the Defender", "Overloading", "Interference",
@@ -33,6 +33,7 @@ let analysing = false;
 let explorer = null;
 let puzzle = null;
 const legacyMotifCache = new WeakMap();
+const markdownRequests = new WeakMap();
 
 const escapeHTML = (value) => String(value ?? "").replace(/[&<>"']/g, (c) =>
   ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[c]);
@@ -44,6 +45,12 @@ function addDays(date, count) {
 }
 const displayDate = (date) => date || "—";
 const isInteger = (v, min = 0) => Number.isInteger(v) && v >= min;
+function validSourceUrl(value) {
+  if (typeof value !== "string") return false;
+  if (!value) return true;
+  try { return ["http:", "https:"].includes(new URL(value).protocol); }
+  catch { return false; }
+}
 
 function notify(message, error = false) {
   const el = $("#puzzle-dialog").open ? $("#puzzle-notice") : $("#notice");
@@ -199,7 +206,8 @@ function validateData(data) {
   if (data.journalNotes !== undefined && (!Array.isArray(data.journalNotes) ||
       data.journalNotes.some((note) => {
         if (!note || typeof note.id !== "string" || !note.id || journalIds.has(note.id) ||
-            JOURNAL_FIELDS.some((field) => typeof note[field] !== "string") ||
+            JOURNAL_FIELDS.some((field) => field !== "sourceUrl" && typeof note[field] !== "string") ||
+            (note.sourceUrl !== undefined && !validSourceUrl(note.sourceUrl)) ||
             !note.title.trim() || !note.notes.trim()) return true;
         journalIds.add(note.id);
         return false;
@@ -559,6 +567,24 @@ function resizeJournalField(textarea) {
 function resizeJournalFields() {
   for (const field of ["notes", "cue"]) resizeJournalField($(`#journal-${field}`));
 }
+async function renderMarkdown(element, text) {
+  const marker = {};
+  markdownRequests.set(element, marker);
+  element.textContent = text ? "Rendering note…" : "";
+  element.classList.remove("error-text");
+  if (!text) return;
+  try {
+    const response = await request("/api/render-markdown", {text});
+    const result = await response.json();
+    if (typeof result.html !== "string") throw new Error("Invalid Markdown response.");
+    if (element.isConnected && markdownRequests.get(element) === marker) element.innerHTML = result.html;
+  } catch (error) {
+    if (element.isConnected && markdownRequests.get(element) === marker) {
+      element.classList.add("error-text");
+      element.textContent = `Unable to render Markdown: ${error.message}\n\n${text}`;
+    }
+  }
+}
 function renderJournal() {
   const entries = state.journalNotes || [], note = selectedJournal();
   $("#journal-library").hidden = journalView !== "list";
@@ -574,13 +600,20 @@ function renderJournal() {
   for (const field of JOURNAL_FIELDS) $(`#journal-${field}`).value = note?.[field] ?? "";
   $("#journal-source-details").open = false;
   $("#journal-reading-title").textContent = note?.title ?? "";
-  $("#journal-reading-notes").textContent = note?.notes ?? "";
+  void renderMarkdown($("#journal-reading-notes"), journalView === "read" ? note?.notes ?? "" : "");
   $("#journal-reading-cue").hidden = !note?.cue;
   $("#journal-reading-cue p").textContent = note?.cue ?? "";
-  $("#journal-reading-source").hidden = !(note?.source || note?.chapter);
-  $("#journal-reading-source").open = false;
-  $("#journal-reading-source p").textContent = [note?.source, note?.chapter].filter(Boolean).join(" · ");
-  $("#journal-history").parentElement.open = false;
+  const source = $("#journal-reading-source"), sourceLink = source.querySelector("a");
+  source.hidden = !(note?.source || note?.chapter || note?.sourceUrl);
+  sourceLink.hidden = !note?.sourceUrl;
+  sourceLink.textContent = note?.source || "View source";
+  if (note?.sourceUrl) sourceLink.href = note.sourceUrl;
+  else sourceLink.removeAttribute("href");
+  source.querySelector("span").textContent = note?.sourceUrl
+    ? (note.chapter ? ` · ${note.chapter}` : "")
+    : [note?.source, note?.chapter].filter(Boolean).join(" · ");
+  $("#journal-links-menu").hidden = journalView !== "read";
+  $("#journal-links-menu").open = false;
   resizeJournalFields();
   $("#journal-delete").disabled = !note;
   const history = [];
@@ -606,7 +639,7 @@ function renderStudyLinks() {
     return `<fieldset class="study-link"><legend>${escapeHTML(note.title)}</legend>
       <details><summary>Read study note</summary>
       ${note.source || note.chapter ? `<p>${escapeHTML([note.source, note.chapter].filter(Boolean).join(" · "))}</p>` : ""}
-      <p class="study-note-text">${escapeHTML(note.notes)}</p>
+      <div class="study-note-text markdown-body" data-study-markdown="${escapeHTML(note.id)}"></div>
       ${note.cue ? `<p><strong>Look for:</strong> <span class="study-note-text">${escapeHTML(note.cue)}</span></p>` : ""}</details>
       <label>In this position<select data-study-field="outcome" data-note-id="${escapeHTML(link.noteId)}">
       ${Object.entries(STUDY_OUTCOMES).map(([value, label]) => `<option value="${value}" ${link.outcome === value ? "selected" : ""}>${label}</option>`).join("")}</select></label>
@@ -618,6 +651,10 @@ function renderStudyLinks() {
       <button type="button" class="button secondary" data-study-add>Add journal note</button>` :
       `<p class="subtle">${notes.length ? "All journal notes are linked." : "Add a note in Chess Journal first."}</p>`}
     <p class="hint">Save review notes to keep these links and observations.</p>`;
+  for (const element of panel.querySelectorAll("[data-study-markdown]")) {
+    const note = notes.find((item) => item.id === element.dataset.studyMarkdown);
+    if (note) void renderMarkdown(element, note.notes);
+  }
 }
 function reviewForGame(platform, game) {
   return (state.gameReviews || []).find((review) => review.color === game.color &&
@@ -1697,7 +1734,9 @@ function registerEvents() {
     if (analysing) return;
     const values = journalValues(), button = event.submitter;
     values.title = values.title.trim();
+    values.sourceUrl = values.sourceUrl.trim();
     if (!values.title || !values.notes.trim()) { notify("Enter a title and study notes.", true); return; }
+    if (!validSourceUrl(values.sourceUrl)) { notify("Enter an HTTP or HTTPS source URL.", true); return; }
     analysing = true;
     $("#journal-workspace").inert = true;
     setBusy(button, true, "Saving…");

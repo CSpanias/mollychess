@@ -18,7 +18,10 @@ from urllib.parse import urlsplit
 import chess
 import chess.engine
 import chess.pgn
+from markdown_it import MarkdownIt
+
 ROOT = Path(__file__).resolve().parent
+MARKDOWN = MarkdownIt("commonmark", {"html": False, "breaks": True}).disable("image")
 MAX_BODY = 20 * 1024 * 1024
 ANALYSIS_DEPTH = 12
 EXPLORER_DEPTH = 16
@@ -463,6 +466,10 @@ class Handler(BaseHTTPRequestHandler):
                     write_json(self.data_path, body)
                     _, revision = read_data(self.data_path)
                 return self.send_json(200, {"ok": True, "revision": revision})
+            if self.path == "/api/render-markdown":
+                if not isinstance(body, dict) or not isinstance(body.get("text"), str):
+                    raise ValueError("Invalid journal Markdown.")
+                return self.send_json(200, {"html": MARKDOWN.render(body["text"])})
             if self.path == "/api/analyse-game":
                 if not isinstance(body, dict):
                     raise ValueError("Invalid analysis request.")

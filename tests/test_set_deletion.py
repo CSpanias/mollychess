@@ -863,7 +863,8 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator("#journal-source-details summary").click()
         self.page.locator("#journal-source").fill("A chess book")
         self.page.locator("#journal-chapter").fill("Chapter 1")
-        self.page.locator("#journal-notes").fill("Compare open diagonals with secure outposts.")
+        self.page.locator("#journal-sourceUrl").fill("https://example.com/book")
+        self.page.locator("#journal-notes").fill("Compare **open diagonals** with secure outposts.")
         self.page.locator("#journal-cue").fill("Look at the pawn structure.")
         self.page.locator("#journal-save").click()
         self.page.wait_for_function("document.querySelector('#notice').textContent === 'Journal note saved.'")
@@ -871,7 +872,8 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertTrue(self.page.locator("#journal-reading-title").evaluate("(el) => document.activeElement === el"))
         self.assertEqual(self.page.locator("#journal-reading-title").inner_text(), "Bishops <and> knights")
         self.assertTrue(self.page.locator("#journal-reading-source").is_visible())
-        self.assertFalse(self.page.locator("#journal-reading-source").evaluate("(item) => item.open"))
+        self.assertEqual(self.page.locator("#journal-reading-source a").get_attribute("href"), "https://example.com/book")
+        self.assertIn("A chess book · Chapter 1", self.page.locator("#journal-reading-source").inner_text())
         self.assertIn("Look at the pawn structure.", self.page.locator("#journal-reading-cue").inner_text())
         self.page.locator("#journal-edit").click()
         self.page.locator("#journal-cue").fill("Look at the pawn structure and open lines.")
@@ -881,6 +883,7 @@ class TrackerBrowserTests(unittest.TestCase):
         note = self.saved_data()["journalNotes"][0]
         self.assertEqual(note["title"], "Bishops <and> knights")
         self.assertEqual(note["source"], "A chess book")
+        self.assertEqual(note["sourceUrl"], "https://example.com/book")
         self.page.locator("#analysis-workspace-button").click()
         self.select_review("review")
         self.open_study()
@@ -892,7 +895,9 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(link.locator("and").count(), 0)
         self.assertIn("All journal notes are linked.", self.page.locator("#review-study-links").inner_text())
         link.locator("summary").click()
+        link.locator(".markdown-body p").wait_for()
         self.assertIn("secure outposts", link.inner_text())
+        self.assertEqual(link.locator(".markdown-body strong").inner_text(), "open diagonals")
         self.assertIn("Look at the pawn structure and open lines.", link.inner_text())
         link.locator('[data-study-field="outcome"]').select_option("missed")
         link.locator('[data-study-field="observation"]').fill("I overlooked the outpost.")
@@ -909,7 +914,7 @@ class TrackerBrowserTests(unittest.TestCase):
                          [{"noteId": note["id"], "outcome": "missed", "observation": "I overlooked the outpost."}])
         self.page.locator("#journal-workspace-button").click()
         self.page.locator("[data-journal-id]").click()
-        self.page.locator("#journal-history").locator("..").locator("summary").click()
+        self.page.locator("#journal-links-menu summary").click()
         self.assertIn("Missed opportunity", self.page.locator("#journal-history").inner_text())
         self.assertIn("I overlooked the outpost.", self.page.locator("#journal-history").inner_text())
         self.page.locator("#journal-history button").click()
@@ -945,7 +950,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.wait_for_function("document.querySelector('#notice').textContent === 'Backup restored.'")
         self.page.locator("#journal-workspace-button").click()
         self.page.locator("[data-journal-id]").click()
-        self.page.locator("#journal-history").locator("..").locator("summary").click()
+        self.page.locator("#journal-links-menu summary").click()
         self.assertIn("I overlooked the outpost.", self.page.locator("#journal-history").inner_text())
         self.page.locator("#journal-history button").click()
         self.page.locator(".review-study summary").first.click()
@@ -955,7 +960,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.wait_for_function("document.querySelector('#notice').textContent === 'Game review saved locally.'")
         self.page.locator("#journal-workspace-button").click()
         self.page.locator("[data-journal-id]").click()
-        self.page.locator("#journal-history").locator("..").locator("summary").click()
+        self.page.locator("#journal-links-menu summary").click()
         self.assertIn("No linked positions yet.", self.page.locator("#journal-history").inner_text())
         self.assertEqual(self.saved_data()["journalNotes"], [note])
 
@@ -981,6 +986,89 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.page.locator("#journal-notes").input_value(), "Look for protected squares.")
         self.assertTrue(self.page.locator("#journal-save").is_enabled())
 
+    def test_journal_markdown_and_source_url_are_saved_and_rendered(self):
+        markdown = "## Plan\n\n- **Knight** outpost\n- Open file\n\n<script>bad()</script>\n[unsafe](javascript:alert%281%29)"
+        self.page.locator("#journal-workspace-button").click()
+        self.page.locator("#journal-new").click()
+        self.page.locator("#journal-title").fill("My plan")
+        self.page.locator("#journal-notes").fill(markdown)
+        self.page.locator("#journal-source-details summary").click()
+        self.page.locator("#journal-source").fill("Study material")
+        self.page.locator("#journal-sourceUrl").fill("javascript:alert(1)")
+        self.page.locator("#journal-save").click()
+        self.assertIn("HTTP or HTTPS", self.page.locator("#notice").inner_text())
+        self.assertEqual(self.saved_data().get("journalNotes", []), [])
+        self.page.locator("#journal-sourceUrl").fill("https://example.com/study")
+        self.page.locator("#journal-save").click()
+        self.page.wait_for_function("document.querySelector('#journal-reading-notes ul li strong')")
+        content = self.page.locator("#journal-reading-notes")
+        self.assertEqual(content.locator("h2").inner_text(), "Plan")
+        self.assertEqual(content.locator("ul > li").count(), 2)
+        self.assertEqual(content.locator("strong").inner_text(), "Knight")
+        self.assertEqual(content.locator("script").count(), 0)
+        self.assertEqual(content.locator('a[href^="javascript:"]').count(), 0)
+        source = self.page.locator("#journal-reading-source a")
+        self.assertEqual(source.inner_text(), "Study material")
+        self.assertEqual(source.get_attribute("href"), "https://example.com/study")
+        self.assertEqual(source.get_attribute("rel"), "noopener noreferrer")
+        note = self.saved_data()["journalNotes"][0]
+        self.assertEqual(note["notes"], markdown)
+        self.assertEqual(note["sourceUrl"], "https://example.com/study")
+        self.page.locator("#journal-edit").click()
+        self.assertEqual(self.page.locator("#journal-notes").input_value(), markdown)
+        self.page.locator("#journal-source-details summary").click()
+        self.assertEqual(self.page.locator("#journal-sourceUrl").input_value(), "https://example.com/study")
+
+    def test_journal_ignores_late_markdown_response_after_switching_notes(self):
+        self.data["journalNotes"] = [
+            {"id": "first", "title": "First", "source": "", "chapter": "", "notes": "First note.", "cue": ""},
+            {"id": "second", "title": "Second", "source": "", "chapter": "", "notes": "## Second note", "cue": ""},
+        ]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.evaluate("""() => {
+            const original = window.fetch;
+            window.fetch = (url, options) => {
+                if (url === '/api/render-markdown' && JSON.parse(options.body).text === 'First note.') {
+                    return new Promise((resolve) => {
+                        window.releaseFirstMarkdown = () => resolve(new Response(JSON.stringify({html: '<p>Late first note</p>'}),
+                            {status: 200, headers: {'Content-Type': 'application/json'}}));
+                    });
+                }
+                return original(url, options);
+            };
+        }""")
+        self.page.locator("#journal-workspace-button").click()
+        self.page.locator('[data-journal-id="first"]').click()
+        self.page.wait_for_function("typeof window.releaseFirstMarkdown === 'function'")
+        self.page.locator("#journal-back").click()
+        self.page.locator('[data-journal-id="second"]').click()
+        self.page.wait_for_selector("#journal-reading-notes h2")
+        self.page.evaluate("async () => { window.releaseFirstMarkdown(); await new Promise((resolve) => setTimeout(resolve, 0)); }")
+        self.assertEqual(self.page.locator("#journal-reading-notes h2").inner_text(), "Second note")
+
+    def test_journal_reports_markdown_render_failure(self):
+        self.data["journalNotes"] = [
+            {"id": "idea", "title": "Idea", "source": "", "chapter": "", "notes": "**Saved** note.", "cue": ""},
+        ]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.evaluate("""() => {
+            const original = window.fetch;
+            window.fetch = (url, options) => url === '/api/render-markdown'
+                ? Promise.resolve(new Response(JSON.stringify({error: 'Renderer unavailable'}),
+                    {status: 503, headers: {'Content-Type': 'application/json'}}))
+                : original(url, options);
+        }""")
+        self.page.locator("#journal-workspace-button").click()
+        self.page.locator('[data-journal-id="idea"]').click()
+        self.page.wait_for_selector("#journal-reading-notes.error-text")
+        self.assertIn("Unable to render Markdown: Renderer unavailable", self.page.locator("#journal-reading-notes").inner_text())
+        self.assertIn("**Saved** note.", self.page.locator("#journal-reading-notes").inner_text())
+        self.assertEqual(self.saved_data()["journalNotes"], self.data["journalNotes"])
+
     def test_journal_notebook_reads_saved_notes_and_guards_edits(self):
         self.data["journalNotes"] = [
             {"id": "idea", "title": "Outposts <centre>", "source": "", "chapter": "",
@@ -997,6 +1085,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertIn("Outposts <centre>", cards.first.inner_text())
         self.assertEqual(cards.first.locator("centre").count(), 0)
         cards.first.click()
+        self.page.wait_for_selector("#journal-reading-notes br", state="attached")
         self.assertEqual(self.page.locator("#journal-reading-notes").inner_text(), "First idea.\nSecond idea.")
         self.assertTrue(self.page.locator("#journal-reading-cue").is_hidden())
         self.assertTrue(self.page.locator("#journal-reading-source").is_hidden())
@@ -1010,7 +1099,6 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator("#journal-back").click()
         self.page.locator('[data-journal-id="other"]').click()
         self.assertIn("Look for rooks.", self.page.locator("#journal-reading-cue").inner_text())
-        self.page.locator("#journal-reading-source summary").click()
         self.assertIn("My book · Two", self.page.locator("#journal-reading-source").inner_text())
         self.assertEqual(self.saved_data()["journalNotes"], self.data["journalNotes"])
 
@@ -1077,6 +1165,10 @@ class TrackerBrowserTests(unittest.TestCase):
         review = game_review("review", "A")
         review["moves"][0]["studyLinks"] = [{"noteId": "idea", "outcome": "applied", "observation": ""}]
         data["gameReviews"] = [review]
+        self.assertEqual(self.page.evaluate(validate, data), "ok")
+        data["journalNotes"][0]["sourceUrl"] = "javascript:alert(1)"
+        self.assertIn("invalid journal notes", self.page.evaluate(validate, data))
+        data["journalNotes"][0]["sourceUrl"] = "https://example.com/book"
         self.assertEqual(self.page.evaluate(validate, data), "ok")
         data["gameReviews"][0]["moves"][0]["studyLinks"][0]["noteId"] = "missing"
         self.assertIn("invalid journal links", self.page.evaluate(validate, data))

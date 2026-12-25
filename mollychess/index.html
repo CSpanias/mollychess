@@ -252,24 +252,27 @@
       </div>
       <div id="journal-entry" hidden>
         <div class="journal-entry-nav"><button id="journal-back" class="button secondary" type="button">← All notes</button>
-          <button id="journal-edit" class="button secondary" type="button">Edit note</button></div>
+          <div class="journal-entry-actions"><details id="journal-links-menu">
+            <summary class="button secondary">Linked games</summary><div id="journal-history" class="journal-links-panel"></div>
+          </details><button id="journal-edit" class="button secondary" type="button">Edit note</button></div></div>
         <article id="journal-reading" class="journal-paper">
           <p class="eyebrow">CHESS JOURNAL</p>
           <h2 id="journal-reading-title" tabindex="-1"></h2>
-          <div id="journal-reading-notes" class="journal-reading-notes"></div>
+          <p id="journal-reading-source" class="journal-reading-source" hidden><a target="_blank" rel="noopener noreferrer"></a><span></span></p>
+          <div id="journal-reading-notes" class="journal-reading-notes markdown-body"></div>
           <aside id="journal-reading-cue" class="journal-reading-cue" hidden><span>LOOK FOR IN A GAME</span><p></p></aside>
-          <details id="journal-reading-source" class="journal-extra" hidden><summary>Book or source</summary><p></p></details>
-          <details class="journal-extra"><summary>Linked game positions</summary><div id="journal-history"></div></details>
         </article>
         <section id="journal-editor" class="journal-paper journal-editor" hidden>
           <p class="eyebrow">YOUR STUDY NOTE</p>
           <form id="journal-form" class="stack">
             <label>Title<input id="journal-title" maxlength="160" required></label>
             <label>Study notes<textarea id="journal-notes" rows="5" maxlength="10000" required></textarea></label>
+            <p class="hint">Use Markdown for lists, headings, links and emphasis.</p>
             <label>What should I look for in a game?<textarea id="journal-cue" rows="3" maxlength="5000"></textarea></label>
             <details id="journal-source-details" class="journal-extra"><summary>Book or source (optional)</summary>
               <div class="journal-source"><label>Book or source<input id="journal-source" maxlength="200"></label>
-              <label>Chapter<input id="journal-chapter" maxlength="100"></label></div></details>
+              <label>Chapter<input id="journal-chapter" maxlength="100"></label>
+              <label>Source URL<input id="journal-sourceUrl" type="url" maxlength="2048" placeholder="https://..."></label></div></details>
             <div class="journal-actions"><button id="journal-save" type="submit" class="button primary">Save note</button>
             <button id="journal-delete" type="button" class="button secondary" disabled>Delete note</button></div>
           </form>

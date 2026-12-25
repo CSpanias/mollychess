@@ -483,6 +483,21 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(rejected.exception.code, 400)
         self.assertIn("completed", json.load(rejected.exception)["error"])
 
+    def test_journal_markdown_renders_without_html_or_remote_images(self):
+        text = "## Plans\n\n- **Keep** a file\n  - nested\n\n<script>alert(1)</script> [bad](javascript:alert%281%29) ![image](https://example.com/image.png)"
+        with self.post("/api/render-markdown", {"text": text}) as response:
+            rendered = json.load(response)["html"]
+        self.assertIn("<h2>Plans</h2>", rendered)
+        self.assertIn("<strong>Keep</strong>", rendered)
+        self.assertEqual(rendered.count("<ul>"), 2)
+        self.assertIn("&lt;script&gt;", rendered)
+        self.assertNotIn("<script>", rendered)
+        self.assertNotIn("<img", rendered)
+        self.assertNotIn('href="javascript:', rendered)
+        with self.assertRaises(urllib.error.HTTPError) as rejected:
+            self.post("/api/render-markdown", {"text": 1})
+        self.assertEqual(rejected.exception.code, 400)
+
     def test_save_reload_and_conflicting_updates(self):
         with urllib.request.urlopen(self.base + "/api/data") as response:
             initial = json.load(response)

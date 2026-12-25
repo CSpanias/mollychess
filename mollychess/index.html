@@ -213,6 +213,7 @@
     </section>
     </div>
     <section id="game-analysis" hidden>
+      <div id="analysis-library">
       <div class="section-title"><div><p class="eyebrow">LEARN FROM YOUR GAMES</p><h2>Game Analysis</h2><p class="subtle">Review up to three meaningful engine-estimated evaluation drops.</p></div></div>
       <div class="analysis-resource"><div><p class="eyebrow">THE 3X3 METHOD</p><p>Inspired by <a href="https://www.youtube.com/watch?v=shma5hsckww" target="_blank" rel="noopener noreferrer">How To Analyze Your Chess Games (the simple way) ↗</a></p><span>By GM Noel Studer</span></div></div>
       <section class="card">
@@ -240,9 +241,16 @@
       <p id="analysis-status" class="subtle" role="status"></p>
       <section class="card">
         <label>Saved reviews<select id="analysis-select" aria-label="Saved reviews"></select></label>
-        <p><button id="delete-review" type="button" class="button secondary" disabled>Delete selected review</button></p>
-        <div id="analysis-review"></div>
       </section>
+      </div>
+      <div id="analysis-focus" hidden>
+        <div class="analysis-focus-heading">
+          <div><button id="analysis-back" type="button" class="button secondary">← Back to games</button>
+            <h2 id="analysis-focus-title" tabindex="-1">Game review</h2></div>
+        </div>
+        <section class="card"><div id="analysis-review"></div></section>
+        <button id="delete-review" type="button" class="button secondary" disabled>Delete selected review</button>
+      </div>
     </section>
     <section id="journal-workspace" hidden>
       <div class="section-title"><div><p class="eyebrow">STUDY AND REFLECT</p><h2>Chess Journal</h2><p class="subtle">Keep ideas from your studies and connect them to your games.</p></div></div>

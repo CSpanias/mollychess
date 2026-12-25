@@ -863,6 +863,8 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertIn("I overlooked the outpost.", self.page.locator("#journal-history").inner_text())
         self.page.locator("#journal-history button").click()
         self.assertEqual(self.page.locator("#analysis-select").input_value(), "review")
+        self.assertTrue(self.page.locator("#analysis-focus").is_visible())
+        self.assertTrue(self.page.locator("#analysis-library").is_hidden())
         self.assertIn("POSITION 2 OF 2", self.page.locator(".review-heading").inner_text())
         self.page.locator("#tracker-workspace-button").click()
         with self.page.expect_download() as backup_event:
@@ -1002,6 +1004,11 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator("#analysis-workspace-button").click()
         self.page.locator("#analysis-select").select_option("review")
         self.page.wait_for_selector("#game-replay-moves")
+        self.assertTrue(self.page.locator("#analysis-library").is_hidden())
+        self.assertTrue(self.page.locator("#analysis-focus").is_visible())
+        self.assertEqual(self.page.evaluate("document.activeElement.id"), "analysis-focus-title")
+        self.assertEqual(self.page.evaluate("window.scrollY"), 0)
+        self.assertLess(self.page.locator("#game-replay-board").bounding_box()["y"], 900)
         self.assertEqual(self.page.locator("#game-replay-board .board-cell").count(), 64)
         self.assertEqual(self.page.locator("#game-replay-board button").count(), 0)
         self.assertEqual(self.page.locator(".game-move.key-move").count(), 3)
@@ -1009,6 +1016,11 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertGreater(self.page.locator("#game-replay-board").bounding_box()["width"], 400)
         self.assertGreater(self.page.locator(".game-replay-panel").bounding_box()["x"],
                            self.page.locator("#game-replay-board").bounding_box()["x"])
+        self.page.set_viewport_size({"width": 1366, "height": 768})
+        self.page.evaluate("window.scrollTo(0, 0)")
+        navigation = self.page.locator(".game-replay-navigation").bounding_box()
+        self.assertLessEqual(navigation["y"] + navigation["height"], 768)
+        self.page.set_viewport_size({"width": 1280, "height": 900})
         self.assertTrue(self.page.locator("#game-replay-first").is_disabled())
         self.page.locator("#game-replay-next").click()
         self.assertIn("white pawn", self.page.locator('#game-replay-board [data-square="e4"]').get_attribute("aria-label"))
@@ -1033,9 +1045,11 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"),
                              self.page.evaluate("document.documentElement.clientWidth"))
         self.page.once("dialog", lambda dialog: dialog.dismiss())
-        self.page.locator("#analysis-select").select_option("zero")
+        self.page.locator("#analysis-back").click()
         self.assertEqual(self.page.locator("#analysis-select").input_value(), "review")
+        self.assertTrue(self.page.locator("#analysis-focus").is_visible())
         self.page.once("dialog", lambda dialog: dialog.accept())
+        self.page.locator("#analysis-back").click()
         self.page.locator("#analysis-select").select_option("zero")
         self.page.wait_for_selector("#game-replay-moves")
         self.assertIn("No significant evaluation drops", self.page.locator(".game-review-highlights").inner_text())
@@ -1106,6 +1120,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator("#analysis-workspace-button").click()
         self.page.locator("#analysis-select").select_option("first")
         self.page.wait_for_function("typeof window.finishFirstReplay === 'function'")
+        self.page.locator("#analysis-back").click()
         self.page.locator("#analysis-select").select_option("second")
         self.page.wait_for_selector("#game-replay-moves")
         self.assertTrue(self.page.evaluate("window.firstReplaySignal.aborted"))
@@ -1389,6 +1404,9 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator("[data-recent-game]").click()
         self.page.wait_for_function("document.querySelector('#analysis-status').textContent.includes('complete')")
         self.assertEqual((requests[0]["pgn"], requests[0]["color"]), (pgn, "white"))
+        self.assertTrue(self.page.locator("#analysis-focus").is_visible())
+        self.assertTrue(self.page.locator("#analysis-library").is_hidden())
+        self.page.locator("#analysis-back").click()
         self.assertEqual(self.page.locator("[data-recent-game]").inner_text(), "Open review")
         self.assertEqual(self.saved_data()["gameReviews"][0]["sourceGame"],
                          {"platform": "chesscom", "id": chess_game["url"]})
@@ -1409,6 +1427,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.page.locator("[data-recent-game]").inner_text(), "Open review")
         self.page.locator("[data-recent-game]").click()
         self.assertEqual(len(requests), 2)
+        self.page.locator("#analysis-back").click()
         self.page.locator("#recent-platform").select_option("lichess")
         self.assertEqual(self.page.locator("#recent-username").input_value(), "alice")
         self.page.locator("[data-recent-game]").click()
@@ -1431,13 +1450,19 @@ class TrackerBrowserTests(unittest.TestCase):
         self.open_study()
         self.page.wait_for_selector('[data-field="whyPlayed"]')
         self.page.locator('[data-field="whyPlayed"]').fill("Unsaved thought")
+        self.page.once("dialog", lambda dialog: dialog.dismiss())
+        self.page.locator("#analysis-back").click()
+        self.assertEqual(self.page.locator('[data-field="whyPlayed"]').input_value(), "Unsaved thought")
+        self.page.locator("#save-review").click()
+        self.page.wait_for_function("document.querySelector('#notice').textContent === 'Game review saved locally.'")
+        self.page.locator("#analysis-back").click()
         self.page.locator("#recent-games-form button").click()
         self.page.wait_for_function("document.querySelector('#recent-status').textContent.includes('429')")
         self.assertIn("Bob", self.page.locator("#recent-game-rows").inner_text())
-        self.assertEqual(self.page.locator('[data-field="whyPlayed"]').input_value(), "Unsaved thought")
+        self.assertEqual(self.saved_data()["gameReviews"][0]["moves"][0]["whyPlayed"], "Unsaved thought")
         self.assertEqual(self.saved_data()["recentGames"]["chesscom"]["games"], [game])
-        self.page.once("dialog", lambda dialog: dialog.dismiss())
-        self.page.locator("[data-recent-game]").click()
+        self.page.locator("#analysis-select").select_option("review")
+        self.open_study()
         self.assertEqual(self.page.locator('[data-field="whyPlayed"]').input_value(), "Unsaved thought")
 
     def test_live_depth_and_activity_reset_for_each_position(self):
@@ -1746,6 +1771,8 @@ class TrackerBrowserTests(unittest.TestCase):
             ("black", list("12345678"), list("hgfedcba"), "h1", "a8"),
         ):
             with self.subTest(color=color):
+                if color == "black":
+                    self.page.locator("#analysis-back").click()
                 self.page.locator("#analysis-select").select_option(color)
                 self.open_study()
                 self.page.wait_for_selector(".explorer-board button")
@@ -1870,6 +1897,8 @@ class TrackerBrowserTests(unittest.TestCase):
         for color in ("white", "black"):
             with self.subTest(color=color):
                 mode[0] = "numeric"
+                if color == "black":
+                    self.page.locator("#analysis-back").click()
                 self.page.locator("#analysis-select").select_option(color)
                 self.open_study()
                 self.page.wait_for_selector(".explorer-board button")

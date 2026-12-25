@@ -800,11 +800,11 @@ function renderReviews(position = null) {
   closeExplorer();
   renderRecentGames();
   const reviews = state.gameReviews || [];
-  $("#analysis-select").innerHTML = '<option value="">Select a saved review</option>' +
+  $("#analysis-select").innerHTML = '<option value="" disabled>Select a saved review</option>' +
     reviews.map((review) => `<option value="${escapeHTML(review.id)}">${escapeHTML(review.white)} vs ${escapeHTML(review.black)} · ${escapeHTML(review.result)} · ${escapeHTML(review.color)}</option>`).join("");
   $("#analysis-select").value = selectedReviewId;
   const review = selectedReview();
-  $("#analysis-library").hidden = !!review;
+  $("#analysis-empty").hidden = !!review;
   $("#analysis-focus").hidden = !review;
   $("#delete-review").disabled = analysing || !review;
   if (review) $("#analysis-import").open = false;
@@ -821,8 +821,17 @@ function renderReviews(position = null) {
 }
 function focusAnalysisReview() {
   if ($("#game-analysis").hidden || !selectedReview()) return;
+  $("#analysis-menu").open = false;
+  $("#analysis-status").textContent = "";
   window.scrollTo({top: 0, behavior: "auto"});
   $("#analysis-focus-title").focus({preventScroll: true});
+}
+function fitAnalysisMenu() {
+  const menu = $("#analysis-menu");
+  if (!menu.open || $("#game-analysis").hidden) return;
+  const available = window.innerHeight - menu.getBoundingClientRect().bottom - 24;
+  menu.querySelector(".analysis-menu-panel").style.maxHeight =
+    `${Math.min(window.innerHeight * 0.75, Math.max(100, available))}px`;
 }
 function renderReviewPosition() {
   stopGameReplay();
@@ -885,6 +894,7 @@ function openWorkspace(id, position = null) {
   }
   if (!$("#game-analysis").hidden) {
     if (!canLeaveReview()) return false;
+    $("#analysis-menu").open = false;
     stopGameReplay();
     closeExplorer();
     reviewDraft = null;
@@ -1710,12 +1720,12 @@ function registerEvents() {
     if (analysing || !canLeaveReview()) { event.target.value = selectedReviewId; return; }
     selectedReviewId = event.target.value; renderReviews(); focusAnalysisReview();
   });
-  $("#analysis-back").addEventListener("click", () => {
-    if (analysing || !canLeaveReview()) return;
-    selectedReviewId = "";
-    renderReviews();
-    window.scrollTo({top: 0, behavior: "auto"});
-    $("#analysis-select").focus({preventScroll: true});
+  $("#analysis-menu").addEventListener("toggle", fitAnalysisMenu);
+  window.addEventListener("resize", fitAnalysisMenu);
+  window.addEventListener("scroll", fitAnalysisMenu, {passive: true});
+  document.addEventListener("pointerdown", (event) => {
+    const menu = $("#analysis-menu");
+    if (menu.open && !analysing && event.target instanceof Node && !menu.contains(event.target)) menu.open = false;
   });
   $("#recent-platform").addEventListener("change", (event) => {
     const platform = event.target.value;
@@ -1757,6 +1767,7 @@ function registerEvents() {
     if (!game) { $("#recent-status").textContent = "Game not found. Refresh the list."; return; }
     const review = reviewForGame(platform, game);
     if (review) {
+      if (review.id === selectedReviewId) { focusAnalysisReview(); return; }
       if (!canLeaveReview()) return;
       selectedReviewId = review.id;
       renderReviews();
@@ -1780,13 +1791,14 @@ function registerEvents() {
       selectedReviewId = "";
       renderReviews();
       notify("Game review deleted.");
-      $("#analysis-select").focus({preventScroll: true});
+      $("#analysis-menu").open = true;
     } catch (error) { notify(error.message, true); }
     finally {
       analysing = false;
       $("#game-analysis").inert = false;
       setBusy(button, false);
       button.disabled = !selectedReview();
+      if (!selectedReview()) $("#analysis-menu summary").focus({preventScroll: true});
     }
   });
   $("#analysis-settings-form").addEventListener("submit", async (event) => {
@@ -1836,11 +1848,20 @@ function registerEvents() {
     }
   });
   document.addEventListener("keydown", (event) => {
-    if (!explorer || $("#game-analysis").hidden || analysing || event.defaultPrevented ||
+    if (event.key === "Escape" && !$("#game-analysis").hidden && $("#analysis-menu").open && !document.querySelector("dialog[open]")) {
+      $("#analysis-menu").open = false;
+      $("#analysis-menu summary").focus();
+      event.preventDefault();
+      return;
+    }
+    if ($("#game-analysis").hidden || $("#analysis-menu").open || analysing || event.defaultPrevented ||
         event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing ||
         !["ArrowLeft", "ArrowRight"].includes(event.key) || document.querySelector("dialog[open]") ||
         (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])"))) return;
-    const button = $(`#position-explorer [data-explorer="${event.key === "ArrowLeft" ? "back" : "next"}"]`);
+    const button = explorer
+      ? $(`#position-explorer [data-explorer="${event.key === "ArrowLeft" ? "back" : "next"}"]`)
+      : gameReplay && $("#game-replay")
+        ? $(`#game-replay-${event.key === "ArrowLeft" ? "previous" : "next"}`) : null;
     if (!button) return;
     event.preventDefault();
     if (!button.disabled) button.click();

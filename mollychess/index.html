@@ -213,41 +213,41 @@
     </section>
     </div>
     <section id="game-analysis" hidden>
-      <div id="analysis-library">
-      <div class="section-title"><div><p class="eyebrow">LEARN FROM YOUR GAMES</p><h2>Game Analysis</h2><p class="subtle">Review up to three meaningful engine-estimated evaluation drops.</p></div></div>
-      <div class="analysis-resource"><div><p class="eyebrow">THE 3X3 METHOD</p><p>Inspired by <a href="https://www.youtube.com/watch?v=shma5hsckww" target="_blank" rel="noopener noreferrer">How To Analyze Your Chess Games (the simple way) ↗</a></p><span>By GM Noel Studer</span></div></div>
-      <section class="card">
-        <div class="card-heading"><div><p class="eyebrow">YOUR GAMES</p><h3>Recent games</h3></div></div>
-        <form id="recent-games-form" class="recent-games-form">
-          <label>Platform<select id="recent-platform"><option value="chesscom">Chess.com</option><option value="lichess">Lichess</option></select></label>
-          <label>Username<input id="recent-username" autocomplete="off" maxlength="50" pattern="[A-Za-z0-9_\-]{1,50}" required></label>
-          <button type="submit" class="button secondary">Refresh games</button>
-        </form>
-        <p class="hint">Loads up to 20 recent completed standard games. Your username is sent to the selected platform; analysis stays on this computer.</p>
-        <p id="recent-status" class="subtle" role="status"></p>
-        <p id="recent-cache" class="hint"></p>
-        <div class="table-wrap recent-games-list" tabindex="0" role="region" aria-label="Recent games"><table><thead><tr><th>Ended (UTC)</th><th>Opponent</th><th>Result</th><th>Colour</th><th>Speed</th><th></th></tr></thead><tbody id="recent-game-rows"></tbody></table></div>
-      </section>
-      <details id="analysis-import" class="card">
-        <summary><strong>Paste a PGN instead</strong></summary>
-        <form id="analysis-form" class="stack">
-          <label>Completed game PGN<textarea id="analysis-pgn" rows="7" maxlength="30000" required placeholder="Paste one completed PGN game"></textarea></label>
-          <p class="hint">Copy the full PGN from Chess.com, including moves and the result. A FEN contains only one position, not the game.</p>
-          <label>Your colour<select id="analysis-color"><option value="white">White</option><option value="black">Black</option></select></label>
-          <button type="submit" class="button primary">Analyse game</button>
-        </form>
-        <p class="hint">Analysis uses a locally installed Stockfish engine. It may take a few minutes. Only completed standard chess games are supported.</p>
-      </details>
-      <p id="analysis-status" class="subtle" role="status"></p>
-      <section class="card">
-        <label>Saved reviews<select id="analysis-select" aria-label="Saved reviews"></select></label>
-      </section>
+      <div class="analysis-focus-heading">
+        <h2 id="analysis-focus-title" tabindex="-1">Game Analysis</h2>
+        <details id="analysis-menu">
+          <summary class="button secondary">Games</summary>
+          <div class="analysis-menu-panel">
+            <label>Saved reviews<select id="analysis-select" aria-label="Saved reviews"></select></label>
+            <section class="analysis-menu-section">
+              <h3>Recent games</h3>
+              <form id="recent-games-form" class="recent-games-form">
+                <label>Platform<select id="recent-platform"><option value="chesscom">Chess.com</option><option value="lichess">Lichess</option></select></label>
+                <label>Username<input id="recent-username" autocomplete="off" maxlength="50" pattern="[A-Za-z0-9_\-]{1,50}" required></label>
+                <button type="submit" class="button secondary">Refresh games</button>
+              </form>
+              <p class="hint">Loads up to 20 recent completed standard games. Your username is sent to the selected platform; analysis stays on this computer.</p>
+              <p id="recent-status" class="subtle" role="status"></p>
+              <p id="recent-cache" class="hint"></p>
+              <div class="table-wrap recent-games-list" tabindex="0" role="region" aria-label="Recent games"><table><thead><tr><th>Ended (UTC)</th><th>Opponent</th><th>Result</th><th>Colour</th><th>Speed</th><th></th></tr></thead><tbody id="recent-game-rows"></tbody></table></div>
+            </section>
+            <details id="analysis-import" class="analysis-menu-section">
+              <summary><strong>Paste a PGN instead</strong></summary>
+              <form id="analysis-form" class="stack">
+                <label>Completed game PGN<textarea id="analysis-pgn" rows="7" maxlength="30000" required placeholder="Paste one completed PGN game"></textarea></label>
+                <p class="hint">Copy the full PGN from Chess.com, including moves and the result. A FEN contains only one position, not the game.</p>
+                <label>Your colour<select id="analysis-color"><option value="white">White</option><option value="black">Black</option></select></label>
+                <button type="submit" class="button primary">Analyse game</button>
+              </form>
+              <p class="hint">Analysis uses a locally installed Stockfish engine. It may take a few minutes. Only completed standard chess games are supported.</p>
+            </details>
+            <div class="analysis-resource"><div><p class="eyebrow">THE 3X3 METHOD</p><p>Inspired by <a href="https://www.youtube.com/watch?v=shma5hsckww" target="_blank" rel="noopener noreferrer">How To Analyze Your Chess Games (the simple way) ↗</a></p><span>By GM Noel Studer</span></div></div>
+          </div>
+        </details>
       </div>
+      <p id="analysis-status" class="subtle" role="status"></p>
+      <p id="analysis-empty" class="subtle">Choose a game from Games to start reviewing.</p>
       <div id="analysis-focus" hidden>
-        <div class="analysis-focus-heading">
-          <div><button id="analysis-back" type="button" class="button secondary">← Back to games</button>
-            <h2 id="analysis-focus-title" tabindex="-1">Game review</h2></div>
-        </div>
         <section class="card"><div id="analysis-review"></div></section>
         <button id="delete-review" type="button" class="button secondary" disabled>Delete selected review</button>
       </div>

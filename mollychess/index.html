@@ -245,23 +245,36 @@
       </div>
     </section>
     <section id="journal-workspace" hidden>
-      <div class="section-title"><div><p class="eyebrow">STUDY AND REFLECT</p><h2>Chess Journal</h2><p class="subtle">Keep ideas from your studies and connect them to your games.</p></div></div>
-      <section class="card journal-editor">
-        <div class="journal-selectors"><label>Saved notes<select id="journal-select" aria-label="Saved journal notes"></select></label>
-        <button id="journal-new" class="button secondary" type="button">New note</button></div>
-        <form id="journal-form" class="stack">
-          <div class="journal-details">
+      <div id="journal-library">
+        <div class="journal-library-heading"><div><p class="eyebrow">STUDY AND REFLECT</p><h2>Chess Journal</h2><p class="subtle">Your ideas, ready to revisit.</p></div>
+          <button id="journal-new" class="button primary" type="button">New note</button></div>
+        <div id="journal-list" class="journal-list"></div>
+      </div>
+      <div id="journal-entry" hidden>
+        <div class="journal-entry-nav"><button id="journal-back" class="button secondary" type="button">← All notes</button>
+          <button id="journal-edit" class="button secondary" type="button">Edit note</button></div>
+        <article id="journal-reading" class="journal-paper">
+          <p class="eyebrow">CHESS JOURNAL</p>
+          <h2 id="journal-reading-title" tabindex="-1"></h2>
+          <div id="journal-reading-notes" class="journal-reading-notes"></div>
+          <aside id="journal-reading-cue" class="journal-reading-cue" hidden><span>LOOK FOR IN A GAME</span><p></p></aside>
+          <details id="journal-reading-source" class="journal-extra" hidden><summary>Book or source</summary><p></p></details>
+          <details class="journal-extra"><summary>Linked game positions</summary><div id="journal-history"></div></details>
+        </article>
+        <section id="journal-editor" class="journal-paper journal-editor" hidden>
+          <p class="eyebrow">YOUR STUDY NOTE</p>
+          <form id="journal-form" class="stack">
             <label>Title<input id="journal-title" maxlength="160" required></label>
-            <div class="journal-source"><label>Book or source (optional)<input id="journal-source" maxlength="200"></label>
-            <label>Chapter (optional)<input id="journal-chapter" maxlength="100"></label></div>
-          </div>
-          <label>Study notes<textarea id="journal-notes" rows="5" maxlength="10000" required></textarea></label>
-          <label>What should I look for in a game?<textarea id="journal-cue" rows="3" maxlength="5000"></textarea></label>
-          <div class="journal-actions"><button id="journal-save" type="submit" class="button primary">Save note</button>
-          <button id="journal-delete" type="button" class="button secondary" disabled>Delete note</button></div>
-        </form>
-      </section>
-      <section class="card"><h3>Linked game positions</h3><div id="journal-history"></div></section>
+            <label>Study notes<textarea id="journal-notes" rows="5" maxlength="10000" required></textarea></label>
+            <label>What should I look for in a game?<textarea id="journal-cue" rows="3" maxlength="5000"></textarea></label>
+            <details id="journal-source-details" class="journal-extra"><summary>Book or source (optional)</summary>
+              <div class="journal-source"><label>Book or source<input id="journal-source" maxlength="200"></label>
+              <label>Chapter<input id="journal-chapter" maxlength="100"></label></div></details>
+            <div class="journal-actions"><button id="journal-save" type="submit" class="button primary">Save note</button>
+            <button id="journal-delete" type="button" class="button secondary" disabled>Delete note</button></div>
+          </form>
+        </section>
+      </div>
     </section>
     <section id="settings-workspace" hidden>
       <div class="section-title"><div><p class="eyebrow">PREFERENCES</p><h2>Settings</h2></div></div>

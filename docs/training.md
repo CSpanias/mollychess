@@ -79,7 +79,7 @@ Answer the review questions one at a time using **Previous question** and **Next
 
 ## Chess Journal
 
-Open **Chess Journal** to save a study note in your own words. Give it a title and study notes, and optionally add a book or other source, chapter, and a practical cue for what to look for in a game. The writing fields expand to fit their text. Select a saved note to edit it or see its linked game positions. Save changes before switching notes or leaving the journal.
+Open **Chess Journal** to browse your saved notes. Select a note to read it, expand its source or linked game positions, or choose **Edit note** to make changes. Choose **New note** to write an idea in your own words. Give it a title and study notes, and optionally add a book or other source, chapter, and a practical cue for what to look for in a game. The writing fields expand to fit their text. Save changes before returning to the notebook or leaving the journal.
 
 In Game Analysis, open **Link journal notes** beside a reviewed position, add a saved note, and choose **Applied**, **Missed opportunity**, or **Not sure**. Record what you noticed and select **Save review notes** to keep the link and observation. Linking is manual; the app does not decide whether you applied a concept. Open a linked position from the note's history to revisit it.
 

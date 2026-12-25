@@ -23,6 +23,7 @@ let timer = null;
 let audioContext = null;
 let selectedReviewId = "";
 let selectedJournalId = "";
+let journalView = "list";
 let reviewDraft = null;
 let reviewPositionIndex = 0;
 let gameReplay = null;
@@ -560,10 +561,26 @@ function resizeJournalFields() {
 }
 function renderJournal() {
   const entries = state.journalNotes || [], note = selectedJournal();
-  $("#journal-select").innerHTML = '<option value="">New note</option>' +
-    entries.map((item) => `<option value="${escapeHTML(item.id)}">${escapeHTML(item.title)}</option>`).join("");
-  $("#journal-select").value = selectedJournalId;
+  $("#journal-library").hidden = journalView !== "list";
+  $("#journal-entry").hidden = journalView === "list";
+  $("#journal-reading").hidden = journalView !== "read";
+  $("#journal-editor").hidden = journalView !== "edit";
+  $("#journal-edit").hidden = journalView !== "read";
+  $("#journal-list").innerHTML = entries.length ? entries.map((item) =>
+    `<button type="button" class="journal-card" data-journal-id="${escapeHTML(item.id)}">
+      <span class="journal-card-label">STUDY NOTE</span><strong>${escapeHTML(item.title)}</strong>
+      <span class="journal-card-preview">${escapeHTML(item.notes)}</span><span class="journal-card-open">Read note <span aria-hidden="true">→</span></span></button>`
+  ).join("") : '<p class="journal-empty">Your notebook is empty. Add a note to start collecting your ideas.</p>';
   for (const field of JOURNAL_FIELDS) $(`#journal-${field}`).value = note?.[field] ?? "";
+  $("#journal-source-details").open = false;
+  $("#journal-reading-title").textContent = note?.title ?? "";
+  $("#journal-reading-notes").textContent = note?.notes ?? "";
+  $("#journal-reading-cue").hidden = !note?.cue;
+  $("#journal-reading-cue p").textContent = note?.cue ?? "";
+  $("#journal-reading-source").hidden = !(note?.source || note?.chapter);
+  $("#journal-reading-source").open = false;
+  $("#journal-reading-source p").textContent = [note?.source, note?.chapter].filter(Boolean).join(" · ");
+  $("#journal-history").parentElement.open = false;
   resizeJournalFields();
   $("#journal-delete").disabled = !note;
   const history = [];
@@ -905,7 +922,7 @@ function openWorkspace(id, position = null) {
   }
   if (id === "home") renderHome();
   if (id === "analysis") renderReviews(position);
-  if (id === "journal") renderJournal();
+  if (id === "journal") { selectedJournalId = ""; journalView = "list"; renderJournal(); }
   if (id === "settings") $("#explorer-depth-setting").value = state.analysisSettings?.explorerDepth ?? DEFAULT_EXPLORER_DEPTH;
   $("#home-workspace").hidden = id !== "home";
   $("#tracker-workspace").hidden = id !== "tracker";
@@ -1647,14 +1664,31 @@ function registerEvents() {
     $(`#journal-${field}`).addEventListener("input", (event) => resizeJournalField(event.currentTarget));
   }
   window.addEventListener("resize", resizeJournalFields);
-  $("#journal-select").addEventListener("change", (event) => {
-    if (analysing || !canLeaveJournal()) { event.target.value = selectedJournalId; return; }
-    selectedJournalId = event.target.value;
+  $("#journal-list").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-journal-id]");
+    if (!button || analysing || !canLeaveJournal()) return;
+    selectedJournalId = button.dataset.journalId;
+    journalView = "read";
     renderJournal();
+    $("#journal-reading-title").focus();
   });
   $("#journal-new").addEventListener("click", () => {
     if (analysing || !canLeaveJournal()) return;
     selectedJournalId = "";
+    journalView = "edit";
+    renderJournal();
+    $("#journal-title").focus();
+  });
+  $("#journal-back").addEventListener("click", () => {
+    if (analysing || !canLeaveJournal()) return;
+    selectedJournalId = "";
+    journalView = "list";
+    renderJournal();
+    $("#journal-new").focus();
+  });
+  $("#journal-edit").addEventListener("click", () => {
+    if (analysing || !selectedJournal()) return;
+    journalView = "edit";
     renderJournal();
     $("#journal-title").focus();
   });
@@ -1674,6 +1708,7 @@ function registerEvents() {
       else next.journalNotes.unshift({id, ...values});
       await persist(next);
       selectedJournalId = id;
+      journalView = "read";
       renderJournal();
       notify("Journal note saved.");
     } catch (error) { notify(error.message, true); }
@@ -1681,6 +1716,7 @@ function registerEvents() {
       analysing = false;
       $("#journal-workspace").inert = false;
       setBusy(button, false);
+      if (journalView === "read") $("#journal-reading-title").focus();
     }
   });
   $("#journal-delete").addEventListener("click", async (event) => {
@@ -1699,6 +1735,7 @@ function registerEvents() {
       }
       await persist(next);
       selectedJournalId = "";
+      journalView = "list";
       renderJournal();
       notify("Journal note deleted.");
     } catch (error) { notify(error.message, true); }
@@ -1707,6 +1744,7 @@ function registerEvents() {
       $("#journal-workspace").inert = false;
       setBusy(button, false);
       button.disabled = !selectedJournal();
+      if (journalView === "list") $("#journal-new").focus();
     }
   });
   $("#journal-history").addEventListener("click", (event) => {
@@ -2458,7 +2496,7 @@ function registerEvents() {
       validateData(next); await persist(next); cycleNo = 1; groupNo = 0; $("#cycle-select").value = "1";
       activeUser = state.activeUser || Object.keys(state.profiles)[0] || ""; $("#username").value = activeUser;
       $("#recent-username").value = state.recentGames?.[$("#recent-platform").value]?.username || activeUser;
-      selectedReviewId = ""; selectedJournalId = ""; renderJournal(); renderReviews(); renderTraining(); renderChess(); notify("Backup restored.");
+      selectedReviewId = ""; selectedJournalId = ""; journalView = "list"; renderJournal(); renderReviews(); renderTraining(); renderChess(); notify("Backup restored.");
       autoRefreshFailure = ""; void automaticChessRefresh();
     } catch (error) { notify(error.message, true); } finally { setBusy(button, false); }
   });

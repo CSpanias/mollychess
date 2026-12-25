@@ -1547,6 +1547,102 @@ class TrackerBrowserTests(unittest.TestCase):
         moves = self.saved_data()["gameReviews"][0]["moves"]
         self.assertEqual((moves[0]["whyPlayed"], moves[1]["takeaways"]), ("First position", "Second position"))
 
+    def test_keyboard_navigation_follows_selected_game_and_engine_lines(self):
+        self.data["gameReviews"] = [game_review("review", "A")]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+
+        def stream(route):
+            payload = route.request.post_data_json
+            lines = [
+                ("d2d4", ["d2d4", "d7d5", "c2c4"], "1. d4 d5 2. c4"),
+                ("g1f3", ["g1f3", "d7d5"], "1. Nf3 d5"),
+                ("c2c4", ["c2c4", "e7e5"], "1. c4 e5"),
+            ]
+            records = [
+                {"index": i, "depth": 16, "move": move, "moves": moves, "line": line,
+                 "description": f"Option {i}", "cp": 25, "mate": None}
+                for i, (move, moves, line) in enumerate(lines, 1)
+            ]
+            if not payload["moves"]:
+                records.extend([
+                    {"type": "played", "depth": 16, "move": "e2e4", "moves": ["e2e4", "c7c5", "g1f3"],
+                     "line": "1. e4 c5 2. Nf3", "cp": 10, "mate": None},
+                    {"type": "after", "depth": 16, "cp": 5, "mate": None},
+                ])
+            records.append({"complete": True, "depth": 16})
+            route.fulfill(status=200, content_type="application/x-ndjson",
+                          body="".join(json.dumps(item) + "\n" for item in records))
+
+        def expect_history(value):
+            self.page.wait_for_function(
+                "(value) => document.querySelector('.explorer-history').textContent === value", arg=value)
+
+        self.page.route("**/api/stream-position", stream)
+        self.page.locator("#analysis-workspace-button").click()
+        self.page.locator("#analysis-select").select_option("review")
+        self.open_study()
+        self.page.wait_for_function("document.querySelector('.game-continuation-line').textContent === '1. e4 e5'")
+        self.page.locator('[data-explorer="game"]').click()
+        expect_history("Exploring: e4")
+        self.page.keyboard.press("ArrowRight")
+        expect_history("Exploring: e4 e5")
+        self.page.keyboard.press("ArrowLeft")
+        expect_history("Exploring: e4")
+        self.page.keyboard.press("ArrowLeft")
+        expect_history("Starting position")
+        self.page.keyboard.press("ArrowRight")
+        expect_history("Exploring: e4")
+        self.page.locator('[data-explorer="reset"]').click()
+        expect_history("Starting position")
+        self.page.locator('[data-explorer="reveal"]').click()
+        self.page.wait_for_function("document.querySelector('.explorer-status').textContent === 'Analysis complete'")
+
+        for index, first, second in ((1, "d4", "d5"), (2, "Nf3", "d5"), (3, "c4", "e5")):
+            with self.subTest(line=index):
+                self.page.locator(f'[data-line="{index}"] [data-explorer-line]').click()
+                self.page.keyboard.press("ArrowRight")
+                expect_history(f"Exploring: {first}")
+                self.page.keyboard.press("ArrowRight")
+                expect_history(f"Exploring: {first} {second}")
+                self.page.keyboard.press("ArrowLeft")
+                expect_history(f"Exploring: {first}")
+                self.page.keyboard.press("ArrowRight")
+                expect_history(f"Exploring: {first} {second}")
+                self.page.locator('[data-explorer="reset"]').click()
+                expect_history("Starting position")
+                self.page.wait_for_function("document.querySelector('.explorer-status').textContent === 'Analysis complete'")
+
+        self.page.locator(".played-result summary").click()
+        self.page.locator('[data-explorer="played-line"]').click()
+        self.page.keyboard.press("ArrowRight")
+        expect_history("Exploring: e4")
+        self.page.keyboard.press("ArrowRight")
+        expect_history("Exploring: e4 c5")
+        self.page.keyboard.press("ArrowLeft")
+        expect_history("Exploring: e4")
+        self.page.keyboard.press("ArrowRight")
+        expect_history("Exploring: e4 c5")
+        note = self.page.locator('[data-field="whyPlayed"]')
+        note.fill("abc")
+        note.press("ArrowLeft")
+        self.assertEqual(note.evaluate("(element) => element.selectionStart"), 2)
+        expect_history("Exploring: e4 c5")
+
+        self.page.locator('[data-explorer="reset"]').click()
+        expect_history("Starting position")
+        self.page.wait_for_function("document.querySelector('.explorer-status').textContent === 'Analysis complete'")
+        self.page.locator('[data-line="1"] summary').click()
+        self.page.get_by_role("button", name="Play through d5").click()
+        expect_history("Exploring: d4 d5")
+        self.page.keyboard.press("ArrowLeft")
+        expect_history("Exploring: d4")
+        self.page.keyboard.press("ArrowRight")
+        expect_history("Exploring: d4 d5")
+        self.page.keyboard.press("ArrowRight")
+        expect_history("Exploring: d4 d5 c4")
+
     def test_compare_game_and_played_move_engine_continuations(self):
         self.data["gameReviews"] = [game_review("review", "A")]
         write_json(Handler.data_path, self.data)

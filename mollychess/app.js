@@ -420,7 +420,6 @@ async function loadExplorerPosition(move, history, variation = []) {
     current.selected = "";
     current.history = move ? [...history, {fen: position.fen, san: position.san, uci: move}] : history;
     current.variation = variation;
-    if (!variation.length) current.choice = "";
     renderExplorerPosition();
     if (position.result) {
       explorerStatus("This position has ended.");
@@ -527,7 +526,7 @@ async function loadExplorerPosition(move, history, variation = []) {
 function startExplorer(index) {
   closeExplorer();
   const review = selectedReview(), move = review.moves[index];
-  explorer = {index, position: null, selected: "", revealed: false, variation: [], choice: "",
+  explorer = {index, position: null, selected: "", revealed: false, variation: [], choice: "", lineAnchor: null,
     history: [{fen: move.fen, san: ""}], controller: null, gameController: null};
   loadExplorerPosition(null, explorer.history);
   if (Number.isInteger(move.ply)) loadGameContinuation(explorer, review, move);
@@ -845,7 +844,7 @@ function renderReviewPosition() {
     <p class="played-change" hidden></p>
     <div class="game-continuation"><strong>Game continuation</strong><p class="game-continuation-line">${Number.isInteger(move.ply) ? "Loading…" : "Unavailable for this saved review."}</p></div>
     <button type="button" class="button secondary" data-explorer="game" ${Number.isInteger(move.ply) ? "" : "disabled"}>See what happened</button>
-    <p class="hint">Play the game continuation, try your own moves, or explore Stockfish's suggestions.</p>
+    <p class="hint">Play the game continuation, try your own moves, or explore Stockfish's suggestions. Use the left and right arrow keys to follow a selected line.</p>
     <button type="button" class="button primary" data-explorer="reveal">Reveal suggestions</button>
     <div class="explorer-activity"><span class="explorer-status" role="status"></span>
     <span class="explorer-depth" aria-live="off"></span><progress class="explorer-progress" aria-label="Stockfish analysis in progress" hidden></progress></div>
@@ -856,7 +855,7 @@ function renderReviewPosition() {
     <div class="explorer-lines">${[1, 2, 3].map((n) => `<div class="explorer-line" data-line="${n}" hidden>
       <button type="button" data-explorer-line><span>${n === 1 ? "Stockfish's top choice" : "Another option"}</span><strong></strong><span class="line-evaluation"></span><span class="line-comparison"></span></button>
       <details><summary>Full line</summary><p class="line-notation"></p></details></div>`).join("")}</div>
-    <p class="hint">Evaluations and differences are estimates from your perspective; a positive score favours you. M5 means mate in five moves, not a pawn score. Comparisons use matching search depths. Select a line, then use Next move.</p>
+    <p class="hint">Evaluations and differences are estimates from your perspective; a positive score favours you. M5 means mate in five moves, not a pawn score. Comparisons use matching search depths.</p>
     <div class="explorer-controls"><button type="button" class="button secondary" data-explorer="restart">Restart engine</button>
     <button type="button" class="button secondary" data-explorer="stop">Stop engine</button></div></div></div></div></section></article>`;
   renderStudyLinks();
@@ -1820,6 +1819,16 @@ function registerEvents() {
       if (link) link.outcome = input.value;
     }
   });
+  document.addEventListener("keydown", (event) => {
+    if (!explorer || $("#game-analysis").hidden || analysing || event.defaultPrevented ||
+        event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing ||
+        !["ArrowLeft", "ArrowRight"].includes(event.key) || document.querySelector("dialog[open]") ||
+        (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])"))) return;
+    const button = $(`#position-explorer [data-explorer="${event.key === "ArrowLeft" ? "back" : "next"}"]`);
+    if (!button) return;
+    event.preventDefault();
+    if (!button.disabled) button.click();
+  });
   $("#analysis-review").addEventListener("click", async (event) => {
     if (analysing) return;
     const gameIndex = event.target.closest("[data-game-index]");
@@ -1896,7 +1905,7 @@ function registerEvents() {
         explorer.revealed = !explorer.revealed;
         panel.querySelector(".explorer-suggestions").hidden = !explorer.revealed;
         event.target.textContent = explorer.revealed ? "Hide suggestions" : "Reveal suggestions";
-        loadExplorerPosition(null, explorer.history);
+        loadExplorerPosition(null, explorer.history, explorer.variation);
         return;
       }
       if (action === "game") {
@@ -1918,6 +1927,7 @@ function registerEvents() {
           }
           if (explorer === current && !controller.signal.aborted && game.moves.length) {
             current.choice = "Original game";
+            current.lineAnchor = 0;
             loadExplorerPosition(game.moves[0], current.history.slice(0, 1), game.moves.slice(1));
           }
         } catch (error) {
@@ -1930,6 +1940,7 @@ function registerEvents() {
       if (action === "played-line" && explorer.position) {
         explorer.variation = JSON.parse(event.target.dataset.variation);
         explorer.choice = "Stockfish continuation for your move";
+        explorer.lineAnchor = explorer.history.length - 1;
         explorer.selected = "";
         renderExplorerPosition();
         return;
@@ -1939,6 +1950,7 @@ function registerEvents() {
         const remaining = JSON.parse(event.target.dataset.remaining);
         const line = event.target.closest(".explorer-line");
         explorer.choice = line ? line.querySelector("strong").textContent : "Stockfish continuation for your move";
+        explorer.lineAnchor = explorer.history.length - 1;
         loadExplorerPosition(null, [...explorer.history, ...moves], remaining);
         return;
       }
@@ -1964,13 +1976,18 @@ function registerEvents() {
       }
       if (action === "back" || action === "reset") {
         const history = action === "back" ? explorer.history.slice(0, -1) : explorer.history.slice(0, 1);
-        loadExplorerPosition(null, history);
+        const withinLine = action === "back" && explorer.lineAnchor !== null &&
+          explorer.history.length - 1 > explorer.lineAnchor;
+        const variation = withinLine ? [explorer.history[explorer.history.length - 1].uci, ...explorer.variation] : [];
+        if (!withinLine) { explorer.choice = ""; explorer.lineAnchor = null; }
+        loadExplorerPosition(null, history, variation);
         return;
       }
       const line = event.target.closest("[data-explorer-line]");
       if (line && explorer.position) {
         explorer.variation = JSON.parse(line.dataset.variation);
         explorer.choice = line.querySelector("strong").textContent;
+        explorer.lineAnchor = explorer.history.length - 1;
         explorer.selected = "";
         renderExplorerPosition();
         return;
@@ -1986,6 +2003,8 @@ function registerEvents() {
           move = candidates.find((candidate) => candidate[4] === promotion.trim().toLowerCase());
           if (!move) { explorerStatus("Choose q, r, b, or n for promotion.", true); return; }
         }
+        explorer.choice = "";
+        explorer.lineAnchor = null;
         loadExplorerPosition(move, explorer.history);
       } else {
         explorer.selected = explorer.position.moves.some((move) => move.startsWith(square)) ? square : "";

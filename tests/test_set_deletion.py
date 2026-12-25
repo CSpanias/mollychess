@@ -6,6 +6,7 @@ import unittest
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
+import chess
 from openpyxl import load_workbook
 
 try:
@@ -86,6 +87,9 @@ class TrackerBrowserTests(unittest.TestCase):
 
     def saved_data(self):
         return read_data(Handler.data_path)[0]
+
+    def open_study(self):
+        self.page.locator('#game-replay [data-open-study="0"]').first.click()
 
     def confirm(self, accept):
         messages = []
@@ -740,6 +744,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator("#analysis-workspace-button").click()
         self.assertTrue(self.page.locator("#delete-review").is_disabled())
         self.page.locator("#analysis-select").select_option("first")
+        self.open_study()
         self.page.locator('[data-field="whyPlayed"]').fill("Unsaved note")
         messages = []
         self.page.once("dialog", lambda dialog: (messages.append(dialog.message), dialog.dismiss()))
@@ -775,6 +780,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.wait_for_selector("#set-select option", state="attached")
         self.page.locator("#analysis-workspace-button").click()
         self.page.locator("#analysis-select").select_option("first")
+        self.open_study()
         self.page.locator('[data-field="whyPlayed"]').fill("Unsaved note")
         changed = copy.deepcopy(self.data)
         changed["gameReviews"][0]["moves"][0]["whyPlayed"] = "Newer saved note"
@@ -828,6 +834,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(note["source"], "A chess book")
         self.page.locator("#analysis-workspace-button").click()
         self.page.locator("#analysis-select").select_option("review")
+        self.open_study()
         self.page.locator('[data-position="next"]').click()
         self.page.locator(".review-study summary").first.click()
         self.page.locator("[data-study-add]").click()
@@ -974,6 +981,141 @@ class TrackerBrowserTests(unittest.TestCase):
         data["journalNotes"].append(copy.deepcopy(data["journalNotes"][0]))
         self.assertIn("invalid journal notes", self.page.evaluate(validate, data))
 
+    def test_full_game_replay_flags_moves_and_preserves_draft(self):
+        review = game_review("review", "Alice")
+        review["pgn"] = "1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 1-0"
+        board = chess.Board()
+        selected = []
+        for san in ("e4", "e5", "Nf3", "Nc6", "Bc4", "Nf6"):
+            if board.turn == chess.WHITE:
+                move = copy.deepcopy(review["moves"][0])
+                move.update(ply=board.ply() + 1, fen=board.fen(),
+                            moveNumber=board.fullmove_number, played=san)
+                selected.append(move)
+            board.push_san(san)
+        review["moves"] = selected
+        self.data["gameReviews"] = [review, {**game_review("zero", "Carol"), "moves": []}]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.set_viewport_size({"width": 1280, "height": 900})
+        self.page.locator("#analysis-workspace-button").click()
+        self.page.locator("#analysis-select").select_option("review")
+        self.page.wait_for_selector("#game-replay-moves")
+        self.assertEqual(self.page.locator("#game-replay-board .board-cell").count(), 64)
+        self.assertEqual(self.page.locator("#game-replay-board button").count(), 0)
+        self.assertEqual(self.page.locator(".game-move.key-move").count(), 3)
+        self.assertEqual(self.page.locator(".game-move-flag").all_text_contents(), ["1", "2", "3"])
+        self.assertGreater(self.page.locator("#game-replay-board").bounding_box()["width"], 400)
+        self.assertGreater(self.page.locator(".game-replay-panel").bounding_box()["x"],
+                           self.page.locator("#game-replay-board").bounding_box()["x"])
+        self.assertTrue(self.page.locator("#game-replay-first").is_disabled())
+        self.page.locator("#game-replay-next").click()
+        self.assertIn("white pawn", self.page.locator('#game-replay-board [data-square="e4"]').get_attribute("aria-label"))
+        self.page.locator('[data-game-index="3"]').click()
+        self.assertIn("2. Nf3", self.page.locator("#game-replay-current").inner_text())
+        self.assertIn("white knight", self.page.locator('#game-replay-board [data-square="f3"]').get_attribute("aria-label"))
+        self.page.get_by_role("button", name="Study this position").click()
+        self.assertIn("POSITION 2 OF 3", self.page.locator(".review-heading").inner_text())
+        self.page.locator('[data-field="whyPlayed"]').fill("Unsaved replay note")
+        self.page.locator("[data-return-game]").click()
+        self.assertIn("2. Nf3", self.page.locator("#game-replay-current").inner_text())
+        self.page.get_by_role("button", name="Study this position").click()
+        self.assertEqual(self.page.locator('[data-field="whyPlayed"]').input_value(), "Unsaved replay note")
+        self.page.locator("[data-return-game]").click()
+        self.page.locator("#game-replay-last").click()
+        self.assertIn("3... Nf6", self.page.locator("#game-replay-current").inner_text())
+        self.assertTrue(self.page.locator("#game-replay-next").is_disabled())
+        self.page.locator('[data-open-study="0"]').click()
+        self.page.locator("[data-return-game]").click()
+        self.assertIn("3... Nf6", self.page.locator("#game-replay-current").inner_text())
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"),
+                             self.page.evaluate("document.documentElement.clientWidth"))
+        self.page.once("dialog", lambda dialog: dialog.dismiss())
+        self.page.locator("#analysis-select").select_option("zero")
+        self.assertEqual(self.page.locator("#analysis-select").input_value(), "review")
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        self.page.locator("#analysis-select").select_option("zero")
+        self.page.wait_for_selector("#game-replay-moves")
+        self.assertIn("No significant evaluation drops", self.page.locator(".game-review-highlights").inner_text())
+        self.page.locator("#game-replay-next").click()
+        self.assertIn("1. e4", self.page.locator("#game-replay-current").inner_text())
+
+    def test_replay_custom_black_start_and_unmatched_study_position(self):
+        review = game_review("custom", "Alice")
+        fen = "7k/8/8/8/8/8/P7/7K b - - 0 42"
+        review.update(color="black", pgn=f'[SetUp "1"]\n[FEN "{fen}"]\n[Result "1-0"]\n\n42... Kg8 43. a4 1-0')
+        review["moves"][0].update(ply=84, fen=fen, moveNumber=42, played="Kh7")
+        self.data["gameReviews"] = [review]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.locator("#analysis-workspace-button").click()
+        self.page.locator("#analysis-select").select_option("custom")
+        self.page.wait_for_selector("#game-replay-moves")
+        self.assertEqual(self.page.locator("#game-replay-board .board-cell").first.get_attribute("data-square"), "h1")
+        self.assertEqual(self.page.locator(".game-move.key-move").count(), 0)
+        self.assertIn("could not be matched", self.page.locator(".game-review-highlights").inner_text())
+        self.page.locator("#game-replay-next").click()
+        self.assertIn("42... Kg8", self.page.locator("#game-replay-current").inner_text())
+        self.page.locator("#game-replay-next").click()
+        self.assertIn("43. a4", self.page.locator("#game-replay-current").inner_text())
+        self.open_study()
+        self.assertIn("POSITION 1 OF 1", self.page.locator(".review-heading").inner_text())
+
+    def test_replay_error_can_be_retried(self):
+        self.data["gameReviews"] = [game_review("review", "Alice")]
+        write_json(Handler.data_path, self.data)
+        attempts = []
+        def replay(route):
+            attempts.append(True)
+            if len(attempts) == 1:
+                route.fulfill(status=400, json={"error": "Replay unavailable"})
+            else:
+                route.continue_()
+        self.page.route("**/api/game-replay", replay)
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.locator("#analysis-workspace-button").click()
+        self.page.locator("#analysis-select").select_option("review")
+        self.assertIn("Replay unavailable", self.page.locator("#game-replay [role=alert]").inner_text())
+        self.page.locator("[data-retry-game]").click()
+        self.page.wait_for_selector("#game-replay-moves")
+        self.assertEqual(len(attempts), 2)
+
+    def test_switching_reviews_ignores_a_stale_replay_response(self):
+        first = game_review("first", "Alice")
+        second = game_review("second", "Carol")
+        second["pgn"] = "1. d4 d5 1-0"
+        second["moves"] = []
+        self.data["gameReviews"] = [first, second]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.evaluate("""() => {
+          const original = window.fetch.bind(window);
+          window.fetch = (url, options) => {
+            if (url === "/api/game-replay" && JSON.parse(options.body).pgn.includes("e4")) {
+              window.firstReplaySignal = options.signal;
+              return new Promise(resolve => { window.finishFirstReplay = resolve; });
+            }
+            return original(url, options);
+          };
+        }""")
+        self.page.locator("#analysis-workspace-button").click()
+        self.page.locator("#analysis-select").select_option("first")
+        self.page.wait_for_function("typeof window.finishFirstReplay === 'function'")
+        self.page.locator("#analysis-select").select_option("second")
+        self.page.wait_for_selector("#game-replay-moves")
+        self.assertTrue(self.page.evaluate("window.firstReplaySignal.aborted"))
+        self.page.evaluate("""() => window.finishFirstReplay({
+          ok: true, json: async () => { window.staleReplayRead = true; return {initialFen: '', moves: []}; }
+        })""")
+        self.page.wait_for_function("window.staleReplayRead === true")
+        self.assertIn("Carol vs B", self.page.locator("#game-replay .review-heading").inner_text())
+        self.assertEqual(self.page.locator(".game-move").all_text_contents(), ["d4", "d5"])
+
     def test_analyze_and_save_game_review_without_affecting_training(self):
         response = {
             "pgn": '[Result "1-0"]\n\n1. e4 e5 1-0',
@@ -991,12 +1133,14 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator("#analysis-pgn").fill(response["pgn"])
         self.page.locator("#analysis-form button").click()
         self.page.wait_for_function("document.querySelector('#analysis-status').textContent.includes('complete')")
+        self.open_study()
         self.page.wait_for_selector(".explorer-board button")
         self.assertEqual(self.page.locator(".explorer-board button").count(), 64)
         self.assertEqual(self.saved_data()["sets"], self.data["sets"])
         self.page.locator("#home-workspace-button").click()
         self.assertTrue(self.page.locator("#home-workspace").is_visible())
         self.page.locator("#analysis-workspace-button").click()
+        self.open_study()
         self.page.locator('[data-question="next"]').click()
         self.page.locator('[data-question="next"]').click()
         self.page.locator('[data-field="takeaways"]').fill("Check the opponent's threats first.")
@@ -1065,6 +1209,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator("#analysis-workspace-button").click()
         review_id = self.saved_data()["gameReviews"][0]["id"]
         self.page.locator("#analysis-select").select_option(review_id)
+        self.open_study()
         self.assertEqual(self.page.locator('[data-field="whyBetter"]').input_value(), "It keeps the centre.")
         self.assertEqual(self.page.locator('[data-field="takeaways"]').input_value(), "Check the opponent's threats first.")
         self.page.wait_for_selector(".explorer-board button")
@@ -1283,6 +1428,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.wait_for_selector("#set-select option", state="attached")
         self.page.locator("#analysis-workspace-button").click()
         self.page.locator("#analysis-select").select_option("review")
+        self.open_study()
         self.page.wait_for_selector('[data-field="whyPlayed"]')
         self.page.locator('[data-field="whyPlayed"]').fill("Unsaved thought")
         self.page.locator("#recent-games-form button").click()
@@ -1308,6 +1454,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.wait_for_selector("#set-select option", state="attached")
         self.page.locator("#analysis-workspace-button").click()
         self.page.locator("#analysis-select").select_option("review")
+        self.open_study()
         self.page.evaluate("""() => {
           const original = window.fetch.bind(window);
           window.fetch = (url, options) => {
@@ -1362,6 +1509,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.wait_for_selector("#set-select option", state="attached")
         self.page.locator("#analysis-workspace-button").click()
         self.page.locator("#analysis-select").select_option("review")
+        self.open_study()
         self.page.wait_for_selector(".explorer-board button")
         self.assertGreater(self.page.locator(".explorer-board").bounding_box()["width"], 320)
         notes = self.page.locator(".review-notes").bounding_box()
@@ -1406,6 +1554,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.wait_for_selector("#set-select option", state="attached")
         self.page.locator("#analysis-workspace-button").click()
         self.page.locator("#analysis-select").select_option("review")
+        self.open_study()
 
         def stream(route):
             payload = route.request.post_data_json
@@ -1478,6 +1627,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator("#analysis-form button").click()
         self.page.wait_for_function("document.querySelector('#analysis-status').textContent.includes('complete')")
         self.assertEqual(requests[0]["depth"], 18)
+        self.page.wait_for_selector(".game-review-highlights")
         self.assertIn("No significant evaluation drops found at depth 18", self.page.locator("#analysis-review").inner_text())
         self.assertEqual(self.saved_data()["gameReviews"][0]["moves"], [])
         self.assertTrue(self.page.locator("#delete-review").is_enabled())
@@ -1501,6 +1651,7 @@ class TrackerBrowserTests(unittest.TestCase):
         ):
             with self.subTest(color=color):
                 self.page.locator("#analysis-select").select_option(color)
+                self.open_study()
                 self.page.wait_for_selector(".explorer-board button")
                 for width in (1280, 390):
                     self.page.set_viewport_size({"width": width, "height": 844})
@@ -1556,6 +1707,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.route("**/api/stream-position", line)
         self.page.locator("#analysis-workspace-button").click()
         self.page.locator("#analysis-select").select_option("review")
+        self.open_study()
         self.page.wait_for_selector(".explorer-board button")
         self.page.locator('[data-explorer="reveal"]').click()
         self.page.wait_for_function("document.querySelector('.explorer-status').textContent === 'Analysis complete'")
@@ -1623,6 +1775,7 @@ class TrackerBrowserTests(unittest.TestCase):
             with self.subTest(color=color):
                 mode[0] = "numeric"
                 self.page.locator("#analysis-select").select_option(color)
+                self.open_study()
                 self.page.wait_for_selector(".explorer-board button")
                 self.assertFalse(self.page.locator(".explorer-suggestions").is_visible())
                 self.assertTrue(self.page.locator(".played-rank").is_hidden())

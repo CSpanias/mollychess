@@ -13,11 +13,40 @@ import chess
 import chess.engine
 from openpyxl import load_workbook
 
-from mollychess.server import Handler, analyse_game, default_data_path, exploration_position, export_workbook, game_continuation, import_puzzle, main, review_candidate, score_details, stream_position
+from mollychess.server import Handler, analyse_game, default_data_path, exploration_position, export_workbook, game_continuation, game_replay, import_puzzle, main, review_candidate, score_details, stream_position
 
 
 class AnalysisTests(unittest.TestCase):
     pgn = '[White "A"]\n[Black "B"]\n[Result "1-0"]\n\n1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0'
+
+    def test_game_replay_contains_each_position_and_move(self):
+        replay = game_replay(self.pgn)
+        self.assertEqual(replay["initialFen"], chess.STARTING_FEN)
+        self.assertEqual([move["san"] for move in replay["moves"]],
+                         ["e4", "e5", "Qh5", "Nc6", "Bc4", "Nf6", "Qxf7#"])
+        board = chess.Board()
+        for index, move in enumerate(replay["moves"]):
+            self.assertEqual(move["ply"], index + 1)
+            self.assertEqual(move["before"], board.fen())
+            self.assertEqual(move["color"], "white" if board.turn else "black")
+            board.push_san(move["san"])
+            self.assertEqual(move["fen"], board.fen())
+
+    def test_game_replay_custom_black_start(self):
+        fen = "7k/8/8/8/8/8/P7/7K b - - 0 42"
+        replay = game_replay(f'[SetUp "1"]\n[FEN "{fen}"]\n[Result "1-0"]\n\n42... Kg8 43. a4 1-0')
+        self.assertEqual(replay["initialFen"], fen)
+        self.assertEqual([(m["ply"], m["moveNumber"], m["color"], m["san"]) for m in replay["moves"]],
+                         [(84, 42, "black", "Kg8"), (85, 43, "white", "a4")])
+        self.assertEqual(replay["moves"][1]["before"], replay["moves"][0]["fen"])
+
+    def test_game_replay_rejects_bad_games(self):
+        for pgn in ("", "1. e4 e5 *", self.pgn + "\n\n" + self.pgn,
+                    '[Variant "Chess960"]\n[Result "1-0"]\n\n1. e4 1-0',
+                    '[SetUp "1"]\n[FEN "8/8/8/8/8/8/P7/7K w - - 0 1"]\n[Result "1-0"]\n\n1. a4 1-0',
+                    '[Result "1-0"]\n\n1. e4 e5 2. Qz9 1-0'):
+            with self.subTest(pgn=pgn), self.assertRaises(ValueError):
+                game_replay(pgn)
 
     def test_ranks_only_selected_player_moves_using_same_position(self):
         depths = []
@@ -525,6 +554,14 @@ class ServerTests(unittest.TestCase):
             with self.subTest(path=path), urllib.request.urlopen(self.base + path) as response:
                 self.assertEqual(response.headers.get_content_type(), content_type)
                 self.assertGreater(len(response.read()), 0)
+
+    def test_game_replay_endpoint_reports_results_and_errors(self):
+        with self.post("/api/game-replay", {"pgn": "1. e4 e5 1-0"}) as response:
+            self.assertEqual([move["san"] for move in json.load(response)["moves"]], ["e4", "e5"])
+        with self.assertRaises(urllib.error.HTTPError) as rejected:
+            self.post("/api/game-replay", {"pgn": "1. e4 *"})
+        self.assertEqual(rejected.exception.code, 400)
+        self.assertIn("completed", json.load(rejected.exception)["error"])
 
     def test_save_reload_and_conflicting_updates(self):
         with urllib.request.urlopen(self.base + "/api/data") as response:

@@ -25,6 +25,9 @@ let selectedReviewId = "";
 let selectedJournalId = "";
 let reviewDraft = null;
 let reviewPositionIndex = 0;
+let gameReplay = null;
+let gameReplayIndex = 0;
+let gameReplayController = null;
 let analysing = false;
 let explorer = null;
 let puzzle = null;
@@ -247,7 +250,7 @@ function closeExplorer() {
     explorer = null;
   }
 }
-function explorerBoard(position, color, selected, preview) {
+function explorerBoard(position, color, selected, preview, readOnly = false) {
   const symbols = {k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟"};
   const rows = position.fen.split(" ")[0].split("/").map((rank) => [...rank].flatMap((piece) =>
     /\d/.test(piece) ? Array(Number(piece)).fill("") : [piece]));
@@ -261,9 +264,12 @@ function explorerBoard(position, color, selected, preview) {
     const rankLabel = file === 0 ? `<span class="board-coordinate board-rank" aria-hidden="true">${8 - r}</span>` : "";
     const fileLabel = rank === 7 ? `<span class="board-coordinate board-file" aria-hidden="true">${"abcdefgh"[f]}</span>` : "";
     const pieceMarkup = piece ? `<span class="chess-piece ${piece === piece.toUpperCase() ? "white-piece" : "black-piece"}" aria-hidden="true">${symbols[piece.toLowerCase()]}</span>` : "";
-    squares.push(`<button type="button" class="${(rank + file) % 2 ? "dark" : "light"}${selected === square ? " selected" : ""}${target ? " target" : ""}${suggested ? " suggested" : ""}" data-square="${square}" aria-label="${label}" aria-pressed="${selected === square}">${pieceMarkup}${rankLabel}${fileLabel}</button>`);
+    const classes = `${(rank + file) % 2 ? "dark" : "light"}${selected === square ? " selected" : ""}${target ? " target" : ""}${suggested ? " suggested" : ""}`;
+    squares.push(readOnly
+      ? `<span class="board-cell ${classes}" data-square="${square}" role="img" aria-label="${label}">${pieceMarkup}${rankLabel}${fileLabel}</span>`
+      : `<button type="button" class="${classes}" data-square="${square}" aria-label="${label}" aria-pressed="${selected === square}">${pieceMarkup}${rankLabel}${fileLabel}</button>`);
   }
-  return `<div class="explorer-board" aria-label="Interactive chessboard">${squares.join("")}</div>`;
+  return `<div class="explorer-board" role="group" aria-label="${readOnly ? "Game position" : "Interactive chessboard"}">${squares.join("")}</div>`;
 }
 function renderExplorerPosition() {
   const panel = $("#position-explorer"), position = explorer.position;
@@ -690,7 +696,108 @@ async function fetchRecentGames(platform, user, progress) {
   }
   return {games, skipped};
 }
-function renderReviews(position = 0) {
+function stopGameReplay() {
+  gameReplayController?.abort();
+  gameReplayController = null;
+}
+function replayStudyIndexes() {
+  if (!gameReplay) return [];
+  return reviewDraft.map((study) => gameReplay.moves.findIndex((move) =>
+    move.ply === study.ply && move.before === study.fen && move.san === study.played));
+}
+function renderGameReplaySelection() {
+  const review = selectedReview(), move = gameReplay.moves[gameReplayIndex - 1];
+  const fen = move ? move.fen : gameReplay.initialFen;
+  $("#game-replay-board").innerHTML = explorerBoard({fen, moves: []}, review.color, "", "", true);
+  $("#game-replay-current").textContent = move
+    ? `After ${move.moveNumber}${move.color === "black" ? "..." : "."} ${move.san}${gameReplayIndex === gameReplay.moves.length ? ` · ${review.result}` : ""}`
+    : "Starting position";
+  const studyIndex = replayStudyIndexes().indexOf(gameReplayIndex - 1);
+  $("#game-replay-selected-study").innerHTML = move && studyIndex >= 0
+    ? `<button type="button" class="button secondary" data-open-study="${studyIndex}">Study this position</button>` : "";
+  for (const button of $("#game-replay-moves").querySelectorAll("[data-game-index]")) {
+    const active = Number(button.dataset.gameIndex) === gameReplayIndex;
+    button.classList.toggle("active", active);
+    if (active) button.setAttribute("aria-current", "step"); else button.removeAttribute("aria-current");
+  }
+  $("#game-replay-first").disabled = gameReplayIndex === 0;
+  $("#game-replay-previous").disabled = gameReplayIndex === 0;
+  $("#game-replay-next").disabled = gameReplayIndex === gameReplay.moves.length;
+  $("#game-replay-last").disabled = gameReplayIndex === gameReplay.moves.length;
+}
+function renderGameReplayContent() {
+  const review = selectedReview(), indexes = replayStudyIndexes();
+  const flags = new Map(indexes.flatMap((index, study) => index < 0 ? [] : [[index, study]]));
+  const rows = [];
+  for (const [index, move] of gameReplay.moves.entries()) {
+    let row = rows.at(-1);
+    if (!row || row.number !== move.moveNumber) {
+      row = {number: move.moveNumber, white: "", black: ""};
+      rows.push(row);
+    }
+    const study = flags.get(index);
+    const label = `${move.moveNumber}${move.color === "black" ? "..." : "."} ${move.san}`;
+    row[move.color] = `<button type="button" class="game-move${study === undefined ? "" : " key-move"}" data-game-index="${index + 1}" aria-label="${escapeHTML(label)}${study === undefined ? "" : `, study position ${study + 1}`}">${escapeHTML(move.san)}${study === undefined ? "" : `<span class="game-move-flag">${study + 1}</span>`}</button>`;
+  }
+  const highlights = reviewDraft.map((study, index) =>
+    `<button type="button" class="study-position-button" data-open-study="${index}"><span>${index + 1}</span> ${escapeHTML(study.moveNumber)}${review.color === "black" ? "..." : "."} ${escapeHTML(study.played)}</button>`).join("");
+  const top = review.color === "white" ? review.black : review.white;
+  const bottom = review.color === "white" ? review.white : review.black;
+  $("#game-replay-content").innerHTML = `<div class="game-replay-layout">
+    <div class="game-replay-main"><p class="game-player">${escapeHTML(top)}</p>
+      <div id="game-replay-board"></div><p class="game-player">${escapeHTML(bottom)} <span class="muted">(you)</span></p>
+      <div class="game-replay-navigation">
+        <button type="button" class="button secondary" id="game-replay-first" data-game-navigation="first" aria-label="First position">|◀</button>
+        <button type="button" class="button secondary" id="game-replay-previous" data-game-navigation="previous" aria-label="Previous move">◀</button>
+        <span id="game-replay-current" role="status"></span>
+        <button type="button" class="button secondary" id="game-replay-next" data-game-navigation="next" aria-label="Next move">▶</button>
+        <button type="button" class="button secondary" id="game-replay-last" data-game-navigation="last" aria-label="Final position">▶|</button>
+      </div><div id="game-replay-selected-study"></div></div>
+    <div class="game-replay-panel"><div class="game-replay-panel-heading"><h4>Game moves</h4><span class="subtle">${escapeHTML(review.result)}</span></div>
+      <p class="hint">Your selected study positions are marked in the move list.</p>
+      <div class="game-replay-moves" id="game-replay-moves" role="region" aria-label="Game moves" tabindex="0">
+        ${rows.map((row) => `<div class="game-move-row"><span>${row.number}.</span><div>${row.white}</div><div>${row.black}</div></div>`).join("")}
+      </div>
+      <div class="game-review-highlights"><h4>Study positions</h4>
+        ${highlights ? `<p class="hint">Up to three engine-estimated evaluation drops, ranked for review.</p><div class="study-position-list">${highlights}</div>` :
+          `<p class="subtle">No significant evaluation drops found at depth ${escapeHTML(review.depth)}. This is an estimate, not proof of perfect play.</p>`}
+        ${indexes.some((index) => index < 0) ? '<p class="error-text">Some study positions could not be matched to the game moves.</p>' : ""}
+      </div></div></div>`;
+  renderGameReplaySelection();
+}
+function renderGameReplay(studyIndex = null) {
+  stopGameReplay();
+  closeExplorer();
+  const review = selectedReview();
+  $("#analysis-review").innerHTML = `<article id="game-replay">
+    <div class="review-heading"><div><p class="eyebrow">YOUR GAME</p><h3>${escapeHTML(review.white)} vs ${escapeHTML(review.black)}</h3></div></div>
+    <div id="game-replay-content"><p class="subtle" role="status">Loading game…</p>
+      ${reviewDraft.length ? '<button type="button" class="button secondary" data-open-study="0">Open study positions</button>' : ""}</div></article>`;
+  const showReplay = () => {
+    if (studyIndex !== null) {
+      const index = replayStudyIndexes()[studyIndex];
+      if (index >= 0) gameReplayIndex = index + 1;
+    }
+    renderGameReplayContent();
+  };
+  if (gameReplay) { showReplay(); return; }
+  const controller = new AbortController();
+  gameReplayController = controller;
+  request("/api/game-replay", {pgn: review.pgn}, controller.signal).then((response) => response.json()).then((replay) => {
+    if (controller.signal.aborted || gameReplayController !== controller || !$("#game-replay")) return;
+    gameReplay = replay;
+    showReplay();
+  }).catch((error) => {
+    if (error.name === "AbortError" || controller.signal.aborted || gameReplayController !== controller) return;
+    $("#game-replay-content").innerHTML = `<p class="error-text" role="alert">Could not load game: ${escapeHTML(error.message)}</p>
+      <button type="button" class="button secondary" data-retry-game>Retry</button>
+      ${reviewDraft.length ? '<button type="button" class="button secondary" data-open-study="0">Open study positions</button>' : ""}`;
+  });
+}
+function renderReviews(position = null) {
+  stopGameReplay();
+  gameReplay = null;
+  gameReplayIndex = 0;
   closeExplorer();
   renderRecentGames();
   const reviews = state.gameReviews || [];
@@ -700,23 +807,25 @@ function renderReviews(position = 0) {
   const review = selectedReview();
   $("#delete-review").disabled = analysing || !review;
   if (review) $("#analysis-import").open = false;
-  if (!review || !review.moves.length) {
+  if (!review) {
     reviewDraft = null;
-    $("#analysis-review").textContent = review
-      ? `No significant evaluation drops found at depth ${review.depth}. This is an estimate, not proof of perfect play.`
-      : "No review selected.";
+    $("#analysis-review").textContent = "No review selected.";
     return;
   }
   reviewDraft = clone(review.moves);
-  reviewPositionIndex = Math.min(position, review.moves.length - 1);
-  renderReviewPosition();
+  if (Number.isInteger(position) && review.moves.length) {
+    reviewPositionIndex = Math.min(Math.max(0, position), review.moves.length - 1);
+    renderReviewPosition();
+  } else renderGameReplay();
 }
 function renderReviewPosition() {
+  stopGameReplay();
   const review = selectedReview(), index = reviewPositionIndex, move = reviewDraft[index];
   $("#analysis-review").innerHTML = `<article class="review-move" data-index="${index}">
     <div class="review-heading"><div><p class="eyebrow">POSITION ${index + 1} OF ${review.moves.length}</p>
     <h3>Move ${escapeHTML(move.moveNumber)}${review.color === "black" ? "..." : "."}</h3></div>
-    <div class="position-navigation"><button type="button" class="button secondary" data-position="previous" ${index === 0 ? "disabled" : ""}>Previous position</button>
+    <div class="position-navigation"><button type="button" class="button secondary" data-return-game>Full game</button>
+    <button type="button" class="button secondary" data-position="previous" ${index === 0 ? "disabled" : ""}>Previous position</button>
     <button type="button" class="button secondary" data-position="next" ${index === review.moves.length - 1 ? "disabled" : ""}>Next position</button></div></div>
     <section id="position-explorer" class="position-explorer">
     <div class="explorer-layout"><div><div class="explorer-position"></div><p class="explorer-turn"></p>
@@ -762,7 +871,7 @@ function renderHome() {
   $("#home-analysis-status").textContent = `${reviews} saved ${reviews === 1 ? "review" : "reviews"}`;
   $("#home-journal-status").textContent = `${notes} saved ${notes === 1 ? "note" : "notes"}`;
 }
-function openWorkspace(id, position = 0) {
+function openWorkspace(id, position = null) {
   if (analysing || $(`#${id}-workspace-button`).getAttribute("aria-current") === "page") return false;
   if (!$("#tracker-workspace").hidden) {
     if (!canLeaveGroup() || !canLeaveCycle()) return false;
@@ -770,6 +879,7 @@ function openWorkspace(id, position = 0) {
   }
   if (!$("#game-analysis").hidden) {
     if (!canLeaveReview()) return false;
+    stopGameReplay();
     closeExplorer();
     reviewDraft = null;
   }
@@ -1712,6 +1822,35 @@ function registerEvents() {
   });
   $("#analysis-review").addEventListener("click", async (event) => {
     if (analysing) return;
+    const gameIndex = event.target.closest("[data-game-index]");
+    if (gameIndex && gameReplay) {
+      gameReplayIndex = Number(gameIndex.dataset.gameIndex);
+      renderGameReplaySelection();
+      return;
+    }
+    const gameNavigation = event.target.closest("[data-game-navigation]")?.dataset.gameNavigation;
+    if (gameNavigation && gameReplay) {
+      if (gameNavigation === "first") gameReplayIndex = 0;
+      if (gameNavigation === "previous") gameReplayIndex = Math.max(0, gameReplayIndex - 1);
+      if (gameNavigation === "next") gameReplayIndex = Math.min(gameReplay.moves.length, gameReplayIndex + 1);
+      if (gameNavigation === "last") gameReplayIndex = gameReplay.moves.length;
+      renderGameReplaySelection();
+      return;
+    }
+    const openStudy = event.target.closest("[data-open-study]");
+    if (openStudy) {
+      reviewPositionIndex = Number(openStudy.dataset.openStudy);
+      renderReviewPosition();
+      return;
+    }
+    if (event.target.closest("[data-return-game]")) {
+      renderGameReplay(gameReplay ? null : reviewPositionIndex);
+      return;
+    }
+    if (event.target.closest("[data-retry-game]")) {
+      renderGameReplay();
+      return;
+    }
     if (event.target.closest("[data-study-add]")) {
       const id = $("#review-study-select").value, move = reviewDraft[reviewPositionIndex];
       if ((state.journalNotes || []).some((note) => note.id === id) &&

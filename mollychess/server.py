@@ -50,13 +50,9 @@ def has_unrecognised_pgn_text(pgn):
     return bool(re.sub(r"[\s+#]", "", text))
 
 
-def analyse_game(pgn, color, engine_path, depth=EXPLORER_DEPTH):
+def check_game_pgn(pgn):
     if not isinstance(pgn, str) or not pgn.strip() or len(pgn) > 30000:
         raise ValueError("Paste one completed PGN game of at most 30,000 characters.")
-    if color not in ("white", "black"):
-        raise ValueError("Choose White or Black.")
-    if type(depth) is not int or not 1 <= depth <= MAX_EXPLORER_DEPTH:
-        raise ValueError(f"Analysis depth must be an integer from 1 to {MAX_EXPLORER_DEPTH}.")
     if re.match(r"^\s*(?:[prnbqkPRNBQK1-8]+/){7}[prnbqkPRNBQK1-8]+(?:\s|$)", pgn):
         raise ValueError("This is a FEN position, not a game. Copy the completed game's PGN, including its moves and result.")
     if has_unrecognised_pgn_text(pgn):
@@ -69,9 +65,22 @@ def analyse_game(pgn, color, engine_path, depth=EXPLORER_DEPTH):
         raise ValueError("Only completed games with a PGN result can be analysed.")
     if game.headers.get("Variant", "Standard").lower() not in ("standard", "chess", "normal"):
         raise ValueError("Only standard chess games are supported.")
+    if not game.board().is_valid():
+        raise ValueError("The game's starting position is invalid.")
     moves = list(game.mainline_moves())
     if not moves or len(moves) > 300:
         raise ValueError("The game must contain between 1 and 300 half-moves.")
+    return game, moves
+
+
+def analyse_game(pgn, color, engine_path, depth=EXPLORER_DEPTH):
+    if not isinstance(pgn, str) or not pgn.strip() or len(pgn) > 30000:
+        raise ValueError("Paste one completed PGN game of at most 30,000 characters.")
+    if color not in ("white", "black"):
+        raise ValueError("Choose White or Black.")
+    if type(depth) is not int or not 1 <= depth <= MAX_EXPLORER_DEPTH:
+        raise ValueError(f"Analysis depth must be an integer from 1 to {MAX_EXPLORER_DEPTH}.")
+    game, moves = check_game_pgn(pgn)
     if not engine_path:
         raise ValueError("Stockfish was not found. Install Stockfish and add it to PATH, or start the app with --engine PATH.")
     candidates = []
@@ -118,6 +127,20 @@ def analyse_game(pgn, color, engine_path, depth=EXPLORER_DEPTH):
         "engine": engine_name, "depth": depth, "scanDepth": ANALYSIS_DEPTH,
         "moves": [item[2] for item in candidates[:3]],
     }
+
+
+def game_replay(pgn):
+    game, moves = check_game_pgn(pgn)
+    board = game.board()
+    initial = board.fen()
+    positions = []
+    for move in moves:
+        entry = {"ply": board.ply() + 1, "moveNumber": board.fullmove_number,
+                 "color": "white" if board.turn else "black",
+                 "before": board.fen(), "san": board.san(move)}
+        board.push(move)
+        positions.append({**entry, "fen": board.fen()})
+    return {"initialFen": initial, "moves": positions}
 
 
 def exploration_board(fen, moves):
@@ -544,6 +567,10 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(body, dict):
                     raise ValueError("Invalid game request.")
                 return self.send_json(200, game_continuation(body.get("pgn"), body.get("ply"), body.get("fen")))
+            if self.path == "/api/game-replay":
+                if not isinstance(body, dict):
+                    raise ValueError("Invalid game request.")
+                return self.send_json(200, game_replay(body.get("pgn")))
             if self.path == "/api/stream-position":
                 if not isinstance(body, dict):
                     raise ValueError("Invalid position request.")

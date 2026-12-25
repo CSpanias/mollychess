@@ -5,6 +5,7 @@ const DAY = 86400000;
 const GROUP_SIZE = 8;
 const DEFAULT_EXPLORER_DEPTH = 16;
 const MAX_EXPLORER_DEPTH = 30;
+const RECENT_GAME_LIMIT = 20;
 const USERNAME = /^[A-Za-z0-9_-]{1,50}$/;
 const JOURNAL_FIELDS = ["title", "source", "chapter", "notes", "cue"];
 const STUDY_OUTCOMES = {applied: "Applied", missed: "Missed opportunity", unsure: "Not sure"};
@@ -16,6 +17,7 @@ let cycleNo = 1;
 let groupNo = 0;
 let activeUser = "";
 let loading = false;
+let autoRefreshFailure = "";
 let revision = null;
 let timer = null;
 let audioContext = null;
@@ -156,7 +158,11 @@ function validateData(data) {
   }
   if (!setIds.has(data.activeSetId)) throw new Error("Backup has no selected set.");
   for (const [user, profile] of Object.entries(data.profiles)) {
-    if (!USERNAME.test(user) || !Array.isArray(profile.games) || !Array.isArray(profile.ratings)) {
+    if (!USERNAME.test(user) || !Array.isArray(profile.games) || !Array.isArray(profile.ratings) ||
+        (profile.autoRefresh !== undefined && typeof profile.autoRefresh !== "boolean") ||
+        (profile.refreshRequested !== undefined && typeof profile.refreshRequested !== "boolean") ||
+        (profile.refreshMilestones !== undefined && (!Array.isArray(profile.refreshMilestones) ||
+          profile.refreshMilestones.some((milestone) => typeof milestone !== "string")))) {
       throw new Error("Backup contains invalid Chess.com profile data.");
     }
   }
@@ -168,6 +174,16 @@ function validateData(data) {
           typeof move.whyBetter !== "string" ||
           (move.takeaways !== undefined && typeof move.takeaways !== "string"))))) {
     throw new Error("Backup contains invalid game reviews.");
+  }
+  if (data.recentGames !== undefined && (!data.recentGames || typeof data.recentGames !== "object" ||
+      Array.isArray(data.recentGames) || Object.entries(data.recentGames).some(([platform, cache]) =>
+        !["chesscom", "lichess"].includes(platform) || !cache || !USERNAME.test(cache.username) ||
+        !Array.isArray(cache.games) || cache.games.length > RECENT_GAME_LIMIT ||
+        cache.games.some((game) => !game || typeof game.id !== "string" || !game.id ||
+          typeof game.pgn !== "string" || !game.pgn.trim() || game.pgn.length > 30000 ||
+          !["white", "black"].includes(game.color) ||
+          ["date", "opponent", "result", "speed"].some((key) => typeof game[key] !== "string"))))) {
+    throw new Error("Backup contains invalid recent games.");
   }
   if (data.analysisSettings !== undefined && (!data.analysisSettings ||
       typeof data.analysisSettings !== "object" || Array.isArray(data.analysisSettings) ||
@@ -572,15 +588,109 @@ function renderStudyLinks() {
       `<p class="subtle">${notes.length ? "All journal notes are linked." : "Add a note in Chess Journal first."}</p>`}
     <p class="hint">Save review notes to keep these links and observations.</p>`;
 }
+function reviewForGame(platform, game) {
+  return (state.gameReviews || []).find((review) => review.color === game.color &&
+    ((review.sourceGame?.platform === platform && review.sourceGame.id === game.id) ||
+     review.pgn.trim() === game.pgn.trim()));
+}
+function renderRecentGames() {
+  const platform = $("#recent-platform").value, cache = state.recentGames?.[platform];
+  $("#recent-cache").textContent = cache ? `Showing games for ${cache.username}.` : "";
+  $("#recent-game-rows").innerHTML = cache?.games.length
+    ? cache.games.map((game, index) => {
+     const review = reviewForGame(platform, game);
+     return `<tr><td>${escapeHTML(game.date)}</td><td>${escapeHTML(game.opponent)}</td>
+       <td>${escapeHTML(game.result)}</td><td>${escapeHTML(game.color)}</td><td>${escapeHTML(game.speed)}</td>
+       <td><button type="button" class="button secondary" data-recent-game="${index}">${review ? "Open review" : "Analyse"}</button></td></tr>`;
+    }).join("")
+    : '<tr><td colspan="6" class="muted">No recent games loaded for this platform.</td></tr>';
+}
+function completedPgn(pgn) {
+  return typeof pgn === "string" && pgn.length <= 30000 &&
+    /^\s*\[Result\s+"(?:1-0|0-1|1\/2-1\/2)"\s*\]\s*$/m.test(pgn);
+}
+function recentGame(platform, raw, user) {
+  if (platform === "chesscom") {
+    if (raw.rules !== "chess") return null;
+    const color = ["white", "black"].find((side) => raw[side]?.username?.toLowerCase() === user);
+    if (!color || !raw.url || !Number.isFinite(raw.end_time)) throw new Error("Chess.com returned a game with missing player or date data.");
+    const opponent = raw[color === "white" ? "black" : "white"];
+    const result = raw[color].result === "win" ? "Win" : DRAW_RESULTS.has(raw[color].result) ? "Draw" :
+     LOSS_RESULTS.has(raw[color].result) ? "Loss" : null;
+    if (!result || !opponent?.username) throw new Error("Chess.com returned a game with missing opponent or result data.");
+    if (!completedPgn(raw.pgn)) return null;
+    const date = new Date(raw.end_time * 1000);
+    if (!Number.isFinite(date.getTime())) throw new Error("Chess.com returned an invalid game date.");
+    return {id: raw.url, pgn: raw.pgn, color, date: date.toISOString().slice(0, 10),
+     opponent: opponent.username, result, speed: raw.time_class || raw.time_control || "Unknown"};
+  }
+  if (raw.variant !== "standard" || ["created", "started", "aborted", "noStart", "unknownFinish"].includes(raw.status)) return null;
+  const color = ["white", "black"].find((side) => raw.players?.[side]?.user?.name?.toLowerCase() === user);
+  if (!color || typeof raw.id !== "string" || !raw.id || !Number.isFinite(raw.lastMoveAt)) {
+    throw new Error("Lichess returned a game with missing player or date data.");
+  }
+  if (!completedPgn(raw.pgn)) return null;
+  const date = new Date(raw.lastMoveAt);
+  if (!Number.isFinite(date.getTime())) throw new Error("Lichess returned an invalid game date.");
+  const opponent = raw.players[color === "white" ? "black" : "white"];
+  if (!opponent) throw new Error("Lichess returned a game with missing opponent data.");
+  if (raw.winner && !["white", "black"].includes(raw.winner)) throw new Error("Lichess returned an invalid game result.");
+  const result = raw.winner ? (raw.winner === color ? "Win" : "Loss") : "Draw";
+  return {id: raw.id, pgn: raw.pgn, color, date: date.toISOString().slice(0, 10),
+    opponent: opponent.user?.name || (opponent.aiLevel ? `Computer level ${opponent.aiLevel}` : "Anonymous"),
+    result, speed: raw.speed || "Unknown"};
+}
+async function fetchRecentGames(platform, user, progress) {
+  const games = [];
+  let skipped = 0;
+  if (platform === "chesscom") {
+    const prefix = `https://api.chess.com/pub/player/${encodeURIComponent(user)}`;
+    const archives = await chessRequest(`${prefix}/games/archives`);
+    if (!Array.isArray(archives.archives)) throw new Error("Invalid Chess.com archive list.");
+    const months = archives.archives.map((archive) => {
+     if (typeof archive !== "string") throw new Error("Invalid Chess.com archive URL.");
+     const match = archive.match(/\/(\d{4})\/(0[1-9]|1[0-2])$/);
+     if (!match) throw new Error("Invalid Chess.com archive URL.");
+     return `${match[1]}/${match[2]}`;
+    }).sort().reverse();
+    for (const month of months) {
+     progress(`Loading Chess.com games from ${month}…`);
+     const archive = await chessRequest(`${prefix}/games/${month}`);
+     if (!Array.isArray(archive.games)) throw new Error(`Invalid Chess.com archive for ${month}.`);
+     const ordered = [...archive.games].sort((a, b) => b.end_time - a.end_time);
+     for (const raw of ordered) {
+       const game = recentGame(platform, raw, user);
+       if (game) games.push(game); else skipped++;
+       if (games.length === RECENT_GAME_LIMIT) break;
+     }
+     if (games.length === RECENT_GAME_LIMIT) break;
+    }
+  } else {
+    progress("Loading Lichess games…");
+    const response = await fetch(`https://lichess.org/api/games/user/${encodeURIComponent(user)}?max=50&finished=true&ongoing=false&pgnInJson=true`, {
+     headers: {Accept: "application/x-ndjson"},
+    });
+    if (!response.ok) throw new Error(`Lichess request failed (${response.status}).`);
+    const text = await response.text();
+    for (const line of text.split("\n")) {
+     if (!line.trim()) continue;
+     const game = recentGame(platform, JSON.parse(line), user);
+     if (game) games.push(game); else skipped++;
+     if (games.length === RECENT_GAME_LIMIT) break;
+    }
+  }
+  return {games, skipped};
+}
 function renderReviews(position = 0) {
   closeExplorer();
+  renderRecentGames();
   const reviews = state.gameReviews || [];
   $("#analysis-select").innerHTML = '<option value="">Select a saved review</option>' +
     reviews.map((review) => `<option value="${escapeHTML(review.id)}">${escapeHTML(review.white)} vs ${escapeHTML(review.black)} · ${escapeHTML(review.result)} · ${escapeHTML(review.color)}</option>`).join("");
   $("#analysis-select").value = selectedReviewId;
   const review = selectedReview();
   $("#delete-review").disabled = analysing || !review;
-  $("#analysis-import").open = !review;
+  if (review) $("#analysis-import").open = false;
   if (!review || !review.moves.length) {
     reviewDraft = null;
     $("#analysis-review").textContent = review
@@ -1035,7 +1145,7 @@ function renderChess() {
     stat("W / D / L", `${wins} / ${draws} / ${losses}`, "cached period");
   $("#refresh-status").textContent = profile?.refreshedAt
     ? `Last refreshed: ${profile.refreshedAt}. ${profile.allHistory ? "All available history" : `Continuous coverage from ${profile.coverageFrom}`} through ${profile.coverageThrough} (UTC).`
-    : "Not refreshed yet. Refresh to see games.";
+    : "Connect a username to see games.";
   const months = {};
   for (const game of games) (months[game.date.slice(0, 7)] ||= []).push(game);
   $("#monthly-stats").innerHTML = Object.entries(months).sort(([a], [b]) => b.localeCompare(a)).map(([month, list]) => {
@@ -1088,7 +1198,7 @@ function renderComparison(profile) {
     : cycle.finish === now ? "No days have elapsed since the finish" : "Available after actual finish";
   const coverage = profile?.allHistory && profile.coverageThrough >= now
     ? "All available history refreshed through today."
-    : "Only cached games are included. Refresh all available history to fill earlier dates and update current results.";
+    : "Only cached games are included. Results update automatically at training milestones.";
   $("#comparison").innerHTML = `<p class="subtle">${escapeHTML(selectedSet().name)} · Cycle ${cycle.cycle}</p>
     <div class="comparison-row"><span>Before<br><small class="muted">Through ${escapeHTML(addDays(cycle.start, -1))}</small></span><strong>${escapeHTML(description(before))}</strong></div>
     <div class="comparison-row"><span>During<br><small class="muted">${escapeHTML(duringDates)}</small></span><strong>${cycle.start > now ? "—" : escapeHTML(description(during))}</strong></div>
@@ -1165,6 +1275,73 @@ function mergeGames(existing, fresh) {
   }
   return [...byUrl.values()];
 }
+function dueChessMilestones(data, now = today()) {
+  const milestones = [];
+  for (const set of data.sets) {
+    const first = set.cycles.find((cycle) => cycle.cycle === 1);
+    if (first?.start && addDays(first.start, -1) <= now) {
+      milestones.push(JSON.stringify([set.id, "before", first.start]));
+    }
+    for (const cycle of set.cycles) {
+      if (!cycle.finish || cycle.finish > now) continue;
+      milestones.push(JSON.stringify([set.id, "cycle", cycle.cycle, cycle.finish]));
+      if (cycle.cycle === 7 && addDays(cycle.finish, 30) <= now) {
+        milestones.push(JSON.stringify([set.id, "follow-up", cycle.finish]));
+      }
+    }
+  }
+  return milestones;
+}
+function updateChessProfile(next, user, fetched, allHistory, milestones) {
+  const old = next.profiles[user] || {games: [], ratings: []};
+  const from = fetched.from;
+  const overlaps = old.coverageFrom && old.coverageThrough && from <= addDays(old.coverageThrough, 1) && fetched.through >= old.coverageFrom;
+  const ratings = [...old.ratings];
+  if (fetched.currentRating !== null) {
+    const snapshot = {date: fetched.through, rating: fetched.currentRating, phase: "Refresh", note: "Current Rapid rating at refresh"};
+    const index = ratings.findIndex((r) => r.date === snapshot.date && r.phase === "Refresh");
+    if (index >= 0) ratings[index] = snapshot; else ratings.push(snapshot);
+  }
+  next.profiles[user] = {...old, ratings, games: mergeGames(old.games, fetched.games), currentRating: fetched.currentRating,
+    coverageFrom: overlaps ? [from, old.coverageFrom].sort()[0] : from,
+    coverageThrough: fetched.through, allHistory: allHistory || !!(overlaps && old.allHistory),
+    refreshedAt: new Date().toISOString(), refreshRequested: false,
+    refreshMilestones: [...new Set([...(old.refreshMilestones || []), ...milestones])]};
+}
+async function automaticChessRefresh(force = false) {
+  const user = state.activeUser || Object.keys(state.profiles)[0], profile = user && state.profiles[user];
+  if (!profile || !(profile.autoRefresh || (profile.autoRefresh === undefined && profile.refreshedAt)) || loading) return;
+  const pending = dueChessMilestones(state).filter((milestone) => !(profile.refreshMilestones || []).includes(milestone));
+  if (!force && ((!pending.length && !profile.refreshRequested) || autoRefreshFailure === `${user}:${today()}`)) return;
+  loading = true;
+  $("#chess-connect-form button").disabled = true;
+  $("#retry-refresh").disabled = true;
+  $("#auto-refresh-status").textContent = "Refreshing Chess.com games in the background…";
+  try {
+    const coverage = profile.coverageThrough;
+    const start = profile.allHistory && coverage && dateNumber(today()) - dateNumber(coverage) < 3650 * DAY ? coverage : "";
+    const fetched = await fetchChess(user, start, () => {});
+    if ((state.activeUser || Object.keys(state.profiles)[0]) !== user || !state.profiles[user]) return;
+    const next = clone(state);
+    next.activeUser = user;
+    const stillDue = new Set(dueChessMilestones(next, fetched.through));
+    updateChessProfile(next, user, fetched, !start, pending.filter((milestone) => stillDue.has(milestone)));
+    await persist(next);
+    autoRefreshFailure = "";
+    renderChess();
+    $("#auto-refresh-status").textContent = "Automatic refresh complete.";
+    $("#retry-refresh").hidden = true;
+  } catch (error) {
+    autoRefreshFailure = `${user}:${today()}`;
+    $("#auto-refresh-status").textContent = `Automatic refresh failed: ${error.message}. Retry or reopen the app.`;
+    $("#retry-refresh").hidden = false;
+    notify(`Chess.com automatic refresh failed: ${error.message}`, true);
+  } finally {
+    loading = false;
+    $("#chess-connect-form button").disabled = false;
+    $("#retry-refresh").disabled = false;
+  }
+}
 function download(blob, filename) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -1192,6 +1369,44 @@ function exportFilename(kind, extension) {
   return `mollychess-${kind}-${stamp}-${parts.join("-") || "no-scored"}-C${cycleNo}.${extension}`;
 }
 
+async function analyseSelectedGame(pgn, color, button, sourceGame = null) {
+  if (analysing || !canLeaveReview()) return;
+  closeExplorer();
+  analysing = true;
+  $("#delete-review").disabled = true;
+  $("#analysis-status").textContent = "Analysing locally. Please keep this page open.";
+  $("#home-workspace-button").disabled = true; $("#analysis-workspace-button").disabled = true; $("#tracker-workspace-button").disabled = true; $("#journal-workspace-button").disabled = true; $("#settings-workspace-button").disabled = true;
+  $("#analysis-select").disabled = true;
+  $("#recent-games-form").inert = true;
+  $("#recent-game-rows").inert = true;
+  const save = $("#save-review"); if (save) save.disabled = true;
+  button.dataset.label = button.textContent;
+  setBusy(button, true, "Analysing…");
+  try {
+    const response = await request("/api/analyse-game", {
+      pgn, color, depth: state.analysisSettings?.explorerDepth ?? DEFAULT_EXPLORER_DEPTH,
+    });
+    const result = await response.json();
+    const next = clone(state);
+    const review = {...result, id: crypto.randomUUID(), ...(sourceGame ? {sourceGame} : {})};
+    (next.gameReviews ||= []).unshift(review);
+    await persist(next);
+    selectedReviewId = review.id; renderReviews();
+    $("#analysis-status").textContent = "Analysis complete and saved.";
+  } catch (error) {
+    $("#analysis-status").textContent = `Analysis failed: ${error.message}`;
+    notify(error.message, true);
+    if (selectedReview() && $("#position-explorer")) startExplorer(reviewPositionIndex);
+  } finally {
+    analysing = false; setBusy(button, false);
+    $("#recent-games-form").inert = false;
+    $("#recent-game-rows").inert = false;
+    $("#delete-review").disabled = !selectedReview();
+    $("#home-workspace-button").disabled = false; $("#analysis-workspace-button").disabled = false; $("#tracker-workspace-button").disabled = false; $("#journal-workspace-button").disabled = false; $("#settings-workspace-button").disabled = false;
+    $("#analysis-select").disabled = false;
+    const currentSave = $("#save-review"); if (currentSave) currentSave.disabled = false;
+  }
+}
 function registerEvents() {
   for (const button of document.querySelectorAll("button")) button.dataset.label = button.textContent;
   for (const tab of document.querySelectorAll('[aria-label="App sections"] .tab')) tab.addEventListener("click", () => {
@@ -1288,6 +1503,54 @@ function registerEvents() {
     if (analysing || !canLeaveReview()) { event.target.value = selectedReviewId; return; }
     selectedReviewId = event.target.value; renderReviews();
   });
+  $("#recent-platform").addEventListener("change", (event) => {
+    const platform = event.target.value;
+    $("#recent-username").value = state.recentGames?.[platform]?.username || (platform === "chesscom" ? activeUser : "");
+    $("#recent-status").textContent = "";
+    renderRecentGames();
+  });
+  $("#recent-games-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (analysing) return;
+    const platform = $("#recent-platform").value, user = $("#recent-username").value.trim().toLowerCase();
+    const button = event.submitter;
+    if (!["chesscom", "lichess"].includes(platform) || !USERNAME.test(user)) {
+      $("#recent-status").textContent = "Enter a valid platform username.";
+      return;
+    }
+    analysing = true;
+    $("#game-analysis").inert = true;
+    setBusy(button, true, "Refreshing…");
+    try {
+      const fetched = await fetchRecentGames(platform, user, (message) => { $("#recent-status").textContent = message; });
+      const next = clone(state);
+      (next.recentGames ||= {})[platform] = {username: user, games: fetched.games};
+      await persist(next);
+      renderRecentGames();
+      $("#recent-status").textContent = `Loaded ${fetched.games.length} games for ${user}.${fetched.skipped ? ` ${fetched.skipped} unsupported or unavailable games skipped.` : ""}`;
+    } catch (error) {
+      $("#recent-status").textContent = `Could not load games: ${error.message}`;
+    } finally {
+      analysing = false;
+      $("#game-analysis").inert = false;
+      setBusy(button, false);
+    }
+  });
+  $("#recent-game-rows").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-recent-game]");
+    if (!button || analysing) return;
+    const platform = $("#recent-platform").value, game = state.recentGames?.[platform]?.games[Number(button.dataset.recentGame)];
+    if (!game) { $("#recent-status").textContent = "Game not found. Refresh the list."; return; }
+    const review = reviewForGame(platform, game);
+    if (review) {
+      if (!canLeaveReview()) return;
+      selectedReviewId = review.id;
+      renderReviews();
+      $("#analysis-review").scrollIntoView({behavior: "smooth", block: "start"});
+    } else {
+      analyseSelectedGame(game.pgn, game.color, button, {platform, id: game.id});
+    }
+  });
   $("#delete-review").addEventListener("click", async (event) => {
     const review = selectedReview(), button = event.currentTarget;
     if (analysing || !review) return;
@@ -1339,39 +1602,7 @@ function registerEvents() {
   });
   $("#analysis-form").addEventListener("submit", async (event) => {
     event.preventDefault();
-    if (analysing || !canLeaveReview()) return;
-    closeExplorer();
-    const button = event.submitter;
-    analysing = true;
-    $("#delete-review").disabled = true;
-    $("#analysis-status").textContent = "Analysing locally. Please keep this page open.";
-    $("#home-workspace-button").disabled = true; $("#analysis-workspace-button").disabled = true; $("#tracker-workspace-button").disabled = true; $("#journal-workspace-button").disabled = true; $("#settings-workspace-button").disabled = true;
-    $("#analysis-select").disabled = true;
-    const save = $("#save-review"); if (save) save.disabled = true;
-    setBusy(button, true, "Analysing…");
-    try {
-      const response = await request("/api/analyse-game", {
-        pgn: $("#analysis-pgn").value, color: $("#analysis-color").value,
-        depth: state.analysisSettings?.explorerDepth ?? DEFAULT_EXPLORER_DEPTH,
-      });
-      const result = await response.json();
-      const next = clone(state);
-      const review = {...result, id: crypto.randomUUID()};
-      (next.gameReviews ||= []).unshift(review);
-      await persist(next);
-      selectedReviewId = review.id; renderReviews();
-      $("#analysis-status").textContent = "Analysis complete and saved.";
-    } catch (error) {
-      $("#analysis-status").textContent = `Analysis failed: ${error.message}`;
-      notify(error.message, true);
-      if (selectedReview() && $("#position-explorer")) startExplorer(reviewPositionIndex);
-    } finally {
-      analysing = false; setBusy(button, false);
-      $("#delete-review").disabled = !selectedReview();
-      $("#home-workspace-button").disabled = false; $("#analysis-workspace-button").disabled = false; $("#tracker-workspace-button").disabled = false; $("#journal-workspace-button").disabled = false; $("#settings-workspace-button").disabled = false;
-      $("#analysis-select").disabled = false;
-      const currentSave = $("#save-review"); if (currentSave) currentSave.disabled = false;
-    }
+    await analyseSelectedGame($("#analysis-pgn").value, $("#analysis-color").value, event.submitter);
   });
   $("#analysis-review").addEventListener("input", (event) => {
     const input = event.target.closest("textarea[data-field]");
@@ -1638,6 +1869,7 @@ function registerEvents() {
       cycleNo = 1; groupNo = 0; $("#cycle-select").value = "1";
       $("#set-name").value = "";
       renderTraining(); renderChess(); notify(`Created set: ${name}.`);
+      void automaticChessRefresh();
     } catch (error) { notify(error.message, true); } finally { setBusy(button, false); }
   });
   $("#cycle-select").addEventListener("change", (event) => {
@@ -1834,6 +2066,7 @@ function registerEvents() {
       if (cycle.finish && (!cycle.start || cycle.finish < cycle.start)) throw new Error("Finish must be on or after the start date.");
       const warning = updateAutomaticFinish(set, cycle);
       setBusy(button, true, "Saving…"); await persist(next); renderTraining(); renderChess(); notify(`Cycle saved.${warning ? ` ${warning}` : ""}`);
+      void automaticChessRefresh();
     } catch (error) { notify(error.message, true); } finally { setBusy(button, false); }
   });
   $("#plan-dates").addEventListener("click", async (event) => {
@@ -1877,42 +2110,30 @@ function registerEvents() {
       const set = selectedSet(next), cycle = set.cycles.find((c) => c.cycle === cycleNo);
       const warning = updateAutomaticFinish(set, cycle);
       setBusy(button, true, "Saving…"); await persist(next); renderTraining(); renderChess(); notify(`Exercises saved locally.${warning ? ` ${warning}` : ""}`);
+      void automaticChessRefresh();
     } catch (error) { notify(error.message, true); } finally { setBusy(button, false); }
   });
-  $("#chess-form").addEventListener("submit", async (event) => {
+  $("#chess-connect-form").addEventListener("submit", async (event) => {
     event.preventDefault();
-    const button = $("#refresh-button"), user = $("#username").value.trim().toLowerCase();
+    const button = event.submitter, user = $("#username").value.trim().toLowerCase();
+    if (loading) return;
     try {
       if (!USERNAME.test(user)) throw new Error("Enter a valid Chess.com username.");
-      if (loading) return;
-      loading = true; setBusy(button, true, "Refreshing…");
-      const allHistory = $("#all-history").checked;
-      const start = allHistory ? "" : $("#games-from").value;
-      if (!allHistory && !start) throw new Error("Choose a start date or select all available history.");
-      const fetched = await fetchChess(user, start, (text) => { $("#refresh-status").textContent = text; });
+      loading = true; setBusy(button, true, "Connecting…");
       const next = clone(state);
-      const old = next.profiles[user] || {games: [], ratings: []};
       next.activeUser = user;
-      const from = fetched.from;
-      const overlaps = old.coverageFrom && old.coverageThrough && from <= addDays(old.coverageThrough, 1) && fetched.through >= old.coverageFrom;
-      const ratings = [...old.ratings];
-      if (fetched.currentRating !== null) {
-        const snapshot = {date: fetched.through, rating: fetched.currentRating, phase: "Refresh", note: "Current Rapid rating at refresh"};
-        const index = ratings.findIndex((r) => r.date === snapshot.date && r.phase === "Refresh");
-        if (index >= 0) ratings[index] = snapshot; else ratings.push(snapshot);
-      }
-      next.profiles[user] = {...old, ratings, games: mergeGames(old.games, fetched.games), currentRating: fetched.currentRating,
-        coverageFrom: overlaps ? [from, old.coverageFrom].sort()[0] : from,
-        coverageThrough: fetched.through, allHistory: allHistory || !!(overlaps && old.allHistory),
-        refreshedAt: new Date().toISOString()};
-      await persist(next); activeUser = user; renderChess(); notify(`Refreshed ${fetched.games.length} Rapid games for ${user}.`);
-    } catch (error) { renderChess(); notify(error.message, true); } finally { loading = false; setBusy(button, false); }
+      next.profiles[user] = {...(next.profiles[user] || {games: [], ratings: []}), autoRefresh: true, refreshRequested: true};
+      await persist(next);
+      activeUser = user;
+      autoRefreshFailure = "";
+      renderChess();
+      $("#auto-refresh-status").textContent = "";
+      $("#retry-refresh").hidden = true;
+    } catch (error) { notify(error.message, true); return; }
+    finally { loading = false; setBusy(button, false); }
+    void automaticChessRefresh(true);
   });
-  $("#username").addEventListener("change", (e) => { activeUser = e.target.value.trim().toLowerCase(); renderChess(); });
-  $("#all-history").addEventListener("change", (e) => {
-    $("#games-from").disabled = e.target.checked;
-    $("#games-from").required = !e.target.checked;
-  });
+  $("#retry-refresh").addEventListener("click", () => { void automaticChessRefresh(true); });
   $("#backup-button").addEventListener("click", () => {
     if (timer || analysing || dirtyReview() || dirtyJournal() || dirtyExerciseRows() || dirtyCycle() || dirtyPuzzleInput()) { notify("Save your changes and stop any timer before exporting.", true); return; }
     download(new Blob([JSON.stringify(state, null, 2)], {type: "application/json"}), exportFilename("backup", "json"));
@@ -1924,6 +2145,7 @@ function registerEvents() {
   });
   $("#restore-form").addEventListener("submit", async (event) => {
     event.preventDefault();
+    if (loading) { notify("Wait for the Chess.com refresh before restoring.", true); return; }
     if (!canLeaveGroup() || !canLeaveCycle() || !canLeaveReview() || !canLeaveJournal()) return;
     if (!window.confirm("Restoring replaces all current app data. Continue?")) return;
     const button = event.submitter;
@@ -1932,7 +2154,9 @@ function registerEvents() {
       const next = migrateData(JSON.parse(await $("#backup-file").files[0].text()));
       validateData(next); await persist(next); cycleNo = 1; groupNo = 0; $("#cycle-select").value = "1";
       activeUser = state.activeUser || Object.keys(state.profiles)[0] || ""; $("#username").value = activeUser;
+      $("#recent-username").value = state.recentGames?.[$("#recent-platform").value]?.username || activeUser;
       selectedReviewId = ""; selectedJournalId = ""; renderJournal(); renderReviews(); renderTraining(); renderChess(); notify("Backup restored.");
+      autoRefreshFailure = ""; void automaticChessRefresh();
     } catch (error) { notify(error.message, true); } finally { setBusy(button, false); }
   });
 }
@@ -1957,7 +2181,7 @@ async function main() {
     $("#cycle-select").value = String(cycleNo);
     activeUser = state.activeUser || Object.keys(state.profiles)[0] || "";
     $("#username").value = activeUser;
-    $("#games-from").value = addDays(chosenCycle().start || today(), -28);
+    $("#recent-username").value = state.recentGames?.chesscom?.username || activeUser;
     $("#set-start").value = addDays(today(), 1);
     registerEvents(); renderTraining(); renderChess(); renderReviews(); renderJournal(); renderHome();
     const workspace = sessionStorage.getItem("workspace");
@@ -1966,6 +2190,9 @@ async function main() {
       await persist(state);
       notify(data ? "Your existing training records were preserved in the original set." : "New tracker ready. Enter your training directly in the app.");
     }
+    void automaticChessRefresh();
+    setInterval(() => { void automaticChessRefresh(); }, 60000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) void automaticChessRefresh(); });
   } catch (error) { notify(`Unable to start: ${error.message}`, true); }
 }
 main();

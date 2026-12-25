@@ -866,6 +866,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.route("**/api/analyse-game", lambda route: route.fulfill(json=response))
         self.page.locator("#analysis-workspace-button").click()
         self.assertTrue(self.page.locator("#game-analysis").is_visible())
+        self.page.locator("#analysis-import summary").click()
         self.page.locator("#analysis-pgn").fill(response["pgn"])
         self.page.locator("#analysis-form button").click()
         self.page.wait_for_function("document.querySelector('#analysis-status').textContent.includes('complete')")
@@ -947,6 +948,230 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.page.locator('[data-field="takeaways"]').input_value(), "Check the opponent's threats first.")
         self.page.wait_for_selector(".explorer-board button")
         self.assertEqual(self.page.locator(".explorer-board button").count(), 64)
+
+    def test_automatic_rapid_refresh_at_start_and_cycle_completion(self):
+        requests = []
+
+        def chess(route):
+            requests.append(route.request.url)
+            if route.request.url.endswith("/games/archives"):
+                route.fulfill(json={"archives": []})
+            elif route.request.url.endswith("/stats"):
+                route.fulfill(json={"chess_rapid": {"last": {"rating": 1200}}})
+            else:
+                route.fulfill(json={"games": []})
+
+        self.page.route("https://api.chess.com/pub/player/example/**", chess)
+        self.page.clock.install(time="2026-12-01T12:00:00Z")
+        self.data["sets"] = self.data["sets"][:1]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.locator("#tracker-workspace-button").click()
+        self.page.locator('[data-tab="chess"]').click()
+        self.page.locator("#chess-connect-form button").click()
+        self.page.wait_for_function("document.querySelector('#auto-refresh-status').textContent.includes('complete')")
+        self.assertEqual(len([url for url in requests if url.endswith("/stats")]), 1)
+        self.assertTrue(self.saved_data()["profiles"]["example"]["autoRefresh"])
+
+        self.page.clock.set_system_time("2026-12-06T12:00:00Z")
+        self.page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        self.page.wait_for_function("document.querySelector('#refresh-status').textContent.includes('2026-12-06')")
+        self.assertEqual(len([url for url in requests if url.endswith("/stats")]), 2)
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.wait_for_timeout(100)
+        self.assertEqual(len([url for url in requests if url.endswith("/stats")]), 2)
+
+        self.page.clock.set_system_time("2026-12-08T12:00:00Z")
+        self.page.locator("#tracker-workspace-button").click()
+        self.page.locator('[data-tab="setup"]').click()
+        self.page.locator("#cycle-finish").fill("2026-12-08")
+        self.page.locator("#cycle-form button[type=submit]").click()
+        self.page.wait_for_function("document.querySelector('#refresh-status').textContent.includes('2026-12-08')")
+        self.assertEqual(len([url for url in requests if url.endswith("/stats")]), 3)
+        self.assertEqual(self.saved_data()["sets"][0]["cycles"][0]["finish"], "2026-12-08")
+
+    def test_automatic_rapid_follow_up_and_retry_after_reopening(self):
+        requests = []
+        failing = [True]
+
+        def chess(route):
+            requests.append(route.request.url)
+            if failing[0]:
+                route.fulfill(status=429, json={"error": "rate limited"})
+            elif route.request.url.endswith("/games/archives"):
+                route.fulfill(json={"archives": []})
+            elif route.request.url.endswith("/stats"):
+                route.fulfill(json={"chess_rapid": {"last": {"rating": 1200}}})
+            else:
+                route.fulfill(json={"games": []})
+
+        self.page.route("https://api.chess.com/pub/player/example/**", chess)
+        self.page.clock.install(time="2026-12-10T12:00:00Z")
+        self.data["sets"] = self.data["sets"][:1]
+        self.data["sets"][0]["cycles"][6].update(start="2026-12-09", finish="2026-12-10")
+        self.data["profiles"]["example"]["autoRefresh"] = True
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.wait_for_function("document.querySelector('#auto-refresh-status').textContent.includes('failed')")
+        self.assertNotIn("refreshMilestones", self.saved_data()["profiles"]["example"])
+        failing[0] = False
+        self.page.reload()
+        self.page.wait_for_function("document.querySelector('#auto-refresh-status').textContent.includes('complete')")
+        self.assertEqual(len([url for url in requests if url.endswith("/stats")]), 1)
+        self.assertEqual(len(self.saved_data()["profiles"]["example"]["refreshMilestones"]), 2)
+
+        self.page.clock.set_system_time("2027-01-08T12:00:00Z")
+        self.page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        self.page.wait_for_timeout(100)
+        self.assertEqual(len([url for url in requests if url.endswith("/stats")]), 1)
+        self.page.clock.set_system_time("2027-01-09T12:00:00Z")
+        self.page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        self.page.wait_for_function("document.querySelector('#refresh-status').textContent.includes('2027-01-09')")
+        self.assertEqual(len([url for url in requests if url.endswith("/stats")]), 2)
+        self.assertEqual(len(self.saved_data()["profiles"]["example"]["refreshMilestones"]), 3)
+
+    def test_cycle_completed_during_refresh_is_not_missed(self):
+        requests = []
+
+        def chess(route):
+            requests.append(route.request.url)
+            if route.request.url.endswith("/games/archives"):
+                route.fulfill(json={"archives": []})
+            elif route.request.url.endswith("/stats"):
+                route.fulfill(json={"chess_rapid": {"last": {"rating": 1200}}})
+            else:
+                route.fulfill(json={"games": []})
+
+        self.page.route("https://api.chess.com/pub/player/example/**", chess)
+        self.page.clock.install(time="2026-12-06T12:00:00Z")
+        self.data["sets"] = self.data["sets"][:1]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.evaluate("""() => {
+            const originalFetch = window.fetch;
+            window.fetch = (...args) => args[0].endsWith('/stats') && !window.refreshHeld
+                ? new Promise(resolve => {
+                    window.refreshHeld = true;
+                    window.releaseRefresh = () => resolve(originalFetch(...args));
+                  })
+                : originalFetch(...args);
+        }""")
+        self.page.locator("#tracker-workspace-button").click()
+        self.page.locator('[data-tab="chess"]').click()
+        self.page.locator("#chess-connect-form button").click()
+        self.page.wait_for_function("typeof window.releaseRefresh === 'function'")
+        self.assertTrue(self.page.locator("#chess-connect-form button").is_disabled())
+        self.page.clock.set_system_time("2026-12-08T12:00:00Z")
+        self.page.locator('[data-tab="setup"]').click()
+        self.page.locator("#cycle-finish").fill("2026-12-08")
+        self.page.locator("#cycle-form button[type=submit]").click()
+        self.page.get_by_text("Cycle saved.", exact=False).wait_for()
+        self.page.evaluate("window.releaseRefresh()")
+        self.page.wait_for_function("document.querySelector('#auto-refresh-status').textContent.includes('complete')")
+        self.assertEqual(self.saved_data()["sets"][0]["cycles"][0]["finish"], "2026-12-08")
+        self.assertEqual(len(self.saved_data()["profiles"]["example"]["refreshMilestones"]), 1)
+        self.page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        self.page.wait_for_function("document.querySelector('#auto-refresh-status').textContent.includes('complete')")
+        self.assertEqual(len(self.saved_data()["profiles"]["example"]["refreshMilestones"]), 2)
+        self.assertEqual(len([url for url in requests if url.endswith("/stats")]), 2)
+
+    def test_recent_games_from_both_platforms_can_be_analysed_and_reopened(self):
+        requests = []
+        pgn = '[White "Alice"]\n[Black "Bob"]\n[Result "1-0"]\n\n1. e4 e5 1-0'
+        other_pgn = '[White "Bob"]\n[Black "Alice"]\n[Result "0-1"]\n\n1. d4 d5 0-1'
+        chess_game = {"url": "https://www.chess.com/game/live/123", "rules": "chess",
+                      "end_time": 1798060000, "time_class": "rapid", "pgn": pgn,
+                      "white": {"username": "Alice", "result": "win"},
+                      "black": {"username": "Bob", "result": "resigned"}}
+        lichess_game = {"id": "abcdefgh", "variant": "standard", "status": "resign",
+                        "lastMoveAt": 1798060000000, "speed": "blitz", "pgn": other_pgn,
+                        "winner": "black", "players": {"white": {"user": {"name": "Bob"}},
+                                                         "black": {"user": {"name": "Alice"}}}}
+
+        def chess(route):
+            if route.request.url.endswith("/games/archives"):
+                route.fulfill(json={"archives": ["https://api.chess.com/pub/player/alice/games/2026/12"]})
+            else:
+                route.fulfill(json={"games": [chess_game, {**chess_game, "rules": "chess960"}]})
+
+        def lichess(route):
+            self.assertIn("pgnInJson=true", route.request.url)
+            self.assertEqual(route.request.headers["accept"], "application/x-ndjson")
+            route.fulfill(status=200, content_type="application/x-ndjson",
+                          body="\n".join(json.dumps(game) for game in [lichess_game, {**lichess_game, "variant": "atomic"}]) + "\n")
+
+        def analyse(route):
+            payload = route.request.post_data_json
+            requests.append(payload)
+            response = game_review("ignored", "Alice")
+            response.update(pgn=payload["pgn"], color=payload["color"], moves=[])
+            route.fulfill(json=response)
+
+        self.page.route("https://api.chess.com/pub/player/alice/games/**", chess)
+        self.page.route("https://lichess.org/api/games/user/alice**", lichess)
+        self.page.route("**/api/analyse-game", analyse)
+        self.page.locator("#analysis-workspace-button").click()
+        self.page.locator("#recent-username").fill("Alice")
+        self.page.locator("#recent-games-form button").click()
+        self.page.wait_for_function("document.querySelector('#recent-status').textContent.includes('Loaded 1 games')")
+        self.assertIn("1 unsupported", self.page.locator("#recent-status").inner_text())
+        self.assertIn("Bob", self.page.locator("#recent-game-rows").inner_text())
+        self.assertEqual(self.saved_data()["profiles"], self.data["profiles"])
+        self.page.locator("[data-recent-game]").click()
+        self.page.wait_for_function("document.querySelector('#analysis-status').textContent.includes('complete')")
+        self.assertEqual((requests[0]["pgn"], requests[0]["color"]), (pgn, "white"))
+        self.assertEqual(self.page.locator("[data-recent-game]").inner_text(), "Open review")
+        self.assertEqual(self.saved_data()["gameReviews"][0]["sourceGame"],
+                         {"platform": "chesscom", "id": chess_game["url"]})
+
+        self.page.locator("#recent-platform").select_option("lichess")
+        self.page.locator("#recent-username").fill("alice")
+        self.page.locator("#recent-games-form button").click()
+        self.page.wait_for_function("document.querySelector('#recent-status').textContent.includes('Loaded 1 games')")
+        self.assertIn("black", self.page.locator("#recent-game-rows").inner_text())
+        self.page.locator("[data-recent-game]").click()
+        self.page.wait_for_function("document.querySelector('#analysis-status').textContent.includes('complete')")
+        self.assertEqual((requests[1]["pgn"], requests[1]["color"]), (other_pgn, "black"))
+
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.locator("#analysis-workspace-button").click()
+        self.assertEqual(self.page.locator("#recent-username").input_value(), "alice")
+        self.assertEqual(self.page.locator("[data-recent-game]").inner_text(), "Open review")
+        self.page.locator("[data-recent-game]").click()
+        self.assertEqual(len(requests), 2)
+        self.page.locator("#recent-platform").select_option("lichess")
+        self.assertEqual(self.page.locator("#recent-username").input_value(), "alice")
+        self.page.locator("[data-recent-game]").click()
+        self.assertEqual(len(requests), 2)
+        self.assertEqual(len(self.saved_data()["gameReviews"]), 2)
+
+    def test_recent_games_refresh_errors_preserve_previous_games_and_review_notes(self):
+        pgn = '[White "Alice"]\n[Black "Bob"]\n[Result "1-0"]\n\n1. e4 e5 1-0'
+        game = {"id": "game", "pgn": pgn, "color": "white", "date": "2026-12-24",
+                "opponent": "Bob", "result": "Win", "speed": "rapid"}
+        self.data["recentGames"] = {"chesscom": {"username": "alice", "games": [game]}}
+        self.data["gameReviews"] = [game_review("review", "A")]
+        write_json(Handler.data_path, self.data)
+        self.page.route("https://api.chess.com/pub/player/alice/games/archives",
+                        lambda route: route.fulfill(status=429, json={"error": "rate limited"}))
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.locator("#analysis-workspace-button").click()
+        self.page.locator("#analysis-select").select_option("review")
+        self.page.wait_for_selector('[data-field="whyPlayed"]')
+        self.page.locator('[data-field="whyPlayed"]').fill("Unsaved thought")
+        self.page.locator("#recent-games-form button").click()
+        self.page.wait_for_function("document.querySelector('#recent-status').textContent.includes('429')")
+        self.assertIn("Bob", self.page.locator("#recent-game-rows").inner_text())
+        self.assertEqual(self.page.locator('[data-field="whyPlayed"]').input_value(), "Unsaved thought")
+        self.assertEqual(self.saved_data()["recentGames"]["chesscom"]["games"], [game])
+        self.page.once("dialog", lambda dialog: dialog.dismiss())
+        self.page.locator("[data-recent-game]").click()
+        self.assertEqual(self.page.locator('[data-field="whyPlayed"]').input_value(), "Unsaved thought")
 
     def test_live_depth_and_activity_reset_for_each_position(self):
         self.data["gameReviews"] = [{
@@ -1127,6 +1352,7 @@ class TrackerBrowserTests(unittest.TestCase):
 
         self.page.route("**/api/analyse-game", analyze)
         self.page.locator("#analysis-workspace-button").click()
+        self.page.locator("#analysis-import summary").click()
         self.page.locator("#analysis-pgn").fill(response["pgn"])
         self.page.locator("#analysis-form button").click()
         self.page.wait_for_function("document.querySelector('#analysis-status').textContent.includes('complete')")
@@ -1360,6 +1586,7 @@ class TrackerBrowserTests(unittest.TestCase):
 
     def test_analysis_reports_missing_engine(self):
         self.page.locator("#analysis-workspace-button").click()
+        self.page.locator("#analysis-import summary").click()
         self.page.locator("#analysis-pgn").fill('[Result "1-0"]\n\n1. e4 e5 1-0')
         self.page.locator("#analysis-form button").click()
         self.page.wait_for_function("document.querySelector('#analysis-status').textContent.includes('Stockfish was not found')")
@@ -1368,6 +1595,7 @@ class TrackerBrowserTests(unittest.TestCase):
     def test_analysis_explains_fen_without_game_moves(self):
         fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
         self.page.locator("#analysis-workspace-button").click()
+        self.page.locator("#analysis-import summary").click()
         self.page.locator("#analysis-pgn").fill(fen)
         self.page.locator("#analysis-form button").click()
         self.page.wait_for_function("document.querySelector('#analysis-status').textContent.includes('FEN position, not a game')")

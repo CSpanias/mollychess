@@ -18,7 +18,7 @@ No chess exercises are included. Add positions from your own legally obtained tr
 
 1. [Install and start](installation.md) the Python tool.
 2. Check the first-cycle dates and [record exercises](training.md) in the app.
-3. Enter a username and [refresh Rapid games](chess-com.md).
+3. Connect a username for [automatic Rapid game updates](chess-com.md).
 4. [Back up your records](data.md) regularly.
 
 !!! note

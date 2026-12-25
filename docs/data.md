@@ -14,7 +14,7 @@ Records are local and unencrypted. Anyone who can access that directory or the l
 - **Export XLSX** creates a workbook containing all sets' cycles and exercises, Rapid games, and rating snapshots. The first sheet, **Recorded exercises**, contains rows with a solve time, score, maximum, or legacy note; **Exercises** also includes planned and empty rows. Cycle and exercise rows include the set ID and name. Exercise rows retain their original per-cycle notes and include the shared puzzle motifs as a JSON array, including any legacy fallback.
 - **Restore backup** replaces current app data after confirmation. It accepts a JSON backup, not the XLSX export.
 
-JSON backups include imported puzzle positions, saved game reviews, their PGNs and notes, journal entries, and links between journal entries and reviewed positions. The XLSX export does not include puzzle positions, game reviews or journal entries.
+JSON backups include imported puzzle positions, cached recent games and PGNs, saved game reviews and notes, journal entries, and links between journal entries and reviewed positions. The XLSX export does not include recent game PGNs, puzzle positions, game reviews or journal entries.
 
 Export filenames include the local date (`DDMMYY`), the selected cycle, and its scored exercise ranges in the selected set. For example, `E00010008` means Easy exercises 1–8; `I` and `A` identify Intermediate and Advanced exercises, and `X` denotes numbers outside the book's ranges. Separate ranges are listed individually; very long lists end in `more`. A score of zero counts as scored. If none are scored, the name says `no-scored`. The filename describes the selected set and cycle only: **both exports still include all sets and cycles**.
 
@@ -26,6 +26,6 @@ If two tabs have the app open, a stale save is rejected rather than silently ove
 
 ## Network and hosting
 
-The app contacts the Chess.com public API only when you refresh a username. Training entries stay in local storage and are not submitted to Chess.com.
+The app contacts Chess.com automatically for a connected Rapid username at training milestones, and contacts Chess.com or Lichess when you manually refresh recent games for analysis. Training entries and review notes stay local and are not submitted to either platform.
 
 There are no accounts or automatic cross-device synchronisation. A future hosted version would need separate authentication, authorisation, secure storage, and a deployment review; do not expose this local server to the internet.

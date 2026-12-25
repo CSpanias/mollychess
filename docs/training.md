@@ -4,7 +4,7 @@
 
 [The Woodpecker Method](https://www.newinchess.com/the-woodpecker-method) by Axel Smith and Hans Tikkanen contains 222 Easy exercises (1–222), 762 Intermediate exercises (223–984), and 144 Advanced exercises (985–1,128). No book positions are included; add your own.
 
-A **set** is the group of exercises you repeat. A **cycle** is one pass through that set, normally repeated for up to seven cycles. The set and cycle selectors apply throughout Woodpecker Tracker. **Training** shows the summary, cycle progress and exercise log; use **Sets & cycles** to manage plans, and the separate **Motif analysis** and **Session totals** tabs to review results.
+A **set** is the group of exercises you repeat. A **cycle** is one pass through that set, normally repeated for up to seven cycles. The set and cycle selectors apply throughout Woodpecker Tracker. The submenu beneath the main navigation provides **Training**, **Sets & cycles**, **Motif analysis** and other views. **Training** shows the selected cycle's summary and exercise log; expand **All cycles** in the Completed card for progress across cycles.
 
 A new tracker starts with the Easy set. In **Sets & cycles**, select **Easy** or **Custom range**, enter an optional name, start date, and target days, then select **Create set**. Custom endpoints are inclusive: for example, 400–700 contains 301 exercises. All seven cycles retain the book's exercise numbers. The new set is selected automatically; use the **Set** selector to return to any previous set. Existing records are not replaced.
 
@@ -33,7 +33,7 @@ Select **Open** to practise in a pop-up. Start the timer, calculate your answer,
 
 Select **Analyse position** in the pop-up to stop the timer and request up to three Stockfish suggestions for the current board. Select a suggestion or a move in its **Full line** to play through it; analysis follows the board as you explore. **Reset board** returns to the saved starting position. Evaluations are from the starting side's perspective, even if you flip the board. Select **Hide analysis**, or restart the timer, to hide suggestions and stop the engine. Analysis requires a local Stockfish installation and uses the depth from **Settings > Game Analysis**. It does not change the saved position or score.
 
-Positions belong to the exercise in that set, so they are available in all seven cycles. Replacing or removing a position affects every cycle but keeps the exercise records. They are saved locally and included in JSON backups, not XLSX exports. Moves played on the board are temporary.
+Positions belong to the exercise in that set, so they are available in all seven cycles. Replacing or removing a position affects every cycle but keeps the exercise records. They are saved locally and included in JSON backups. Moves played on the board are temporary.
 
 1. Choose the set and cycle and use the arrows to navigate groups of eight.
 2. Enter the actual date on which the exercise was attempted.
@@ -75,7 +75,7 @@ The explorer analyses up to three choices and stops at depth 16 by default. Chan
 
 Explorer evaluations are estimates from your perspective in pawns, with descriptive labels for their approximate size. A positive value favours you. Forced mates use a separate score: for example, +M5 means mate for you in five moves, and -M5 means mate against you in five moves. These are not pawn values. At the original position, the explorer compares your played move with Stockfish's top choice and identifies it when it is among the top three. It also analyses the position after your move separately and shows the before-and-after evaluation and change. Each other suggestion is compared with the top choice at the current position; those comparisons are not before-and-after changes. Numeric differences are shown only for matching search depths. Mate scores are handled separately rather than converted to pawn differences. These extra evaluations can take time. Scores and suggestions can change with engine version, depth, and position. The selected line is a snapshot, so you can continue following it even if newer suggestions change.
 
-Answer the review questions one at a time using **Previous question** and **Next question**. Notes stay in your draft while you move between questions and positions; select **Save review notes** to save them before leaving the review. Choose a saved review to return later. To remove one, select it and choose **Delete selected review**, then confirm; this permanently deletes its analysis and notes, including unsaved edits, but keeps other reviews and training data. Export a JSON backup first if needed. The PGN, engine name and depth, analysis, settings, and saved notes are included in JSON backups, not XLSX exports. Games and analysis stay local.
+Answer the review questions one at a time using **Previous question** and **Next question**. Notes stay in your draft while you move between questions and positions; select **Save review notes** to save them before leaving the review. Choose a saved review to return later. To remove one, select it and choose **Delete selected review**, then confirm; this permanently deletes its analysis and notes, including unsaved edits, but keeps other reviews and training data. Export a JSON backup first if needed. The PGN, engine name and depth, analysis, settings, and saved notes are included in JSON backups. Games and analysis stay local.
 
 ## Chess Journal
 
@@ -83,4 +83,4 @@ Open **Chess Journal** to save a study note in your own words. Give it a title a
 
 In Game Analysis, open **Link journal notes** beside a reviewed position, add a saved note, and choose **Applied**, **Missed opportunity**, or **Not sure**. Record what you noticed and select **Save review notes** to keep the link and observation. Linking is manual; the app does not decide whether you applied a concept. Open a linked position from the note's history to revisit it.
 
-Deleting a journal note also deletes its links and observations in game reviews, but not the games. Deleting a review removes its links but keeps the journal notes. Journal entries and links are included in JSON backups, not XLSX exports.
+Deleting a journal note also deletes its links and observations in game reviews, but not the games. Deleting a review removes its links but keeps the journal notes. Journal entries and links are included in JSON backups.

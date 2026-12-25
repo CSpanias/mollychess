@@ -909,6 +909,7 @@ function openWorkspace(id, position = null) {
   if (id === "settings") $("#explorer-depth-setting").value = state.analysisSettings?.explorerDepth ?? DEFAULT_EXPLORER_DEPTH;
   $("#home-workspace").hidden = id !== "home";
   $("#tracker-workspace").hidden = id !== "tracker";
+  $(".tracker-subnav").hidden = id !== "tracker";
   $("#game-analysis").hidden = id !== "analysis";
   $("#journal-workspace").hidden = id !== "journal";
   $("#settings-workspace").hidden = id !== "settings";
@@ -1012,8 +1013,13 @@ function renderTraining() {
   const items = exercisesFor(cycleNo);
   const stats = trainingStats(items);
   const percentage = !stats.missing && stats.maximum ? `${(100 * stats.points / stats.maximum).toFixed(1)}%` : "—";
+  const progress = selectedSet().cycles.map((c) => {
+    const all = exercisesFor(c.cycle);
+    const completed = all.filter((e) => e.score !== null).length;
+    return `<li>Cycle ${c.cycle}: ${completed} / ${all.length}</li>`;
+  }).join("");
   $("#cycle-stats").innerHTML =
-    stat("Completed", `${stats.scored.length} / ${items.length}`, "scored exercises") +
+    `<div class="stat"><span>Completed · Cycle ${cycleNo}</span><strong>${stats.scored.length} / ${items.length}</strong><small>scored exercises</small><details class="cycle-summary"><summary>All cycles</summary><ul>${progress}</ul></details></div>` +
     stat("Solve time", `${(stats.seconds / 60).toFixed(1)} min`, `${stats.timed.length} timed exercises`) +
     stat("Score", percentage, stats.missing ? `${stats.missing} missing maximum` : `${stats.points} / ${stats.maximum} points`) +
     stat("Planned finish", displayDate(plannedFinish(cycle)), cycle.finish ? `Finished ${cycle.finish}` : "not yet completed");
@@ -1023,12 +1029,6 @@ function renderTraining() {
   $("#cycle-target").placeholder = targetFor(cycle) ? `Suggested: ${targetFor(cycle)}` : "Set a target";
   $("#cycle-finish").value = cycle.finish;
   $("#planned-finish").textContent = displayDate(plannedFinish(cycle));
-  $("#progress-bars").innerHTML = selectedSet().cycles.map((c) => {
-    const all = exercisesFor(c.cycle);
-    const completed = all.filter((e) => e.score !== null).length;
-    const width = all.length ? Math.min(100, 100 * completed / all.length) : 0;
-    return `<div class="progress-row"><strong>Cycle ${c.cycle}</strong><div class="bar"><span style="width:${width}%"></span></div><span>${completed} / ${all.length}</span></div>`;
-  }).join("");
   const days = {};
   for (const item of items) {
     if (item.date) (days[item.date] ||= []).push(item);
@@ -2445,11 +2445,6 @@ function registerEvents() {
   $("#backup-button").addEventListener("click", () => {
     if (timer || analysing || dirtyReview() || dirtyJournal() || dirtyExerciseRows() || dirtyCycle() || dirtyPuzzleInput()) { notify("Save your changes and stop any timer before exporting.", true); return; }
     download(new Blob([JSON.stringify(state, null, 2)], {type: "application/json"}), exportFilename("backup", "json"));
-  });
-  $("#export-button").addEventListener("click", async (event) => {
-    const button = event.currentTarget;
-    try { if (timer || analysing || dirtyReview() || dirtyJournal() || dirtyExerciseRows() || dirtyCycle() || dirtyPuzzleInput()) throw new Error("Save your changes and stop any timer before exporting."); const filename = exportFilename("export", "xlsx"); setBusy(button, true, "Exporting…"); const response = await request("/api/export-workbook", state); download(await response.blob(), filename); notify("XLSX exported."); }
-    catch (error) { notify(error.message, true); } finally { setBusy(button, false); }
   });
   $("#restore-form").addEventListener("submit", async (event) => {
     event.preventDefault();

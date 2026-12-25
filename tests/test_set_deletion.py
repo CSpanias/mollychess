@@ -7,8 +7,6 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import chess
-from openpyxl import load_workbook
-
 try:
     from playwright.sync_api import sync_playwright
 except ImportError:
@@ -554,7 +552,8 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(resource.locator("a").get_attribute("href"), "https://www.youtube.com/watch?v=shma5hsckww")
         self.assertEqual(resource.locator("a").get_attribute("rel"), "noopener noreferrer")
         self.assertFalse(self.page.locator(".intro").is_visible())
-        self.assertFalse(self.page.locator("#export-button").is_visible())
+        self.assertEqual(self.page.locator("#export-button").count(), 0)
+        self.assertTrue(self.page.locator(".tracker-subnav").is_hidden())
         self.page.reload()
         self.page.wait_for_selector("#set-select option", state="attached")
         self.assertTrue(self.page.locator("#game-analysis").is_visible())
@@ -562,7 +561,25 @@ class TrackerBrowserTests(unittest.TestCase):
 
     def test_tracker_tabs_separate_setup_and_analysis_and_guard_changes(self):
         self.assertTrue(self.page.locator("#cycle-stats").is_visible())
-        self.assertTrue(self.page.locator("#progress-bars").is_visible())
+        self.assertTrue(self.page.locator(".tracker-subnav").is_visible())
+        self.assertEqual(self.page.locator(".training-progress").count(), 0)
+        self.assertIn("Completed · Cycle 1", self.page.locator("#cycle-stats .stat span").first.text_content())
+        self.page.locator(".cycle-summary summary").click()
+        self.assertEqual(self.page.locator(".cycle-summary li").count(), 7)
+        self.assertIn("Cycle 1: 0 / 1", self.page.locator(".cycle-summary").inner_text())
+        self.page.locator(".cycle-summary summary").click()
+        self.page.select_option("#set-select", "recorded")
+        self.page.wait_for_function("document.querySelector('#cycle-stats .stat strong').textContent === '1 / 1'")
+        self.assertIn("1 / 1", self.page.locator("#cycle-stats .stat").first.inner_text())
+        self.page.select_option("#cycle-select", "2")
+        self.page.wait_for_function("document.querySelector('#cycle-stats .stat span').textContent.includes('Cycle 2')")
+        self.assertIn("Completed · Cycle 2", self.page.locator("#cycle-stats .stat span").first.text_content())
+        self.assertIn("0 / 1", self.page.locator("#cycle-stats .stat").first.inner_text())
+        self.page.locator(".cycle-summary summary").click()
+        self.assertIn("Cycle 1: 1 / 1", self.page.locator(".cycle-summary").inner_text())
+        self.page.select_option("#set-select", "empty")
+        self.page.wait_for_function("document.querySelector('#cycle-stats .stat strong').textContent === '0 / 1' && document.querySelector('#cycle-select').value === '1'")
+        self.page.select_option("#cycle-select", "1")
         self.assertTrue(self.page.locator("#exercise-rows").is_visible())
         for section in ("setup", "motifs", "sessions"):
             self.assertFalse(self.page.locator(f"#{section}").is_visible())
@@ -590,18 +607,31 @@ class TrackerBrowserTests(unittest.TestCase):
 
     def test_training_overview_is_compact_and_responsive(self):
         self.page.set_viewport_size({"width": 1365, "height": 900})
+        submenu = self.page.locator(".tracker-subnav").bounding_box()
+        topbar = self.page.locator(".topbar").bounding_box()
+        self.assertAlmostEqual(submenu["y"], topbar["y"] + topbar["height"], delta=1)
         stats = self.page.locator("#cycle-stats").bounding_box()
-        progress = self.page.locator(".training-progress").bounding_box()
+        backup = self.page.locator("#backup-button").bounding_box()
         exercise_log = self.page.locator(".exercise-card").bounding_box()
-        self.assertLess(stats["x"] + stats["width"], progress["x"])
-        self.assertAlmostEqual(stats["y"], progress["y"], delta=1)
-        self.assertLessEqual(exercise_log["y"] - stats["y"], 280)
+        self.assertGreaterEqual(stats["y"], backup["y"] + backup["height"])
+        self.assertLessEqual(exercise_log["y"] - stats["y"], 180)
         self.page.set_viewport_size({"width": 390, "height": 844})
         stats = self.page.locator("#cycle-stats").bounding_box()
-        progress = self.page.locator(".training-progress").bounding_box()
-        self.assertGreaterEqual(progress["y"], stats["y"] + stats["height"])
         self.assertLessEqual(stats["x"] + stats["width"], 390)
-        self.assertLessEqual(progress["x"] + progress["width"], 390)
+        self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"),
+                             self.page.evaluate("document.documentElement.clientWidth"))
+
+    def test_home_banner_is_compact_on_desktop_and_mobile(self):
+        self.page.locator("#home-workspace-button").click()
+        for width, height, maximum in ((1365, 900, 300), (390, 844, 330)):
+            with self.subTest(width=width):
+                self.page.set_viewport_size({"width": width, "height": height})
+                banner = self.page.locator(".home-hero").bounding_box()
+                cards = self.page.locator(".home-grid").bounding_box()
+                self.assertLessEqual(banner["height"], maximum)
+                self.assertLess(cards["y"], height)
+                self.assertTrue(self.page.locator(".home-cta").is_visible())
+                self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"), width)
 
     def test_mobile_workspace_navigation_fits_viewport(self):
         self.page.set_viewport_size({"width": 390, "height": 844})
@@ -2256,16 +2286,6 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(backup.suggested_filename, "mollychess-backup-061226-E00010008-C1.json")
         with open(backup.path(), encoding="utf-8") as file:
             self.assertEqual(json.load(file), self.data)
-
-        with self.page.expect_download() as workbook_event:
-            self.page.locator("#export-button").click()
-        workbook = workbook_event.value
-        self.assertEqual(workbook.suggested_filename, "mollychess-export-061226-E00010008-C1.xlsx")
-        with open(workbook.path(), "rb") as file:
-            exported = load_workbook(file)
-        sheet = exported["Recorded exercises"]
-        self.assertEqual([sheet.cell(row, 2).value for row in range(2, 10)], list(range(1, 9)))
-        self.assertEqual(exported["Exercises"].max_row, 22)
 
     def test_export_names_show_exact_sparse_ranges_and_selected_cycle(self):
         selected = self.data["sets"][0]

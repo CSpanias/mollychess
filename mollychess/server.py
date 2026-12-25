@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local server and XLSX exporter for MollyChess."""
+"""Local server for MollyChess."""
 
 import argparse
 import hashlib
@@ -18,9 +18,6 @@ from urllib.parse import urlsplit
 import chess
 import chess.engine
 import chess.pgn
-from openpyxl import Workbook
-from openpyxl.styles import Alignment, Font, PatternFill
-
 ROOT = Path(__file__).resolve().parent
 MAX_BODY = 20 * 1024 * 1024
 ANALYSIS_DEPTH = 12
@@ -399,79 +396,6 @@ def read_data(path):
     return json.loads(contents), hashlib.sha256(contents).hexdigest()
 
 
-def export_workbook(data):
-    if not isinstance(data, dict) or data.get("version") not in (1, 2):
-        raise ValueError("Unsupported data format")
-    if data["version"] == 1:
-        sets = [{"id": "original", "name": "Original set",
-                 "cycles": data.get("cycles", []), "exercises": data.get("exercises", [])}]
-    else:
-        sets = data.get("sets")
-        if not isinstance(sets, list) or not sets:
-            raise ValueError("No training sets to export")
-    wb = Workbook()
-    recorded = wb.active
-    recorded.title = "Recorded exercises"
-    exercise_headers = ["Cycle", "Set position", "Planned / actual date", "Solve time (seconds)",
-                        "Score", "Maximum points", "Legacy note / motif", "Set ID", "Set name",
-                        "Motifs (JSON array)"]
-    recorded.append(exercise_headers)
-    cycles = wb.create_sheet("Cycles")
-    cycles.append(["Cycle", "Target days", "Start date", "Actual finish date", "Set ID", "Set name"])
-    exercises = wb.create_sheet("Exercises")
-    exercises.append(exercise_headers)
-    for training_set in sets:
-        legacy_motifs = {}
-        for item in sorted(training_set["exercises"], key=lambda exercise: exercise.get("cycle", 0)):
-            note = item.get("note")
-            if isinstance(note, str) and note.strip() and item.get("position") not in legacy_motifs:
-                legacy_motifs[item.get("position")] = [note.strip()]
-        for cycle in training_set["cycles"]:
-            cycles.append([cycle.get("cycle"), cycle.get("targetDays"), cycle.get("start"),
-                           cycle.get("finish"), training_set["id"], training_set["name"]])
-        for item in training_set["exercises"]:
-            motifs = training_set.get("motifs", {}).get(str(item.get("position")),
-                                                        legacy_motifs.get(item.get("position"), []))
-            row = [item.get("cycle"), item.get("position"), item.get("date"), item.get("seconds"),
-                   item.get("score"), item.get("maximum"), item.get("note"),
-                   training_set["id"], training_set["name"], json.dumps(motifs, ensure_ascii=False)]
-            exercises.append(row)
-            if any(item.get(key) is not None for key in ("seconds", "score", "maximum")) or item.get("note"):
-                recorded.append(row)
-    games = wb.create_sheet("Rapid games")
-    games.append(["Username", "Game end date (UTC)", "Result", "Colour", "Archived game rating",
-                  "Opponent rating", "Time control", "Rated", "Game URL", "Note"])
-    ratings = wb.create_sheet("Rapid ratings")
-    ratings.append(["Username", "Date", "Rating", "Phase", "Note"])
-    for username, profile in data.get("profiles", {}).items():
-        for game in profile.get("games", []):
-            games.append([username, game.get("date"), game.get("result"), game.get("color"),
-                          game.get("rating"), game.get("opponentRating"), game.get("control"),
-                          game.get("rated"), game.get("url"), game.get("note")])
-        for rating in profile.get("ratings", []):
-            ratings.append([username, rating.get("date"), rating.get("rating"),
-                            rating.get("phase"), rating.get("note")])
-    for sheet in wb:
-        # Text is always exported as text, even when it begins with "=".
-        for row in sheet.iter_rows(min_row=2):
-            for cell in row:
-                if isinstance(cell.value, str):
-                    cell.data_type = "s"
-        sheet.freeze_panes = "A2"
-        sheet.auto_filter.ref = sheet.dimensions
-        for cell in sheet[1]:
-            cell.font = Font(bold=True, color="FFFFFF")
-            cell.fill = PatternFill("solid", fgColor="17365D")
-            cell.alignment = Alignment(wrap_text=True)
-        for column in sheet.columns:
-            letter = column[0].column_letter
-            width = max(len(str(cell.value or "")) for cell in column)
-            sheet.column_dimensions[letter].width = min(45, max(14, width + 2))
-    result = io.BytesIO()
-    wb.save(result)
-    return result.getvalue()
-
-
 class Handler(BaseHTTPRequestHandler):
     data_path = None
     engine_path = None
@@ -539,16 +463,6 @@ class Handler(BaseHTTPRequestHandler):
                     write_json(self.data_path, body)
                     _, revision = read_data(self.data_path)
                 return self.send_json(200, {"ok": True, "revision": revision})
-            if self.path == "/api/export-workbook":
-                result = export_workbook(body)
-                self.send_response(200)
-                self.send_header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-                self.send_header("Content-Disposition", 'attachment; filename="mollychess-export.xlsx"')
-                self.send_header("Content-Length", str(len(result)))
-                self.send_header("Cache-Control", "no-store")
-                self.end_headers()
-                self.wfile.write(result)
-                return
             if self.path == "/api/analyse-game":
                 if not isinstance(body, dict):
                     raise ValueError("Invalid analysis request.")

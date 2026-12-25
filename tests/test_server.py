@@ -11,9 +11,7 @@ from unittest.mock import patch
 
 import chess
 import chess.engine
-from openpyxl import load_workbook
-
-from mollychess.server import Handler, analyse_game, default_data_path, exploration_position, export_workbook, game_continuation, game_replay, import_puzzle, main, review_candidate, score_details, stream_position
+from mollychess.server import Handler, analyse_game, default_data_path, exploration_position, game_continuation, game_replay, import_puzzle, main, review_candidate, score_details, stream_position
 
 
 class AnalysisTests(unittest.TestCase):
@@ -446,84 +444,6 @@ class AnalysisTests(unittest.TestCase):
             stream_position(FakeHandler(Disconnected()), chess.STARTING_FEN, [], "engine")
         self.assertTrue(engine.closed)
         self.assertTrue(engine.quit_called)
-
-
-class ExportTests(unittest.TestCase):
-    def test_export_shared_motifs_with_legacy_fallback_and_preserved_notes(self):
-        data = {"version": 2, "sets": [
-            {"id": "set", "name": "Set", "cycles": [], "motifs": {"2": ["Fork", "M3"], "3": []},
-             "exercises": [
-                 {"cycle": 2, "position": 1, "note": "Later"},
-                 {"cycle": 1, "position": 1, "note": "Pin", "score": 0},
-                 {"cycle": 2, "position": 2, "note": "Kept", "score": 1},
-                 {"cycle": 1, "position": 3, "note": "Old", "score": 0},
-             ]},
-        ], "profiles": {}}
-        workbook = load_workbook(io.BytesIO(export_workbook(data)), data_only=False)
-        sheet = workbook["Exercises"]
-        self.assertEqual(sheet["J1"].value, "Motifs (JSON array)")
-        self.assertEqual(json.loads(sheet["J2"].value), ["Pin"])
-        self.assertEqual(json.loads(sheet["J3"].value), ["Pin"])
-        self.assertEqual(json.loads(sheet["J4"].value), ["Fork", "M3"])
-        self.assertEqual(json.loads(sheet["J5"].value), [])
-        self.assertEqual(sheet["G4"].value, "Kept")
-        self.assertEqual(sheet["J4"].data_type, "s")
-
-    def test_export_preserves_records_and_treats_notes_as_text(self):
-        data = {
-            "version": 1,
-            "cycles": [{"cycle": 1, "targetDays": 28, "start": "2026-12-07", "finish": ""}],
-            "exercises": [{"cycle": 1, "position": 1, "date": "2026-12-07",
-                           "seconds": 43, "score": 0, "maximum": 2, "note": "=1+1"}],
-            "profiles": {"example": {"games": [{"date": "2026-12-06", "result": "Win",
-                        "rating": 1100, "url": "https://www.chess.com/game/1"}],
-                        "ratings": [{"date": "2026-12-06", "rating": 1108}]}},
-        }
-        workbook = load_workbook(io.BytesIO(export_workbook(data)), data_only=False)
-        self.assertEqual(workbook.sheetnames, ["Recorded exercises", "Cycles", "Exercises", "Rapid games", "Rapid ratings"])
-        self.assertEqual(workbook["Exercises"]["D2"].value, 43)
-        self.assertEqual(workbook["Exercises"]["E2"].value, 0)
-        self.assertEqual(workbook["Exercises"]["G2"].value, "=1+1")
-        self.assertEqual(workbook["Exercises"]["G2"].data_type, "s")
-        self.assertEqual(workbook["Rapid ratings"]["C2"].value, 1108)
-        self.assertEqual(workbook["Exercises"]["H2"].value, "original")
-
-    def test_recorded_exercises_first_sheet_excludes_plans_and_keeps_zeroes(self):
-        data = {"version": 2, "sets": [
-            {"id": "empty", "name": "Easy", "cycles": [],
-             "exercises": [{"cycle": 1, "position": 1, "date": "2026-12-07"}]},
-            {"id": "active", "name": "Easy", "cycles": [],
-             "exercises": [
-                 {"cycle": 1, "position": 1, "date": "2026-12-06", "seconds": 0, "score": 0},
-                 {"cycle": 1, "position": 2, "note": "=note"},
-                 {"cycle": 1, "position": 3, "maximum": 2},
-                 {"cycle": 1, "position": 4, "date": "2026-12-07", "note": ""},
-             ]},
-        ], "profiles": {}}
-        workbook = load_workbook(io.BytesIO(export_workbook(data)), data_only=False)
-        sheet = workbook["Recorded exercises"]
-        self.assertEqual(sheet.max_row, 4)
-        self.assertEqual([sheet.cell(row, 2).value for row in range(2, 5)], [1, 2, 3])
-        self.assertEqual(sheet["D2"].value, 0)
-        self.assertEqual(sheet["E2"].value, 0)
-        self.assertEqual(sheet["H2"].value, "active")
-        self.assertEqual(sheet["G3"].data_type, "s")
-        self.assertEqual(workbook["Exercises"].max_row, 6)
-
-    def test_export_keeps_sets_separate_and_preserves_book_numbers(self):
-        data = {"version": 2, "sets": [
-            {"id": "one", "name": "Easy", "cycles": [{"cycle": 1}],
-             "exercises": [{"cycle": 1, "position": 1, "score": 0, "note": "old"}]},
-            {"id": "two", "name": "=custom", "cycles": [{"cycle": 1}],
-             "exercises": [{"cycle": 1, "position": 400, "seconds": 43, "note": "new"}]},
-        ], "profiles": {}}
-        workbook = load_workbook(io.BytesIO(export_workbook(data)), data_only=False)
-        self.assertEqual(workbook["Cycles"]["E3"].value, "two")
-        self.assertEqual(workbook["Exercises"]["B3"].value, 400)
-        self.assertEqual(workbook["Exercises"]["D3"].value, 43)
-        self.assertEqual(workbook["Exercises"]["H3"].value, "two")
-        self.assertEqual(workbook["Exercises"]["I3"].value, "=custom")
-        self.assertEqual(workbook["Exercises"]["I3"].data_type, "s")
 
 
 class ServerTests(unittest.TestCase):

@@ -44,8 +44,8 @@ uv run --extra docs mkdocs build --strict
 - In **Game Analysis**, use **Games** to open saved reviews, refresh recent completed standard games from a Chess.com or Lichess username, or paste a PGN manually. Analysis runs locally, rechecks all your moves and selects up to three meaningful estimated evaluation drops. It saves the positions, engine lines, and manual review notes, including takeaways for each move. Save notes before switching reviews or workspaces.
 - Browse the whole game on the replay board using the move list, navigation buttons or left and right arrow keys. Up to three selected study positions are marked; open one to reflect and explore it on an interactive board. Return to **Full game** without losing your review draft. The actual game continuation is shown beside Stockfish's suggestions; **See what happened** replays it. **Reveal suggestions** compares your move and each option with the top choice. Follow a selected line with the left and right arrow keys or **Back** and **Next move**, or try your own moves. Evaluations and differences are estimates from your perspective. Rechecks and exploration use depth 16 by default; change this under **Settings > Game Analysis**. Exploration does not alter the saved game or notes.
 - In **Chess Journal**, save study notes, sources and practical cues. Link a note to a game-review position, record what you noticed, and revisit linked positions from the note.
-- Backup and XLSX export buttons are at the top of the **Woodpecker Tracker** workspace. JSON backups include game reviews as well as training records.
-- Export a JSON backup regularly. Restoring it replaces all current data; older single-set backups remain supported. XLSX export includes every set and is for analysis and sharing, not restoration.
+- The **Export backup** button is at the top of the **Woodpecker Tracker** workspace. JSON backups include game reviews as well as training records.
+- Export a JSON backup regularly. Restoring it replaces all current data; older single-set backups remain supported.
 
 ## Privacy and limitations
 

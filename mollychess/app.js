@@ -1027,18 +1027,25 @@ function renderOpenings() {
   const opening = openings.find((item) => item.id === openingId);
   if (!opening) openingId = "";
   $("#opening-list").innerHTML = openings.map((item) =>
-    `<button type="button" class="button secondary" data-opening-id="${escapeHTML(item.id)}">${escapeHTML(item.name)} · ${escapeHTML(item.color)} · ${item.lines.length} lines</button>`).join("") ||
+    `<article class="card opening-card" data-opening-id="${escapeHTML(item.id)}">
+      <div class="card-heading"><div><h3>${escapeHTML(item.name)}</h3><p class="subtle">Play as ${escapeHTML(item.color)}</p></div>
+        <details class="opening-actions"><summary class="button secondary" aria-label="Options for ${escapeHTML(item.name)}">Options</summary>
+          <div class="opening-actions-panel"><button type="button" data-opening-action="delete-opening">Delete opening</button></div></details></div>
+      <div class="opening-card-lines">${item.lines.map((line) =>
+        `<div class="opening-line-row"><strong>${escapeHTML(line.name)}</strong>
+          <details class="opening-actions"><summary class="button secondary" aria-label="Options for ${escapeHTML(line.name)}">Options</summary>
+            <div class="opening-actions-panel">
+              <button type="button" data-opening-action="study" data-line-id="${escapeHTML(line.id)}"${line.moves.length ? "" : " disabled"}>Study</button>
+              <button type="button" data-opening-action="practice" data-line-id="${escapeHTML(line.id)}"${line.moves.length ? "" : " disabled"}>Practice</button>
+              <button type="button" data-opening-action="edit" data-line-id="${escapeHTML(line.id)}">Edit</button>
+              <button type="button" data-opening-action="delete" data-line-id="${escapeHTML(line.id)}">Delete</button>
+            </div></details></div>`).join("") || '<p class="subtle">No lines yet.</p>'}</div>
+      <button type="button" class="button secondary opening-add-line" data-opening-action="add-line">Add line</button>
+    </article>`).join("") ||
     '<p class="subtle">No openings yet. Add one to start your repertoire.</p>';
-  $("#opening-detail").hidden = !opening;
+  $("#opening-detail").hidden = !opening || ($("#opening-line-form").hidden && $("#opening-board-section").hidden);
   if (!opening) return;
   $("#opening-title").textContent = `${opening.name} · ${opening.color}`;
-  $("#opening-lines-list").innerHTML = opening.lines.map((line) =>
-    `<div class="opening-line-row"><strong>${escapeHTML(line.name)}</strong>
-      <button type="button" class="button secondary" data-opening-action="study" data-line-id="${escapeHTML(line.id)}"${line.moves.length ? "" : " disabled"}>Study</button>
-      <button type="button" class="button secondary" data-opening-action="practice" data-line-id="${escapeHTML(line.id)}"${line.moves.length ? "" : " disabled"}>Practice</button>
-      <button type="button" class="button secondary" data-opening-action="edit" data-line-id="${escapeHTML(line.id)}">Edit</button>
-      <button type="button" class="button secondary" data-opening-action="delete" data-line-id="${escapeHTML(line.id)}">Delete</button></div>`).join("") ||
-    '<p class="subtle">Add a line to study or practise.</p>';
 }
 function renderOpeningBoard() {
   if (!openingBoard?.position) return;
@@ -1103,6 +1110,7 @@ async function loadOpeningBoard(index) {
 function startOpeningBoard(line, mode, color) {
   clearTimeout(openingNoteTimer);
   openingBoard = {line, mode, color, index: 0, selected: "", position: null, loading: false};
+  $("#opening-detail").hidden = false;
   $("#opening-board-section").hidden = false;
   $("#opening-board").replaceChildren();
   $("#opening-board-status").classList.remove("error-text");
@@ -1111,7 +1119,7 @@ function startOpeningBoard(line, mode, color) {
   $("#opening-note-status").textContent = "";
   $("#opening-note-retry").hidden = true;
   void loadOpeningBoard(mode === "edit" ? line.moves.length : 0);
-  if (mode === "edit") $("#opening-board-section").scrollIntoView({behavior: "smooth", block: "start"});
+  $("#opening-board-section").scrollIntoView({behavior: "smooth", block: "start"});
 }
 async function saveOpeningNote() {
   const current = openingBoard;
@@ -1175,6 +1183,8 @@ function openWorkspace(id, position = null) {
     if (!canLeaveOpening()) return false;
     openingBoard = null;
     $("#opening-board-section").hidden = true;
+    $("#opening-line-form").hidden = true;
+    $("#opening-create-menu").open = false;
     $("#opening-name").value = "";
     resetOpeningLineForm();
   }
@@ -1951,6 +1961,16 @@ async function analyseSelectedGame(pgn, color, button, sourceGame = null) {
 function registerEvents() {
   for (const button of document.querySelectorAll("button")) button.dataset.label = button.textContent;
   resetOpeningLineForm();
+  document.addEventListener("click", (event) => {
+    for (const menu of document.querySelectorAll(".opening-actions[open]")) {
+      if (!menu.contains(event.target)) menu.open = false;
+    }
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    const menu = event.target.closest(".opening-actions[open]");
+    if (menu) { menu.open = false; menu.querySelector("summary").focus(); }
+  });
   $("#opening-create-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     if (analysing) return;
@@ -1966,27 +1986,9 @@ function registerEvents() {
       (next.openings ||= []).push(opening);
       await persist(next);
       openingId = opening.id; openingBoard = null; $("#opening-board-section").hidden = true;
+      $("#opening-line-form").hidden = false; $("#opening-create-menu").open = false;
       $("#opening-name").value = ""; resetOpeningLineForm(); renderOpenings();
       notify("Opening saved.");
-    } catch (error) { notify(error.message, true); }
-    finally { analysing = false; setBusy(button, false); }
-  });
-  $("#opening-list").addEventListener("click", (event) => {
-    const button = event.target.closest("[data-opening-id]");
-    if (!button || analysing || button.dataset.openingId === openingId || !canLeaveOpening()) return;
-    openingId = button.dataset.openingId; openingBoard = null; $("#opening-board-section").hidden = true;
-    $("#opening-name").value = ""; resetOpeningLineForm(); renderOpenings();
-  });
-  $("#opening-delete").addEventListener("click", async (event) => {
-    if (analysing || !openingId || !canLeaveOpening()) return;
-    if (!window.confirm("Delete this opening and all its lines and notes?")) return;
-    const button = event.currentTarget;
-    try {
-      analysing = true; setBusy(button, true, "Deleting…");
-      const next = clone(state); next.openings = next.openings.filter((item) => item.id !== openingId);
-      await persist(next);
-      openingId = ""; openingBoard = null; $("#opening-board-section").hidden = true;
-      resetOpeningLineForm(); renderOpenings(); notify("Opening deleted.");
     } catch (error) { notify(error.message, true); }
     finally { analysing = false; setBusy(button, false); }
   });
@@ -2004,39 +2006,65 @@ function registerEvents() {
       const line = {id: crypto.randomUUID(), name, text: "", notes: "", moves: []};
       opening.lines.push(line);
       await persist(next);
-      resetOpeningLineForm(); renderOpenings();
+      resetOpeningLineForm(); $("#opening-line-form").hidden = true;
       startOpeningBoard(line, "edit", opening.color);
+      renderOpenings();
       notify("Line created. Play moves on the board; each move saves automatically.");
     } catch (error) { notify(error.message, true); }
     finally { analysing = false; setBusy(button, false); }
   });
-  $("#opening-lines-list").addEventListener("click", async (event) => {
+  $("#opening-list").addEventListener("click", async (event) => {
     const button = event.target.closest("[data-opening-action]");
     if (!button || analysing) return;
-    const opening = (state.openings || []).find((item) => item.id === openingId);
-    const line = opening?.lines.find((item) => item.id === button.dataset.lineId);
-    if (!line) return;
-    const action = button.dataset.openingAction;
-    if (!canLeaveOpening()) return;
-    if (["study", "practice", "edit"].includes(action)) {
-      startOpeningBoard(line, action, opening.color);
-    } else if (action === "delete" && window.confirm(`Delete "${line.name}" and its move notes?`)) {
+    const opening = (state.openings || []).find((item) => item.id === button.closest("[data-opening-id]").dataset.openingId);
+    if (!opening) return;
+    const action = button.dataset.openingAction, line = opening.lines.find((item) => item.id === button.dataset.lineId);
+    if (action === "delete-opening") {
+      if (opening.id === openingId && !canLeaveOpening()) return;
+      if (!window.confirm("Delete this opening and all its lines and notes?")) return;
       try {
         analysing = true; button.disabled = true;
-        const next = clone(state), edited = next.openings.find((item) => item.id === openingId);
-        edited.lines = edited.lines.filter((item) => item.id !== line.id);
+        const next = clone(state); next.openings = next.openings.filter((item) => item.id !== opening.id);
         await persist(next);
-        openingBoard = null; $("#opening-board-section").hidden = true;
-        resetOpeningLineForm(); renderOpenings(); notify("Opening line deleted.");
+        if (opening.id === openingId) {
+          openingId = ""; openingBoard = null; $("#opening-board-section").hidden = true;
+          $("#opening-line-form").hidden = true; resetOpeningLineForm();
+        }
+        renderOpenings(); notify("Opening deleted.");
       } catch (error) { notify(error.message, true); }
       finally { analysing = false; button.disabled = false; }
+      return;
     }
+    if (action !== "add-line" && !line) return;
+    if (!canLeaveOpening()) return;
+    if (action === "delete" && !window.confirm(`Delete "${line.name}" and its move notes?`)) return;
+    if (action === "delete") {
+      try {
+        analysing = true; button.disabled = true;
+        const next = clone(state), edited = next.openings.find((item) => item.id === opening.id);
+        edited.lines = edited.lines.filter((item) => item.id !== line.id);
+        await persist(next);
+        if (opening.id === openingId && openingBoard?.line.id === line.id) {
+          openingBoard = null; $("#opening-board-section").hidden = true;
+        }
+        renderOpenings(); notify("Opening line deleted.");
+      } catch (error) { notify(error.message, true); }
+      finally { analysing = false; button.disabled = false; }
+      return;
+    }
+    openingId = opening.id; openingBoard = null; $("#opening-board-section").hidden = true;
+    $("#opening-name").value = ""; $("#opening-create-menu").open = false; resetOpeningLineForm();
+    $("#opening-line-form").hidden = action !== "add-line";
+    if (["study", "practice", "edit"].includes(action)) startOpeningBoard(line, action, opening.color);
+    renderOpenings();
+    if (action === "add-line") $("#opening-line-name").focus();
   });
   $("#opening-board-close").addEventListener("click", async () => {
     if (analysing || !(await saveOpeningNote())) return;
     if (openingBoard?.mode === "edit" && $("#opening-board-name").value !== openingBoard.line.name &&
         !window.confirm("Discard the unsaved line name?")) return;
     openingBoard = null; $("#opening-board-section").hidden = true;
+    renderOpenings();
   });
   $("#opening-board-back").addEventListener("click", async () => {
     const current = openingBoard;
@@ -3167,7 +3195,8 @@ function registerEvents() {
       activeUser = state.activeUser || Object.keys(state.profiles)[0] || ""; $("#username").value = activeUser;
       $("#recent-username").value = state.recentGames?.[$("#recent-platform").value]?.username || activeUser;
       selectedReviewId = ""; selectedJournalId = ""; journalView = "list"; openingId = ""; openingBoard = null;
-      $("#opening-board-section").hidden = true; $("#opening-name").value = ""; resetOpeningLineForm(); renderOpenings();
+      $("#opening-board-section").hidden = true; $("#opening-line-form").hidden = true; $("#opening-create-menu").open = false;
+      $("#opening-name").value = ""; resetOpeningLineForm(); renderOpenings();
       renderJournal(); renderReviews(); renderTraining(); renderChess(); notify("Backup restored.");
       autoRefreshFailure = ""; void automaticChessRefresh();
     } catch (error) { notify(error.message, true); } finally { setBusy(button, false); }

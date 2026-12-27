@@ -93,6 +93,11 @@ class TrackerBrowserTests(unittest.TestCase):
         if not self.page.locator("#analysis-menu").evaluate("(menu) => menu.open"):
             self.page.locator("#analysis-menu > summary").click()
 
+    def opening_action(self, action):
+        button = self.page.locator(f'[data-opening-action="{action}"]')
+        button.locator("xpath=ancestor::details").locator("summary").click()
+        button.click()
+
     def select_review(self, value):
         self.open_games()
         self.page.locator("#analysis-select").select_option(value)
@@ -216,6 +221,7 @@ class TrackerBrowserTests(unittest.TestCase):
 
     def test_opening_lines_notes_and_manual_practice(self):
         self.page.locator("#openings-workspace-button").click()
+        self.page.locator("#opening-create-menu > summary").click()
         self.page.locator("#opening-name").fill("Colle")
         self.page.locator("#opening-create-form button").click()
         self.page.get_by_text("Opening saved.", exact=True).wait_for()
@@ -235,10 +241,10 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.get_by_text("Black to move. Move saved.", exact=True).wait_for()
         self.page.locator("#opening-move-note").fill("Develop")
         self.page.get_by_text("Note saved.", exact=True).wait_for()
-        self.page.locator('[data-opening-action="study"]').click()
+        self.opening_action("study")
         self.page.locator("#opening-board-next").click()
         self.page.get_by_text("Control the centre", exact=True).wait_for()
-        self.page.locator('[data-opening-action="practice"]').click()
+        self.opening_action("practice")
         self.page.locator("#opening-board-status").get_by_text("Your move.").wait_for()
         for square in ("e2", "e4"):
             self.page.locator(f'#opening-board [data-square="{square}"]').click()
@@ -256,6 +262,7 @@ class TrackerBrowserTests(unittest.TestCase):
 
     def test_opening_practice_plays_first_move_for_black(self):
         self.page.locator("#openings-workspace-button").click()
+        self.page.locator("#opening-create-menu > summary").click()
         self.page.locator("#opening-name").fill("Black repertoire")
         self.page.locator("#opening-color").select_option("black")
         self.page.locator("#opening-create-form button").click()
@@ -269,7 +276,7 @@ class TrackerBrowserTests(unittest.TestCase):
         for square in ("e7", "e5"):
             self.page.locator(f'#opening-board [data-square="{square}"]').click()
         self.page.get_by_text("White to move. Move saved.", exact=True).wait_for()
-        self.page.locator('[data-opening-action="practice"]').click()
+        self.opening_action("practice")
         self.page.get_by_text("1 of 2 half-moves").wait_for()
         for square in ("e7", "e5"):
             self.page.locator(f'#opening-board [data-square="{square}"]').click()
@@ -277,6 +284,7 @@ class TrackerBrowserTests(unittest.TestCase):
 
     def test_create_and_edit_opening_line_on_board(self):
         self.page.locator("#openings-workspace-button").click()
+        self.page.locator("#opening-create-menu > summary").click()
         self.page.locator("#opening-name").fill("Colle")
         self.page.locator("#opening-create-form button").click()
         self.page.get_by_text("Opening saved.", exact=True).wait_for()
@@ -287,9 +295,8 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.saved_data()["openings"][0]["lines"][0]["moves"], [])
         self.page.reload()
         self.page.wait_for_selector("#set-select option", state="attached")
-        self.page.locator("#opening-list [data-opening-id]").click()
         self.assertTrue(self.page.locator('[data-opening-action="study"]').is_disabled())
-        self.page.locator('[data-opening-action="edit"]').click()
+        self.opening_action("edit")
         self.page.locator("#opening-board button").first.wait_for()
         for square in ("d2", "d4"):
             self.page.locator(f'#opening-board [data-square="{square}"]').click()
@@ -324,18 +331,18 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual([move["san"] for move in line["moves"]], ["d4"])
         self.assertEqual(line["moveNotes"][0], "Control the centre\nPrepare development")
         self.page.locator("#opening-board-close").click()
-        self.page.locator('[data-opening-action="study"]').click()
+        self.opening_action("study")
         self.page.locator("#opening-board-next").click()
         self.page.get_by_text("Control the centre\nPrepare development", exact=True).wait_for()
         self.page.reload()
         self.page.wait_for_selector("#set-select option", state="attached")
-        self.page.locator("#opening-list [data-opening-id]").click()
-        self.page.locator('[data-opening-action="edit"]').click()
+        self.opening_action("edit")
         self.page.locator("#opening-board-history").get_by_text("1. d4", exact=True).wait_for()
         self.assertEqual(self.page.locator("#opening-move-note").input_value(), "Control the centre\nPrepare development")
 
     def test_opening_note_autosave_failure_can_retry_and_navigation_saves(self):
         self.page.locator("#openings-workspace-button").click()
+        self.page.locator("#opening-create-menu > summary").click()
         self.page.locator("#opening-name").fill("Repertoire")
         self.page.locator("#opening-create-form button").click()
         self.page.get_by_text("Opening saved.", exact=True).wait_for()
@@ -378,13 +385,60 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.reload()
         self.page.wait_for_selector("#set-select option", state="attached")
         self.page.locator("#openings-workspace-button").click()
-        self.page.locator("#opening-list [data-opening-id]").click()
-        self.page.locator('[data-opening-action="edit"]').click()
+        self.opening_action("edit")
         history = self.page.locator("#opening-board-history")
         history.get_by_text("1. d4 d5 2. Nf3 Nf6 3. e3 e6", exact=True).wait_for()
         self.page.locator("#opening-board-back").click()
         history.get_by_text("1. d4 d5 2. Nf3 Nf6 3. e3", exact=True).wait_for()
         self.assertEqual(self.saved_data()["openings"][0]["lines"][0]["moves"], moves)
+
+    def test_opening_cards_show_lines_and_target_their_own_actions(self):
+        self.data["openings"] = [
+            {"id": "white", "name": "Colle", "color": "white", "lines": [
+                {"id": "main", "name": "Main", "text": "d4", "notes": "",
+                 "moves": [{"uci": "d2d4", "san": "d4", "marked": False}]},
+                {"id": "empty", "name": "New variation", "text": "", "notes": "", "moves": []}]},
+            {"id": "black", "name": "French", "color": "black", "lines": [
+                {"id": "reply", "name": "Reply", "text": "e4", "notes": "",
+                 "moves": [{"uci": "e2e4", "san": "e4", "marked": False}]}]},
+        ]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.locator("#openings-workspace-button").click()
+        white = self.page.locator('[data-opening-id="white"]')
+        black = self.page.locator('[data-opening-id="black"]')
+        self.assertEqual(white.locator(".opening-line-row strong").all_text_contents(), ["Main", "New variation"])
+        self.assertEqual(black.locator(".opening-line-row strong").all_text_contents(), ["Reply"])
+        self.assertTrue(white.locator('[data-line-id="empty"][data-opening-action="study"]').is_disabled())
+
+        white.locator('[data-opening-action="add-line"]').click()
+        self.page.locator("#opening-line-name").fill("Unsaved")
+        black.get_by_label("Options for Reply").click()
+        self.page.once("dialog", lambda dialog: dialog.dismiss())
+        black.locator('[data-opening-action="edit"]').click()
+        self.assertEqual(self.page.locator("#opening-line-name").input_value(), "Unsaved")
+        self.assertTrue(self.page.locator("#opening-board-section").is_hidden())
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        black.locator('[data-opening-action="edit"]').click()
+        self.page.locator("#opening-board-title").get_by_text("Reply · Edit", exact=True).wait_for()
+        self.assertTrue(self.page.locator("#opening-line-form").is_hidden())
+
+        white.get_by_label("Options for Colle").click()
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        white.locator('[data-opening-action="delete-opening"]').click()
+        self.page.get_by_text("Opening deleted.", exact=True).wait_for()
+        self.assertEqual([opening["id"] for opening in self.saved_data()["openings"]], ["black"])
+        self.assertTrue(self.page.locator("#opening-board-section").is_visible())
+        black.get_by_label("Options for Reply").click()
+        self.page.keyboard.press("Escape")
+        self.assertFalse(black.locator(".opening-line-row details").evaluate("(menu) => menu.open"))
+        black.get_by_label("Options for Reply").click()
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        black.locator('[data-opening-action="delete"]').click()
+        self.page.get_by_text("Opening line deleted.", exact=True).wait_for()
+        self.assertEqual(self.saved_data()["openings"][0]["lines"], [])
+        self.assertTrue(self.page.locator("#opening-board-section").is_hidden())
 
     def test_puzzle_analysis_stops_timer_and_follows_engine_lines(self):
         fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"

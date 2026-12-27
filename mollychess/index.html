@@ -317,19 +317,20 @@
       </div>
     </section>
     <section id="openings-workspace" hidden>
-      <div class="section-title"><div><p class="eyebrow">YOUR REPERTOIRE</p><h2>Openings</h2><p class="subtle">Keep your own lines and practise them on the board.</p></div></div>
-      <section class="card">
-        <form id="opening-create-form" class="chess-form">
-          <label>Opening name<input id="opening-name" maxlength="160" required></label>
-          <label>Play as<select id="opening-color"><option value="white">White</option><option value="black">Black</option></select></label>
-          <button type="submit" class="button primary">Add opening</button>
-        </form>
-        <div id="opening-list" class="opening-list"></div>
-      </section>
+      <div class="section-title"><div><p class="eyebrow">YOUR REPERTOIRE</p><h2>Openings</h2><p class="subtle">Keep your own lines and practise them on the board.</p></div>
+        <details id="opening-create-menu" class="opening-create-menu">
+          <summary class="button primary">Add opening</summary>
+          <form id="opening-create-form" class="opening-create-panel stack">
+            <label>Opening name<input id="opening-name" maxlength="160" required></label>
+            <label>Play as<select id="opening-color"><option value="white">White</option><option value="black">Black</option></select></label>
+            <button type="submit" class="button primary">Add opening</button>
+          </form>
+        </details>
+      </div>
+      <div id="opening-list" class="opening-list"></div>
       <section id="opening-detail" class="card" hidden>
-        <div class="card-heading"><h3 id="opening-title"></h3><button type="button" id="opening-delete" class="button secondary">Delete opening</button></div>
-        <div id="opening-lines-list"></div>
-        <form id="opening-line-form" class="stack">
+        <div class="card-heading"><h3 id="opening-title"></h3></div>
+        <form id="opening-line-form" class="stack" hidden>
           <h3>Add a line</h3>
           <label>Line name<input id="opening-line-name" maxlength="160" required></label>
           <div><button type="submit" id="opening-line-start" class="button primary">Start on board</button></div>

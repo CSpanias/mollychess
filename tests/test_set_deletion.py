@@ -463,20 +463,33 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.saved_data()["openings"][0]["lines"], [])
         self.assertTrue(self.page.locator("#opening-board-section").is_hidden())
 
-    def test_opening_card_stays_compact_with_one_opening(self):
-        self.data["openings"] = [{"id": "white", "name": "Colle", "color": "white", "lines": [
-            {"id": "main", "name": "A long variation name that should wrap without hiding its menu",
-             "text": "", "notes": "", "moves": []}]}]
+    def test_opening_cards_fit_line_names_and_wrap_when_needed(self):
+        line_name = "2... Nf6 with 6... Bf5 (Reverse London)"
+        self.data["openings"] = [
+            {"id": "white", "name": "Colle", "color": "white", "lines": [
+                {"id": "main", "name": line_name, "text": "", "notes": "", "moves": []}]},
+            {"id": "black", "name": "French", "color": "black", "lines": []},
+            {"id": "long", "name": "Long", "color": "white", "lines": [
+                {"id": "long-line", "name": "N" * 160, "text": "", "notes": "", "moves": []}]},
+        ]
         write_json(Handler.data_path, self.data)
         self.page.reload()
         self.page.wait_for_selector("#set-select option", state="attached")
         self.page.locator("#openings-workspace-button").click()
-        card = self.page.locator(".opening-card")
-        self.assertLess(card.bounding_box()["width"], 360)
+        card = self.page.locator('[data-opening-id="white"]')
+        short_card = self.page.locator('[data-opening-id="black"]')
+        name = card.locator(".opening-line-row strong")
+        line_count = "(el) => { const range = document.createRange(); range.selectNodeContents(el); return range.getClientRects().length; }"
+        self.assertEqual(name.evaluate(line_count), 1)
+        self.assertGreater(card.bounding_box()["width"], short_card.bounding_box()["width"])
+        self.assertLess(short_card.bounding_box()["width"], 300)
+        self.assertEqual(card.bounding_box()["y"], short_card.bounding_box()["y"])
+        self.assertGreater(self.page.locator('[data-opening-id="long"] .opening-line-row strong').evaluate(line_count), 1)
         self.page.set_viewport_size({"width": 320, "height": 800})
         self.assertLessEqual(card.bounding_box()["width"], 320)
-        self.page.get_by_label("Options for A long variation name that should wrap without hiding its menu").click()
-        self.assertTrue(self.page.locator('[data-opening-action="edit"]').is_visible())
+        self.assertGreater(name.evaluate(line_count), 1)
+        card.get_by_label(f"Options for {line_name}").click()
+        self.assertTrue(card.locator('[data-opening-action="edit"]').is_visible())
         self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), True)
 
     def test_puzzle_analysis_stops_timer_and_follows_engine_lines(self):

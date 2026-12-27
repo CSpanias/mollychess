@@ -496,6 +496,33 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertNotIn("Other", [item["id"] for item in self.saved_data()["openings"][0]["lines"]])
         self.assertEqual(view.locator(".opening-group h4").all_text_contents(), ["Lines", "No moves yet", "Lines"])
 
+    def test_opening_card_fits_title_and_wraps_when_needed(self):
+        title = "Colle-Zukertort"
+        long_title = "A much longer opening name that needs more room"
+        self.data["openings"] = [
+            {"id": "short", "name": "Colle", "color": "white", "lines": []},
+            {"id": "colle", "name": title, "color": "white", "lines": []},
+            {"id": "long", "name": long_title, "color": "white", "lines": []},
+        ]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.locator("#openings-workspace-button").click()
+        short = self.page.locator('#opening-list [data-opening-id="short"]')
+        card = self.page.locator('#opening-list [data-opening-id="colle"]')
+        long_card = self.page.locator('#opening-list [data-opening-id="long"]')
+        line_count = "(el) => { const range = document.createRange(); range.selectNodeContents(el); return range.getClientRects().length; }"
+        self.assertEqual(card.locator("strong").evaluate(line_count), 1)
+        self.assertEqual(long_card.locator("strong").evaluate(line_count), 1)
+        self.assertGreater(card.bounding_box()["width"], short.bounding_box()["width"])
+        self.assertGreater(long_card.bounding_box()["width"], card.bounding_box()["width"])
+
+        self.page.set_viewport_size({"width": 320, "height": 800})
+        self.assertGreater(long_card.locator("strong").evaluate(line_count), 1)
+        self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"))
+        long_card.get_by_label(f"Options for {long_title}").click()
+        self.assertTrue(long_card.locator('[data-opening-action="delete-opening"]').is_visible())
+
     def test_opening_detail_fits_line_names_and_wraps_when_needed(self):
         line_name = "2... Nf6 with 6... Bf5 (Reverse London)"
         self.data["openings"] = [

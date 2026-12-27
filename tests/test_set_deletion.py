@@ -303,7 +303,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual([move["san"] for move in line["moves"]], ["d4", "d5"])
         self.assertEqual(line["moveNotes"][0], "Control the centre\nPrepare development")
         self.page.locator("#opening-board-back").click()
-        self.page.wait_for_function("document.querySelector('#opening-board-history').textContent === 'd4'")
+        self.page.wait_for_function("document.querySelector('#opening-board-history').textContent === '1. d4'")
         self.assertEqual(self.page.locator("#opening-move-note").input_value(), "Control the centre\nPrepare development")
         self.page.once("dialog", lambda dialog: dialog.dismiss())
         for square in ("g8", "f6"):
@@ -331,7 +331,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.wait_for_selector("#set-select option", state="attached")
         self.page.locator("#opening-list [data-opening-id]").click()
         self.page.locator('[data-opening-action="edit"]').click()
-        self.page.locator("#opening-board-history").get_by_text("d4", exact=True).wait_for()
+        self.page.locator("#opening-board-history").get_by_text("1. d4", exact=True).wait_for()
         self.assertEqual(self.page.locator("#opening-move-note").input_value(), "Control the centre\nPrepare development")
 
     def test_opening_note_autosave_failure_can_retry_and_navigation_saves(self):
@@ -361,8 +361,30 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator("#opening-board-history").get_by_text("Starting position", exact=True).wait_for()
         self.assertEqual(self.saved_data()["openings"][0]["lines"][0]["moveNotes"], ["Updated idea"])
         self.page.locator("#opening-board-next").click()
-        self.page.wait_for_function("document.querySelector('#opening-board-history').textContent === 'e4'")
+        self.page.wait_for_function("document.querySelector('#opening-board-history').textContent === '1. e4'")
         self.assertEqual(self.page.locator("#opening-move-note").input_value(), "Updated idea")
+
+    def test_opening_history_numbers_complete_and_partial_moves(self):
+        board = chess.Board()
+        moves = []
+        for san in ("d4", "d5", "Nf3", "Nf6", "e3", "e6"):
+            move = board.parse_san(san)
+            moves.append({"uci": move.uci(), "san": board.san(move), "marked": False})
+            board.push(move)
+        self.data["openings"] = [{"id": "opening", "name": "Colle", "color": "white",
+                                  "lines": [{"id": "line", "name": "Main", "text": "d4 d5 Nf3 Nf6 e3 e6",
+                                             "notes": "", "moves": moves}]}]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.locator("#openings-workspace-button").click()
+        self.page.locator("#opening-list [data-opening-id]").click()
+        self.page.locator('[data-opening-action="edit"]').click()
+        history = self.page.locator("#opening-board-history")
+        history.get_by_text("1. d4 d5 2. Nf3 Nf6 3. e3 e6", exact=True).wait_for()
+        self.page.locator("#opening-board-back").click()
+        history.get_by_text("1. d4 d5 2. Nf3 Nf6 3. e3", exact=True).wait_for()
+        self.assertEqual(self.saved_data()["openings"][0]["lines"][0]["moves"], moves)
 
     def test_puzzle_analysis_stops_timer_and_follows_engine_lines(self):
         fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"

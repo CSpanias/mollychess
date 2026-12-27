@@ -1046,7 +1046,8 @@ function renderOpeningBoard() {
   $("#opening-board").innerHTML = explorerBoard(current.position, current.color, current.selected, "");
   $("#opening-board-title").textContent = `${current.line.name} · ${{study: "Study", practice: "Practice", edit: "Edit"}[current.mode]}`;
   $("#opening-board-history").textContent = current.mode !== "practice"
-    ? current.line.moves.slice(0, index).map((move) => move.san).join(" ") || "Starting position"
+    ? current.line.moves.slice(0, index).map((move, ply) =>
+      `${ply % 2 === 0 ? `${Math.floor(ply / 2) + 1}. ` : ""}${move.san}`).join(" ") || "Starting position"
     : `${index} of ${current.line.moves.length} half-moves`;
   $("#opening-board-note").textContent = current.mode === "study" && index
     ? (openingNotes(current.line)[index - 1] || "") : "";

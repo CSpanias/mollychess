@@ -1,10 +1,10 @@
-# Chess.com progress
+# Stats
 
 ## Connect public data
 
-Enter a Chess.com username and select **Connect username**. The app retrieves all available public completed standard Rapid game archives through the current UTC date, plus the current Rapid rating. A full history can involve many monthly archive requests.
+In **Woodpecker > Stats**, enter a Chess.com username and select **Connect username**. The app retrieves all available public completed standard Rapid game archives through the current UTC date, plus the current Rapid rating. A full history can involve many monthly archive requests. Select the information icon beside the username for refresh and privacy details.
 
-The app refreshes the day before cycle one, when an actual cycle finish is saved, and 30 days after cycle seven's actual finish. A manual actual finish also counts. Each set has its own milestones; coinciding milestones use one refresh. If the app is closed, missed refreshes run the next time it opens. The browser tab must remain open during a refresh. Failed refreshes can be retried from the Chess.com progress page or by reopening the app. The current rating snapshot is from the actual refresh date, not retrospectively reconstructed for a missed milestone.
+The app refreshes the day before cycle one, when an actual cycle finish is saved, and 30 days after cycle seven's actual finish. A manual actual finish also counts. Each set has its own milestones; coinciding milestones use one refresh. If the app is closed, missed refreshes run the next time it opens. The browser tab must remain open during a refresh. Failed refreshes can be retried from **Stats** or by reopening the app. The current rating snapshot is from the actual refresh date, not retrospectively reconstructed for a missed milestone.
 
 Games are stored locally by username. Refreshes merge games by URL so the same game is not counted twice. The username is sent to Chess.com; training records are not sent.
 

@@ -920,12 +920,12 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.page.title(), "MollyChess")
         self.assertEqual(self.page.locator(".brand-title").inner_text(), "MollyChess")
         self.assertTrue(self.page.locator(".brand-mark").evaluate("(image) => image.complete && image.naturalWidth > 0"))
-        self.assertTrue(self.page.locator(".home-board").evaluate("(image) => image.complete && image.naturalWidth > 0"))
+        self.assertEqual(self.page.locator(".home-hero").count(), 0)
         self.assertEqual(self.page.locator('link[rel="icon"]').get_attribute("href"), "/favicon.ico")
         self.assertEqual(self.page.locator("#setup .intro").count(), 0)
         self.assertFalse(self.page.locator("#backup-button").is_visible())
         self.assertIn("0 / 1 scored", self.page.locator("#home-training-status").inner_text())
-        self.page.locator('[data-open-workspace="tracker"]').first.click()
+        self.page.locator(".home-cta").click()
         self.assertTrue(self.page.locator("#cycle-stats").is_visible())
         self.assertEqual(self.page.locator("#setup .intro").count(), 0)
         self.assertTrue(self.page.locator("#backup-button").is_visible())
@@ -1067,17 +1067,40 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.get_by_text("Backup restored.", exact=True).wait_for()
         self.assertIsNone(self.saved_data()["sets"][0]["exercises"][0]["score"])
 
-    def test_home_banner_is_compact_on_desktop_and_mobile(self):
+    def test_home_without_banner_keeps_training_actions_responsive(self):
         self.page.locator("#home-workspace-button").click()
-        for width, height, maximum in ((1365, 900, 300), (390, 844, 330)):
+        for width, height in ((1365, 900), (390, 844)):
             with self.subTest(width=width):
                 self.page.set_viewport_size({"width": width, "height": height})
-                banner = self.page.locator(".home-hero").bounding_box()
                 cards = self.page.locator(".home-grid").bounding_box()
-                self.assertLessEqual(banner["height"], maximum)
                 self.assertLess(cards["y"], height)
                 self.assertTrue(self.page.locator(".home-cta").is_visible())
+                self.assertTrue(self.page.locator('.home-card-link[data-open-workspace="tracker"]').is_visible())
                 self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"), width)
+
+    def test_tracker_labels_and_stats_refresh_information(self):
+        self.assertEqual(self.page.locator(".tracker-subnav .tab").all_inner_texts(),
+                         ["Training", "Sets & Cycles", "Motif Analysis", "Stats"])
+        self.assertEqual(self.page.locator("#tracker-workspace > .tracker-toolbar h2").count(), 0)
+        for tab in ("setup", "motifs", "chess"):
+            self.page.locator(f'[data-tab="{tab}"]').click()
+            self.assertEqual(self.page.locator(f"#{tab} > .section-title").count(), 0)
+        info = self.page.locator(".chess-refresh-info")
+        self.assertFalse(info.locator("p").is_visible())
+        summary = info.get_by_label("About Chess.com stats")
+        summary.focus()
+        self.page.keyboard.press("Enter")
+        self.assertTrue(info.locator("p").is_visible())
+        self.assertIn("Your username is sent to Chess.com", info.inner_text())
+        self.assertIn("30 days after cycle seven", info.inner_text())
+        self.page.set_viewport_size({"width": 320, "height": 800})
+        panel = info.locator("p").bounding_box()
+        self.assertGreaterEqual(panel["x"], 0)
+        self.assertLessEqual(panel["x"] + panel["width"], 320)
+        self.page.keyboard.press("Enter")
+        self.assertFalse(info.locator("p").is_visible())
+        self.assertTrue(self.page.locator("#username").is_visible())
+        self.assertTrue(self.page.locator("#chess-connect-form button").is_visible())
 
     def test_mobile_workspace_navigation_fits_viewport(self):
         self.page.set_viewport_size({"width": 390, "height": 844})

@@ -22,29 +22,20 @@
   </header>
   <nav class="tabs tracker-subnav" aria-label="App sections" hidden>
     <button class="tab active" data-tab="training" aria-selected="true">Training</button>
-    <button class="tab" data-tab="setup" aria-selected="false">Sets &amp; cycles</button>
-    <button class="tab" data-tab="motifs" aria-selected="false">Motif analysis</button>
-    <button class="tab" data-tab="chess" aria-selected="false">Chess.com progress</button>
+    <button class="tab" data-tab="setup" aria-selected="false">Sets &amp; Cycles</button>
+    <button class="tab" data-tab="motifs" aria-selected="false">Motif Analysis</button>
+    <button class="tab" data-tab="chess" aria-selected="false">Stats</button>
   </nav>
   <main>
     <div id="notice" role="status" aria-live="polite" hidden></div>
     <section id="home-workspace">
-      <div class="home-hero">
-        <div class="home-hero-copy">
-          <p class="eyebrow">A SPACE FOR DELIBERATE PRACTICE</p>
-          <h2>Make every move <em>matter.</em></h2>
-          <p>Build your tactical instincts, reflect on your games, and make room for the kind of progress that lasts.</p>
-          <button type="button" class="button primary home-cta" data-open-workspace="tracker">Continue training <span aria-hidden="true">↗</span></button>
-        </div>
-        <div class="home-illustration" aria-hidden="true"><img class="home-board" src="/molly-logo.webp" alt="" width="720" height="720"><div class="hero-caption">A little better, one move at a time.</div></div>
-      </div>
-      <div class="home-heading"><div><p class="eyebrow">YOUR WORKSPACE</p><h2>Where will you focus?</h2></div><p>Make your practice count.</p></div>
       <div class="home-grid">
         <section class="home-card">
           <div class="home-card-top"><span class="home-icon" aria-hidden="true">♘</span><span class="home-tag">TACTICAL TRAINING</span></div>
           <h3>Woodpecker Tracker</h3><p>Repeat your puzzle sets, record each solve, and follow your progress across cycles.</p>
           <p id="home-training-status" class="home-card-detail"></p>
           <button type="button" class="home-card-link" data-open-workspace="tracker">Open tracker <span aria-hidden="true">→</span></button>
+          <button type="button" class="button primary home-cta" data-open-workspace="tracker">Continue training</button>
         </section>
         <section class="home-card">
           <div class="home-card-top"><span class="home-icon analysis-icon" aria-hidden="true">♟</span><span class="home-tag">POST-GAME REVIEW</span></div>
@@ -76,12 +67,13 @@
       <p class="home-footnote"><span aria-hidden="true">●</span> Your training, reviews and journal stay on this computer.</p>
     </section>
     <div id="tracker-workspace" hidden>
-    <div class="workspace-heading"><div><p class="eyebrow">TACTICAL TRAINING</p><h2>Woodpecker Tracker</h2></div><div class="workspace-actions"><button id="backup-button" class="button secondary">Export backup</button><button id="restore-button" type="button" class="button secondary">Restore backup</button><input type="file" id="backup-file" accept=".json,application/json" hidden></div></div>
-    <div class="training-selectors tracker-selectors"><label class="inline-label">Set <select id="set-select" aria-label="Select set"></select></label>
-      <label class="inline-label">Cycle <select id="cycle-select" aria-label="Select cycle"></select></label></div>
+    <div class="tracker-toolbar">
+      <div class="training-selectors tracker-selectors"><label class="inline-label">Set <select id="set-select" aria-label="Select set"></select></label>
+        <label class="inline-label">Cycle <select id="cycle-select" aria-label="Select cycle"></select></label></div>
+      <div class="workspace-actions"><button id="backup-button" class="button secondary">Export backup</button><button id="restore-button" type="button" class="button secondary">Restore backup</button><input type="file" id="backup-file" accept=".json,application/json" hidden></div>
+    </div>
 
     <section id="setup" class="page" hidden>
-      <div class="section-title"><div><p class="eyebrow">YOUR PLAN</p><h2>Sets &amp; cycles</h2></div></div>
       <section class="card">
         <div class="card-heading"><div><p class="eyebrow">THE WOODPECKER METHOD</p><h3>Your exercise sets</h3></div>
           <a href="https://www.newinchess.com/the-woodpecker-method" target="_blank" rel="noopener noreferrer">About the book ↗</a></div>
@@ -180,7 +172,6 @@
       </section>
     </section>
     <section id="motifs" class="page" hidden>
-      <div class="section-title"><div><p class="eyebrow">YOUR PATTERNS</p><h2>Motif analysis</h2></div></div>
       <section class="card" id="motif-analysis">
         <p class="hint">Scored attempts in the selected set, grouped by motif and cycle. Each selected motif receives the puzzle's full score. Percentages are hidden when a maximum is missing. Small samples and repeated puzzles do not establish a general weakness.</p>
         <div class="motif-filters">
@@ -193,13 +184,15 @@
     </section>
 
     <section id="chess" class="page" hidden>
-      <div class="section-title"><div><p class="eyebrow">THE GAMES</p><h2>Chess.com progress</h2><p class="subtle">Public standard Rapid games, kept separate for each username.</p></div></div>
       <section class="card">
         <form id="chess-connect-form" class="chess-form">
           <label>Chess.com username<input id="username" autocomplete="off" placeholder="Your username" required pattern="[A-Za-z0-9_\-]{1,50}"></label>
+          <details class="chess-refresh-info">
+            <summary aria-label="About Chess.com stats" title="About Chess.com stats">i</summary>
+            <p>Public standard Rapid games are kept separate for each username. Once connected, games refresh automatically before cycle one, after each cycle and 30 days after cycle seven. If the app was closed, it catches up when next opened. Your username is sent to Chess.com.</p>
+          </details>
           <button type="submit" class="button primary">Connect username</button>
         </form>
-        <p class="hint">Once connected, Rapid games refresh automatically before cycle one, after each cycle and 30 days after cycle seven. If the app was closed, it catches up when next opened. Your username is sent to Chess.com.</p>
         <p id="refresh-status" class="subtle"></p>
         <p id="auto-refresh-status" class="subtle" role="status"></p>
         <button type="button" class="button secondary" id="retry-refresh" hidden>Retry refresh</button>
@@ -211,7 +204,7 @@
     </div>
     <section id="game-analysis" hidden>
       <div class="analysis-focus-heading">
-        <h2 id="analysis-focus-title" tabindex="-1">Game Analysis</h2>
+        <h2 id="analysis-focus-title" class="sr-only" tabindex="-1">Game Analysis</h2>
         <details id="analysis-menu">
           <summary class="button secondary">Games</summary>
           <div class="analysis-menu-panel">
@@ -260,7 +253,7 @@
     </section>
     <section id="journal-workspace" hidden>
       <div id="journal-library">
-        <div class="journal-library-heading"><div><p class="eyebrow">STUDY AND REFLECT</p><h2>Chess Journal</h2><p class="subtle">Your ideas, ready to revisit.</p></div>
+        <div class="journal-library-heading">
           <button id="journal-new" class="button primary" type="button">New note</button></div>
         <div id="journal-list" class="journal-list"></div>
       </div>
@@ -294,7 +287,7 @@
       </div>
     </section>
     <section id="openings-workspace" hidden>
-      <div id="opening-heading" class="section-title"><div><p class="eyebrow">YOUR REPERTOIRE</p><h2>Openings</h2><p class="subtle">Keep your own lines and practise them on the board.</p></div>
+      <div id="opening-heading" class="section-title">
         <details id="opening-create-menu" class="opening-create-menu">
           <summary class="button primary">Add opening</summary>
           <form id="opening-create-form" class="opening-create-panel stack">
@@ -333,7 +326,6 @@
       </section>
     </section>
     <section id="settings-workspace" hidden>
-      <div class="section-title"><div><p class="eyebrow">PREFERENCES</p><h2>Settings</h2></div></div>
       <section class="card">
         <h3>Game Analysis</h3>
         <form id="analysis-settings-form" class="settings-form">

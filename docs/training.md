@@ -102,7 +102,9 @@ Open **Chess Journal** to browse your saved notes. Select a note to read it, cho
 
 Study notes support Markdown, including headings, lists, emphasis, links and code. For example, start a line with `- ` for a bullet or surround text with `**` for bold. Notes are saved as Markdown and rendered locally in the journal and linked game reviews. Raw HTML is shown as text and images are not loaded. Existing plain-text notes remain available.
 
-In Game Analysis, open **Link journal notes** beside a reviewed position, add a saved note, and choose **Applied**, **Missed opportunity**, or **Not sure**. Record what you noticed and select **Save review notes** to keep the link and observation. Linking is manual; the app does not decide whether you applied a concept. Open a linked position from the note's history to revisit it.
+In Game Analysis, select any position in a saved game's move list, then open **Link journal notes**, choose a note and save the link with an optional observation. The link refers to the displayed game position, not a variation you try. From a journal note, open **Linked games**, choose a saved game and select **Choose position** to start the same workflow. Analyse a recent or pasted game first if it is not yet saved.
+
+The engine-selected study positions also have their own **Link journal notes** control. There you can choose **Applied**, **Missed opportunity**, or **Not sure**, add an observation, and select **Save review notes**. Linking is manual; the app does not decide whether you applied a concept. Open a linked position from the note's history to revisit it.
 
 Deleting a journal note also deletes its links and observations in game reviews, but not the games. Deleting a review removes its links but keeps the journal notes. Journal entries and links are included in JSON backups.
 

@@ -24,6 +24,7 @@ let timer = null;
 let audioContext = null;
 let selectedReviewId = "";
 let selectedJournalId = "";
+let pendingJournalLinkId = "";
 let journalView = "list";
 let reviewDraft = null;
 let reviewOpeningDraft = null;
@@ -281,6 +282,24 @@ function validateData(data) {
         return false;
       })) throw new Error("Backup contains invalid journal links.");
     }
+    if (review.positionLinks !== undefined) {
+      const positions = new Set();
+      if (!Array.isArray(review.positionLinks) || review.positionLinks.some((position) => {
+        if (!position || !isInteger(position.index) || position.index > 300 ||
+            positions.has(position.index) || typeof position.fen !== "string" || !position.fen ||
+            typeof position.label !== "string" || !position.label ||
+            !Array.isArray(position.links) || !position.links.length) return true;
+        positions.add(position.index);
+        const seen = new Set();
+        return position.links.some((link) => {
+          if (!link || typeof link.noteId !== "string" || !journalIds.has(link.noteId) ||
+              seen.has(link.noteId) || !Object.hasOwn(STUDY_OUTCOMES, link.outcome) ||
+              typeof link.observation !== "string") return true;
+          seen.add(link.noteId);
+          return false;
+        });
+      })) throw new Error("Backup contains invalid journal links.");
+    }
   }
   if (data.weeklyPlans !== undefined && (!data.weeklyPlans || typeof data.weeklyPlans !== "object" ||
       Array.isArray(data.weeklyPlans) || Object.entries(data.weeklyPlans).some(([week, plan]) =>
@@ -306,7 +325,14 @@ function dirtyReview() {
     JSON.stringify(move.studyLinks || []) !== JSON.stringify(review.moves[index].studyLinks || []));
 }
 function canLeaveReview() {
-  return !dirtyReview() || window.confirm("Discard unsaved game review changes?");
+  return (!dirtyReview() && !dirtyReplayLink()) || window.confirm("Discard unsaved game review changes?");
+}
+function dirtyReplayLink() {
+  const observation = $("#replay-link-observation");
+  return !!observation && observation.value !== observation.defaultValue;
+}
+function canLeaveReplayLink() {
+  return !dirtyReplayLink() || window.confirm("Discard the unsaved journal link observation?");
 }
 function selectedJournal() { return (state.journalNotes || []).find((note) => note.id === selectedJournalId); }
 function journalValues() {
@@ -721,10 +747,23 @@ function renderJournal() {
           ${escapeHTML(review.white)} vs ${escapeHTML(review.black)} · Move ${escapeHTML(move.moveNumber)}${review.color === "black" ? "..." : "."} ${escapeHTML(move.played)}</button>
           <div>${escapeHTML(STUDY_OUTCOMES[link.outcome])}</div>${link.observation ? `<p>${escapeHTML(link.observation)}</p>` : ""}</li>`);
       });
+      for (const position of review.positionLinks || []) {
+        const link = position.links.find((item) => item.noteId === note.id);
+        if (!link) continue;
+        history.push(`<li><button type="button" class="journal-history-button" data-review-id="${escapeHTML(review.id)}" data-replay-index="${position.index}" data-replay-fen="${escapeHTML(position.fen)}">
+          ${escapeHTML(review.white)} vs ${escapeHTML(review.black)} · ${escapeHTML(position.label)}</button>
+          ${link.observation ? `<p>${escapeHTML(link.observation)}</p>` : ""}</li>`);
+      }
     }
   }
-  $("#journal-history").innerHTML = history.length ? `<ul>${history.join("")}</ul>` :
-    `<p class="subtle">${note ? "No linked positions yet." : "Save or select a note to see linked positions."}</p>`;
+  const reviews = state.gameReviews || [];
+  $("#journal-history").innerHTML = `${history.length ? `<ul>${history.join("")}</ul>` :
+    `<p class="subtle">${note ? "No linked positions yet." : "Save or select a note to see linked positions."}</p>`}
+    ${note ? `${reviews.length ? `<label>Choose a saved game<select id="journal-link-review">${reviews.map((review) =>
+      `<option value="${escapeHTML(review.id)}">${escapeHTML(review.white)} vs ${escapeHTML(review.black)}</option>`).join("")}</select></label>
+      <button type="button" class="button secondary" data-journal-link-game>Choose position</button>` :
+      `<p class="hint">Analyse a game first, then choose a position to link.</p>
+      <button type="button" class="button secondary" data-journal-link-game>Open Game Analysis</button>`}` : ""}`;
 }
 function renderStudyLinks() {
   const panel = $("#review-study-links"), links = reviewDraft[reviewPositionIndex].studyLinks || [];
@@ -910,6 +949,8 @@ async function loadReplayPosition(history = []) {
   status.textContent = "Loading position…";
   $("#game-replay-analyse-position").disabled = true;
   $("#game-replay-variation-controls").hidden = !history.length;
+  $("#game-replay-journal").hidden = !!history.length;
+  $("#game-replay-journal-variation").hidden = !history.length;
   $("#game-replay-variation").textContent = history.length ? `Trying: ${history.map((item) => item.san).join(" ")}` : "";
   try {
     const response = await request("/api/explore-position", {fen: rootFen, moves: history.map((item) => item.uci)}, current.controller.signal);
@@ -962,6 +1003,32 @@ function replayStudyIndexes() {
   return reviewDraft.map((study) => gameReplay.moves.findIndex((move) =>
     move.ply === study.ply && move.before === study.fen && move.san === study.played));
 }
+function renderReplayJournalLinks() {
+  const review = selectedReview(), move = gameReplay.moves[gameReplayIndex - 1];
+  const fen = move ? move.fen : gameReplay.initialFen;
+  const position = (review.positionLinks || []).find((item) => item.index === gameReplayIndex);
+  const panel = $("#replay-journal-links");
+  panel.dataset.index = String(gameReplayIndex);
+  if (position && position.fen !== fen) {
+    panel.innerHTML = '<p class="error-text">A saved journal link does not match this game position.</p>';
+    return;
+  }
+  const links = position?.links || [], notes = state.journalNotes || [];
+  const available = notes.filter((note) => !links.some((link) => link.noteId === note.id));
+  const pendingAlreadyLinked = pendingJournalLinkId && links.some((link) => link.noteId === pendingJournalLinkId);
+  panel.innerHTML = `${links.map((link) => {
+    const note = notes.find((item) => item.id === link.noteId);
+    return `<div class="replay-journal-link"><strong>${escapeHTML(note.title)}</strong>
+      ${link.observation ? `<p>${escapeHTML(link.observation)}</p>` : ""}
+      <button type="button" class="button secondary" data-replay-link-remove="${escapeHTML(link.noteId)}">Remove link</button></div>`;
+  }).join("")}
+    ${pendingAlreadyLinked ? '<p class="hint">The selected journal note is already linked to this position. Choose another position or note.</p>' : ""}
+    ${available.length ? `<label>Journal note<select id="replay-link-note">${pendingAlreadyLinked ? '<option value="" selected disabled>Choose a journal note</option>' : ""}${available.map((note) =>
+      `<option value="${escapeHTML(note.id)}"${note.id === pendingJournalLinkId ? " selected" : ""}>${escapeHTML(note.title)}</option>`).join("")}</select></label>
+      <label>Observation (optional)<textarea id="replay-link-observation" rows="2" maxlength="5000"></textarea></label>
+      <button type="button" class="button secondary" data-replay-link-add${pendingAlreadyLinked ? " disabled" : ""}>Save link</button>` :
+      `<p class="subtle">${notes.length ? "All journal notes are linked to this position." : "Create a journal note first."}</p>`}`;
+}
 function renderGameReplaySelection() {
   const review = selectedReview(), move = gameReplay.moves[gameReplayIndex - 1];
   $("#game-replay-current").textContent = move
@@ -970,6 +1037,7 @@ function renderGameReplaySelection() {
   const studyIndex = replayStudyIndexes().indexOf(gameReplayIndex - 1);
   $("#game-replay-selected-study").innerHTML = move && studyIndex >= 0
     ? `<button type="button" class="button secondary" data-open-study="${studyIndex}">Study this position</button>` : "";
+  if ($("#replay-journal-links").dataset.index !== String(gameReplayIndex)) renderReplayJournalLinks();
   const assessment = move && replayAssessment(move);
   $("#game-replay-assessment").textContent = assessment
     ? `${assessmentLabel(assessment.rating)} · Played ${assessment.played} (${replayScore(assessment.playedEvaluation)}), engine suggests ${assessment.best} (${replayScore(assessment.bestEvaluation)}). ${assessment.line} Scores are from the moving side's perspective.`
@@ -1015,6 +1083,9 @@ function renderGameReplayContent() {
         <button type="button" class="button secondary" id="game-replay-next" data-game-navigation="next" aria-label="Next move">▶</button>
         <button type="button" class="button secondary" id="game-replay-last" data-game-navigation="last" aria-label="Final position">▶|</button>
       </div><div id="game-replay-selected-study"></div>
+      <details id="game-replay-journal"${pendingJournalLinkId ? " open" : ""}><summary>Link journal notes</summary>
+        <p class="hint">Links refer to the current position in the game.</p><div id="replay-journal-links"></div></details>
+      <p id="game-replay-journal-variation" class="hint" hidden>Return to the game to link a position.</p>
       <p id="game-replay-variation"></p><div id="game-replay-variation-controls" class="explorer-controls" hidden>
         <button type="button" class="button secondary" data-replay-variation="back">Back in variation</button>
         <button type="button" class="button secondary" data-replay-variation="reset">Return to game</button></div>
@@ -1035,7 +1106,7 @@ function renderGameReplayContent() {
       </div></div></div>`;
   renderGameReplaySelection();
 }
-function renderGameReplay(studyIndex = null) {
+function renderGameReplay(studyIndex = null, replayTarget = null) {
   stopGameReplay();
   closeExplorer();
   const review = selectedReview();
@@ -1047,6 +1118,11 @@ function renderGameReplay(studyIndex = null) {
     if (studyIndex !== null) {
       const index = replayStudyIndexes()[studyIndex];
       if (index >= 0) gameReplayIndex = index + 1;
+    }
+    if (replayTarget) {
+      const fen = replayTarget.index === 0 ? gameReplay.initialFen : gameReplay.moves[replayTarget.index - 1]?.fen;
+      if (fen === replayTarget.fen) gameReplayIndex = replayTarget.index;
+      else notify("Could not find the linked position in this game.", true);
     }
     renderGameReplayContent();
   };
@@ -1064,7 +1140,7 @@ function renderGameReplay(studyIndex = null) {
       ${reviewDraft.length ? '<button type="button" class="button secondary" data-open-study="0">Open study positions</button>' : ""}`;
   });
 }
-function renderReviews(position = null) {
+function renderReviews(position = null, replayTarget = null) {
   stopGameReplay();
   gameReplay = null;
   gameReplayIndex = 0;
@@ -1092,7 +1168,7 @@ function renderReviews(position = null) {
   if (Number.isInteger(position) && review.moves.length) {
     reviewPositionIndex = Math.min(Math.max(0, position), review.moves.length - 1);
     renderReviewPosition();
-  } else renderGameReplay();
+  } else renderGameReplay(null, replayTarget);
 }
 function renderReviewOpening() {
   const openings = state.openings || [], saved = selectedReview()?.openingLink;
@@ -1385,7 +1461,7 @@ async function saveOpeningNote() {
     $("#opening-move-note").readOnly = false;
   }
 }
-function openWorkspace(id, position = null) {
+function openWorkspace(id, position = null, replayTarget = null) {
   if (analysing || $(`#${id}-workspace-button`).getAttribute("aria-current") === "page") return false;
   if (!$("#home-workspace").hidden && dirtyWeeklyPlan() &&
       !window.confirm("Discard unsaved weekly plan changes?")) return false;
@@ -1399,6 +1475,7 @@ function openWorkspace(id, position = null) {
     stopGameReplay();
     closeExplorer();
     reviewDraft = null;
+    pendingJournalLinkId = "";
   }
   if (!$("#journal-workspace").hidden) {
     if (!canLeaveJournal()) return false;
@@ -1415,7 +1492,7 @@ function openWorkspace(id, position = null) {
     resetOpeningLineForm();
   }
   if (id === "home") renderHome();
-  if (id === "analysis") renderReviews(position);
+  if (id === "analysis") renderReviews(position, replayTarget);
   if (id === "journal") { selectedJournalId = ""; journalView = "list"; renderJournal(); }
   if (id === "openings") renderOpenings();
   if (id === "settings") $("#explorer-depth-setting").value = state.analysisSettings?.explorerDepth ?? DEFAULT_EXPLORER_DEPTH;
@@ -2605,6 +2682,10 @@ function registerEvents() {
       for (const review of next.gameReviews || []) for (const move of review.moves) {
         if (move.studyLinks) move.studyLinks = move.studyLinks.filter((link) => link.noteId !== note.id);
       }
+      for (const review of next.gameReviews || []) if (review.positionLinks) {
+        for (const position of review.positionLinks) position.links = position.links.filter((link) => link.noteId !== note.id);
+        review.positionLinks = review.positionLinks.filter((position) => position.links.length);
+      }
       await persist(next);
       selectedJournalId = "";
       journalView = "list";
@@ -2620,11 +2701,27 @@ function registerEvents() {
     }
   });
   $("#journal-history").addEventListener("click", (event) => {
+    if (event.target.closest("[data-journal-link-game]")) {
+      if (analysing || !canLeaveJournal()) return;
+      const previousReview = selectedReviewId, previousNote = pendingJournalLinkId;
+      pendingJournalLinkId = selectedJournalId;
+      selectedReviewId = $("#journal-link-review")?.value || "";
+      if (!openWorkspace("analysis")) {
+        selectedReviewId = previousReview;
+        pendingJournalLinkId = previousNote;
+      } else if (!selectedReviewId) {
+        $("#analysis-menu").open = true;
+        notify("Choose or analyse a game, then select a position to link.");
+      }
+      return;
+    }
     const button = event.target.closest("[data-review-id]");
     if (!button || analysing || !canLeaveJournal()) return;
-    renderJournal();
+    const target = button.hasAttribute("data-replay-index")
+      ? {index: Number(button.dataset.replayIndex), fen: button.dataset.replayFen} : null;
+    const previous = selectedReviewId;
     selectedReviewId = button.dataset.reviewId;
-    openWorkspace("analysis", Number(button.dataset.positionIndex));
+    if (!openWorkspace("analysis", target ? null : Number(button.dataset.positionIndex), target)) selectedReviewId = previous;
   });
   $("#analysis-select").addEventListener("change", (event) => {
     if (analysing || !canLeaveReview()) { event.target.value = selectedReviewId; return; }
@@ -2774,9 +2871,14 @@ function registerEvents() {
     }
   });
   $("#analysis-review").addEventListener("change", (event) => {
+    if (event.target.id === "replay-link-note") {
+      $("#analysis-review [data-replay-link-add]").disabled = !event.target.value;
+      return;
+    }
     if (event.target.id === "game-line-cutoff" && gameReplay && !analysing) {
       const index = Number(event.target.value);
       if (Number.isInteger(index) && index >= 0 && index <= gameReplay.moves.length) {
+        if (!canLeaveReplayLink()) { event.target.value = gameReplayIndex; return; }
         gameReplayIndex = index;
         renderGameReplaySelection();
         $("#game-line-cutoff")?.focus({preventScroll: true});
@@ -2810,6 +2912,42 @@ function registerEvents() {
   });
   $("#analysis-review").addEventListener("click", async (event) => {
     if (analysing) return;
+    const addReplayLink = event.target.closest("[data-replay-link-add]");
+    const removeReplayLink = event.target.closest("[data-replay-link-remove]");
+    if ((addReplayLink || removeReplayLink) && gameReplay && !gameVariation?.history.length) {
+      if (removeReplayLink && !canLeaveReplayLink()) return;
+      const noteId = addReplayLink ? $("#replay-link-note").value : removeReplayLink.dataset.replayLinkRemove;
+      const observation = addReplayLink ? $("#replay-link-observation").value : "";
+      const move = gameReplay.moves[gameReplayIndex - 1];
+      const fen = move ? move.fen : gameReplay.initialFen;
+      const label = move ? `After ${move.moveNumber}${move.color === "black" ? "..." : "."} ${move.san}` : "Starting position";
+      if (removeReplayLink && !window.confirm("Remove this journal link and its observation? The note and game will be kept.")) return;
+      analysing = true;
+      $("#analysis-review").inert = true;
+      try {
+        const next = clone(state), review = next.gameReviews.find((item) => item.id === selectedReviewId);
+        if (!review || !next.journalNotes?.some((note) => note.id === noteId)) throw new Error("The game or journal note no longer exists.");
+        const positions = review.positionLinks ||= [];
+        let position = positions.find((item) => item.index === gameReplayIndex);
+        if (position && position.fen !== fen) throw new Error("The saved link does not match this game position.");
+        if (addReplayLink) {
+          if (!position) { position = {index: gameReplayIndex, fen, label, links: []}; positions.push(position); }
+          if (position.links.some((link) => link.noteId === noteId)) throw new Error("This note is already linked to this position.");
+          position.links.push({noteId, outcome: "unsure", observation});
+        } else {
+          if (!position?.links.some((link) => link.noteId === noteId)) throw new Error("This journal link no longer exists.");
+          position.links = position.links.filter((link) => link.noteId !== noteId);
+          review.positionLinks = positions.filter((item) => item.links.length);
+        }
+        validateData(next);
+        await persist(next);
+        pendingJournalLinkId = "";
+        renderReplayJournalLinks();
+        notify(addReplayLink ? "Journal link saved." : "Journal link removed.");
+      } catch (error) { notify(error.message, true); }
+      finally { analysing = false; $("#analysis-review").inert = false; }
+      return;
+    }
     if (event.target.closest("[data-link-opening]")) {
       $("#review-opening").open = true;
       $("#review-opening-select").focus();
@@ -2859,6 +2997,7 @@ function registerEvents() {
       const current = gameVariation;
       const candidates = current.position.moves.filter((move) => move.slice(0, 4) === current.selected + replaySquare);
       if (candidates.length) {
+        if (!canLeaveReplayLink()) return;
         let move = candidates[0];
         if (candidates.length > 1) {
           const promotion = window.prompt("Promote to queen, rook, bishop, or knight (q, r, b, n):", "q");
@@ -2876,12 +3015,14 @@ function registerEvents() {
     }
     const gameIndex = event.target.closest("[data-game-index]");
     if (gameIndex && gameReplay) {
+      if (!canLeaveReplayLink()) return;
       gameReplayIndex = Number(gameIndex.dataset.gameIndex);
       renderGameReplaySelection();
       return;
     }
     const gameNavigation = event.target.closest("[data-game-navigation]")?.dataset.gameNavigation;
     if (gameNavigation && gameReplay) {
+      if (!canLeaveReplayLink()) return;
       if (gameNavigation === "first") gameReplayIndex = 0;
       if (gameNavigation === "previous") gameReplayIndex = Math.max(0, gameReplayIndex - 1);
       if (gameNavigation === "next") gameReplayIndex = Math.min(gameReplay.moves.length, gameReplayIndex + 1);
@@ -2891,6 +3032,7 @@ function registerEvents() {
     }
     const openStudy = event.target.closest("[data-open-study]");
     if (openStudy) {
+      if (!canLeaveReplayLink()) return;
       reviewPositionIndex = Number(openStudy.dataset.openStudy);
       renderReviewPosition();
       return;

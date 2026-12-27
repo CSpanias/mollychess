@@ -1544,7 +1544,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator("#journal-links-menu summary").click()
         self.assertIn("Missed opportunity", self.page.locator("#journal-history").inner_text())
         self.assertIn("I overlooked the outpost.", self.page.locator("#journal-history").inner_text())
-        self.page.locator("#journal-history button").click()
+        self.page.locator("#journal-history [data-review-id]").click()
         self.assertEqual(self.page.locator("#analysis-select").input_value(), "review")
         self.assertTrue(self.page.locator("#analysis-focus").is_visible())
         self.assertFalse(self.page.locator("#analysis-menu").evaluate("(menu) => menu.open"))
@@ -1577,7 +1577,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator("[data-journal-id]").click()
         self.page.locator("#journal-links-menu summary").click()
         self.assertIn("I overlooked the outpost.", self.page.locator("#journal-history").inner_text())
-        self.page.locator("#journal-history button").click()
+        self.page.locator("#journal-history [data-review-id]").click()
         self.page.locator(".review-study summary").first.click()
         self.page.once("dialog", lambda dialog: dialog.accept())
         self.page.locator("[data-study-remove]").click()
@@ -1588,6 +1588,128 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator("#journal-links-menu summary").click()
         self.assertIn("No linked positions yet.", self.page.locator("#journal-history").inner_text())
         self.assertEqual(self.saved_data()["journalNotes"], [note])
+
+    def test_link_any_game_position_and_open_it_from_journal(self):
+        self.data["gameReviews"] = [game_review("review", "Alice")]
+        self.data["journalNotes"] = [
+            {"id": "idea", "title": "The center", "source": "", "chapter": "",
+             "notes": "Challenge the center.", "cue": ""}
+        ]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.locator("#analysis-workspace-button").click()
+        self.select_review("review")
+        self.page.locator('[data-game-index="2"]').click()
+        self.page.locator("#game-replay-journal summary").click()
+        self.page.locator("#replay-link-observation").fill("Black challenges the center.")
+        self.page.locator("[data-replay-link-add]").click()
+        self.page.get_by_text("Journal link saved.", exact=True).wait_for()
+        position = self.saved_data()["gameReviews"][0]["positionLinks"][0]
+        self.assertEqual(position["index"], 2)
+        self.assertEqual(position["fen"], game_replay("1. e4 e5 1-0")["moves"][1]["fen"])
+        self.assertEqual(position["links"][0]["observation"], "Black challenges the center.")
+        self.assertIn("All journal notes are linked", self.page.locator("#replay-journal-links").inner_text())
+
+        self.page.locator("#journal-workspace-button").click()
+        self.page.locator('[data-journal-id="idea"]').click()
+        self.page.locator("#journal-links-menu summary").click()
+        self.assertIn("After 1... e5", self.page.locator("#journal-history").inner_text())
+        self.page.locator("#journal-history [data-replay-index]").click()
+        self.page.wait_for_function("document.querySelector('#game-replay-current')?.textContent.startsWith('After 1... e5')")
+        self.page.locator("#game-replay-journal summary").click()
+        self.assertIn("Black challenges the center.", self.page.locator("#replay-journal-links").inner_text())
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        self.page.locator("[data-replay-link-remove]").click()
+        self.page.get_by_text("Journal link removed.", exact=True).wait_for()
+        self.assertEqual(self.saved_data()["gameReviews"][0]["positionLinks"], [])
+
+    def test_link_from_journal_and_guard_unsaved_observation(self):
+        self.data["gameReviews"] = [game_review("first", "Alice"), game_review("second", "Carol")]
+        self.data["journalNotes"] = [
+            {"id": "other", "title": "Other", "source": "", "chapter": "", "notes": "Other note", "cue": ""},
+            {"id": "idea", "title": "Outposts", "source": "", "chapter": "", "notes": "Outposts", "cue": ""}
+        ]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.locator("#journal-workspace-button").click()
+        self.page.locator('[data-journal-id="idea"]').click()
+        self.page.locator("#journal-links-menu summary").click()
+        self.page.locator("#journal-link-review").select_option("second")
+        self.page.locator("[data-journal-link-game]").click()
+        self.page.locator("#replay-link-note").wait_for()
+        self.assertEqual(self.page.locator("#replay-link-note").input_value(), "idea")
+        self.page.locator("#replay-link-observation").fill("Starting position note")
+        self.page.once("dialog", lambda dialog: dialog.dismiss())
+        self.page.locator('[data-game-index="1"]').click()
+        self.assertEqual(self.page.locator("#replay-link-observation").input_value(), "Starting position note")
+        self.page.locator("[data-replay-link-add]").click()
+        self.page.get_by_text("Journal link saved.", exact=True).wait_for()
+        position = self.saved_data()["gameReviews"][1]["positionLinks"][0]
+        self.assertEqual((position["index"], position["label"]), (0, "Starting position"))
+        self.assertEqual(position["links"][0]["noteId"], "idea")
+        self.page.locator("#journal-workspace-button").click()
+        self.page.locator('[data-journal-id="idea"]').click()
+        self.page.locator("#journal-links-menu summary").click()
+        self.page.locator("#journal-history [data-replay-index]").click()
+        self.page.wait_for_function("document.querySelector('#game-replay-current')?.textContent === 'Starting position'")
+        self.assertEqual(self.page.locator("#analysis-select").input_value(), "second")
+        self.page.locator("#journal-workspace-button").click()
+        self.page.locator('[data-journal-id="idea"]').click()
+        self.page.locator("#journal-links-menu summary").click()
+        self.page.locator("#journal-link-review").select_option("second")
+        self.page.locator("[data-journal-link-game]").click()
+        self.page.locator("#replay-link-note").wait_for()
+        self.assertIn("already linked", self.page.locator("#replay-journal-links").inner_text())
+        self.assertTrue(self.page.locator("[data-replay-link-add]").is_disabled())
+        self.page.locator("#replay-link-note").select_option("other")
+        self.assertTrue(self.page.locator("[data-replay-link-add]").is_enabled())
+
+    def test_journal_link_without_saved_games_opens_game_selection(self):
+        self.data["journalNotes"] = [
+            {"id": "idea", "title": "Outposts", "source": "", "chapter": "", "notes": "Outposts", "cue": ""}
+        ]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.locator("#journal-workspace-button").click()
+        self.page.locator('[data-journal-id="idea"]').click()
+        self.page.locator("#journal-links-menu summary").click()
+        self.page.locator("[data-journal-link-game]").click()
+        self.assertTrue(self.page.locator("#analysis-menu").evaluate("(menu) => menu.open"))
+        self.assertIn("Choose or analyse a game", self.page.locator("#notice").inner_text())
+
+    def test_position_links_survive_conflicts_and_are_removed_with_note(self):
+        self.data["gameReviews"] = [game_review("review", "Alice")]
+        self.data["journalNotes"] = [
+            {"id": "idea", "title": "Outposts", "source": "", "chapter": "", "notes": "Outposts", "cue": ""}
+        ]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.locator("#analysis-workspace-button").click()
+        self.select_review("review")
+        self.page.locator("#game-replay-journal summary").click()
+        self.page.locator("#replay-link-observation").fill("Keep this observation")
+        other = self.saved_data()
+        other["activeUser"] = "elsewhere"
+        write_json(Handler.data_path, other)
+        self.page.locator("[data-replay-link-add]").click()
+        self.page.wait_for_function("document.querySelector('#notice').className === 'error'")
+        self.assertEqual(self.page.locator("#replay-link-observation").input_value(), "Keep this observation")
+        self.assertNotIn("positionLinks", self.saved_data()["gameReviews"][0])
+
+        self.page.reload()
+        self.page.locator("#analysis-workspace-button").click()
+        self.select_review("review")
+        self.page.locator("#game-replay-journal summary").click()
+        self.page.locator("[data-replay-link-add]").click()
+        self.page.get_by_text("Journal link saved.", exact=True).wait_for()
+        self.page.locator("#journal-workspace-button").click()
+        self.page.locator('[data-journal-id="idea"]').click()
+        self.page.locator("#journal-edit").click()
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        self.page.locator("#journal-delete").click()
+        self.page.get_by_text("Journal note deleted.", exact=True).wait_for()
+        self.assertEqual(self.saved_data()["gameReviews"][0]["positionLinks"], [])
+        self.assertEqual(self.saved_data()["gameReviews"][0]["moves"][0]["whyPlayed"], "Saved note")
 
     def test_journal_unsaved_changes_and_conflicts_are_preserved(self):
         self.page.locator("#journal-workspace-button").click()
@@ -1798,6 +1920,16 @@ class TrackerBrowserTests(unittest.TestCase):
         data["gameReviews"][0]["moves"][0]["studyLinks"][0]["noteId"] = "missing"
         self.assertIn("invalid journal links", self.page.evaluate(validate, data))
         data["gameReviews"][0]["moves"][0]["studyLinks"][0]["noteId"] = "idea"
+        position = {"index": 0, "fen": chess.STARTING_FEN, "label": "Starting position",
+                    "links": [{"noteId": "idea", "outcome": "unsure", "observation": ""}]}
+        data["gameReviews"][0]["positionLinks"] = [position]
+        self.assertEqual(self.page.evaluate(validate, data), "ok")
+        data["gameReviews"][0]["positionLinks"].append(copy.deepcopy(position))
+        self.assertIn("invalid journal links", self.page.evaluate(validate, data))
+        data["gameReviews"][0]["positionLinks"].pop()
+        position["links"][0]["noteId"] = "missing"
+        self.assertIn("invalid journal links", self.page.evaluate(validate, data))
+        position["links"][0]["noteId"] = "idea"
         data["journalNotes"].append(copy.deepcopy(data["journalNotes"][0]))
         self.assertIn("invalid journal notes", self.page.evaluate(validate, data))
 

@@ -26,6 +26,7 @@ let selectedReviewId = "";
 let selectedJournalId = "";
 let journalView = "list";
 let reviewDraft = null;
+let reviewOpeningDraft = null;
 let reviewPositionIndex = 0;
 let gameReplay = null;
 let gameReplayIndex = 0;
@@ -247,6 +248,15 @@ function validateData(data) {
     throw new Error("Backup contains invalid journal notes.");
   }
   for (const review of data.gameReviews || []) {
+    if (review.openingLink !== undefined) {
+      const link = review.openingLink;
+      const opening = (data.openings || []).find((item) => item.id === link?.openingId);
+      if (!link || typeof link !== "object" || Array.isArray(link) || !opening ||
+          typeof link.lineId !== "string" ||
+          (link.lineId && !opening.lines.some((line) => line.id === link.lineId))) {
+        throw new Error("Backup contains invalid opening links.");
+      }
+    }
     for (const move of review.moves) {
       if (move.studyLinks === undefined) continue;
       const seen = new Set();
@@ -275,13 +285,15 @@ function selectedReview() { return (state.gameReviews || []).find((review) => re
 function dirtyReview() {
   const review = selectedReview();
   if (!review || !reviewDraft) return false;
-  return reviewDraft.some((move, index) =>
+  return reviewOpeningDraft?.openingId !== review.openingLink?.openingId ||
+    reviewOpeningDraft?.lineId !== review.openingLink?.lineId ||
+    reviewDraft.some((move, index) =>
     ["whyPlayed", "whyBetter", "takeaways"].some((field) =>
       (move[field] ?? "") !== (review.moves[index][field] ?? "")) ||
     JSON.stringify(move.studyLinks || []) !== JSON.stringify(review.moves[index].studyLinks || []));
 }
 function canLeaveReview() {
-  return !dirtyReview() || window.confirm("Discard unsaved game review notes?");
+  return !dirtyReview() || window.confirm("Discard unsaved game review changes?");
 }
 function selectedJournal() { return (state.journalNotes || []).find((note) => note.id === selectedJournalId); }
 function journalValues() {
@@ -934,14 +946,35 @@ function renderReviews(position = null) {
   if (review) $("#analysis-import").open = false;
   if (!review) {
     reviewDraft = null;
+    reviewOpeningDraft = null;
     $("#analysis-review").textContent = "No review selected.";
     return;
   }
   reviewDraft = clone(review.moves);
+  reviewOpeningDraft = review.openingLink ? clone(review.openingLink) : null;
+  $("#review-opening").open = false;
+  renderReviewOpening();
   if (Number.isInteger(position) && review.moves.length) {
     reviewPositionIndex = Math.min(Math.max(0, position), review.moves.length - 1);
     renderReviewPosition();
   } else renderGameReplay();
+}
+function renderReviewOpening() {
+  const openings = state.openings || [], saved = selectedReview()?.openingLink;
+  const savedOpening = openings.find((item) => item.id === saved?.openingId);
+  const savedLine = savedOpening?.lines.find((line) => line.id === saved.lineId);
+  $("#review-opening summary").textContent = savedOpening
+    ? `Opening: ${savedOpening.name}${savedLine ? ` · ${savedLine.name}` : ""}` : "Opening: Not linked";
+  $("#review-opening-select").innerHTML = '<option value="">Not linked</option>' +
+    openings.map((item) => `<option value="${escapeHTML(item.id)}">${escapeHTML(item.name)} · ${escapeHTML(item.color)}</option>`).join("");
+  $("#review-opening-select").value = reviewOpeningDraft?.openingId || "";
+  const opening = openings.find((item) => item.id === reviewOpeningDraft?.openingId);
+  $("#review-opening-line").innerHTML = '<option value="">No specific line</option>' +
+    (opening?.lines || []).map((line) => `<option value="${escapeHTML(line.id)}">${escapeHTML(line.name)}</option>`).join("");
+  $("#review-opening-line").value = reviewOpeningDraft?.lineId || "";
+  $("#review-opening-line").disabled = !opening;
+  $("#review-opening-hint").textContent = openings.length
+    ? "Save the link to find this review from the opening card." : "Create an opening in Openings first.";
 }
 function focusAnalysisReview() {
   if ($("#game-analysis").hidden || !selectedReview()) return;
@@ -1030,8 +1063,9 @@ function renderOpenings() {
   $("#opening-heading").hidden = practising;
   $("#opening-list").hidden = practising;
   $("#opening-detail-heading").hidden = practising;
-  $("#opening-list").innerHTML = openings.map((item) =>
-    `<article class="card opening-card" data-opening-id="${escapeHTML(item.id)}">
+  $("#opening-list").innerHTML = openings.map((item) => {
+    const reviews = (state.gameReviews || []).filter((review) => review.openingLink?.openingId === item.id);
+    return `<article class="card opening-card" data-opening-id="${escapeHTML(item.id)}">
       <div class="card-heading"><div><h3>${escapeHTML(item.name)}</h3><p class="subtle">Play as ${escapeHTML(item.color)}</p></div>
         <details class="opening-actions"><summary class="button secondary" aria-label="Options for ${escapeHTML(item.name)}">⋯</summary>
           <div class="opening-actions-panel"><button type="button" data-opening-action="delete-opening">Delete opening</button></div></details></div>
@@ -1044,8 +1078,14 @@ function renderOpenings() {
               <button type="button" data-opening-action="edit" data-line-id="${escapeHTML(line.id)}">Edit</button>
               <button type="button" data-opening-action="delete" data-line-id="${escapeHTML(line.id)}">Delete</button>
             </div></details></div>`).join("") || '<p class="subtle">No lines yet.</p>'}</div>
+      ${reviews.length ? `<details class="opening-linked-reviews"><summary>Linked games (${reviews.length})</summary>
+        ${reviews.map((review) => {
+          const line = item.lines.find((entry) => entry.id === review.openingLink.lineId);
+          return `<button type="button" class="journal-history-button" data-opening-review="${escapeHTML(review.id)}">${escapeHTML(review.white)} vs ${escapeHTML(review.black)}${line ? ` · ${escapeHTML(line.name)}` : ""}</button>`;
+        }).join("")}</details>` : ""}
       <button type="button" class="button secondary opening-add-line" data-opening-action="add-line">Add line</button>
-    </article>`).join("") ||
+    </article>`;
+  }).join("") ||
     '<p class="subtle">No openings yet. Add one to start your repertoire.</p>';
   $("#opening-detail").hidden = !opening || ($("#opening-line-form").hidden && $("#opening-board-section").hidden);
   if (!opening) return;
@@ -1939,6 +1979,7 @@ async function analyseSelectedGame(pgn, color, button, sourceGame = null) {
   $("#analysis-select").disabled = true;
   $("#recent-games-form").inert = true;
   $("#recent-game-rows").inert = true;
+  $("#review-opening-form").inert = true;
   const save = $("#save-review"); if (save) save.disabled = true;
   button.dataset.label = button.textContent;
   setBusy(button, true, "Analysing…");
@@ -1961,6 +2002,7 @@ async function analyseSelectedGame(pgn, color, button, sourceGame = null) {
     analysing = false; setBusy(button, false);
     $("#recent-games-form").inert = false;
     $("#recent-game-rows").inert = false;
+    $("#review-opening-form").inert = false;
     $("#delete-review").disabled = !selectedReview();
     $("#home-workspace-button").disabled = false; $("#analysis-workspace-button").disabled = false; $("#tracker-workspace-button").disabled = false; $("#journal-workspace-button").disabled = false; $("#openings-workspace-button").disabled = false; $("#settings-workspace-button").disabled = false;
     $("#analysis-select").disabled = false;
@@ -2024,6 +2066,13 @@ function registerEvents() {
     finally { analysing = false; setBusy(button, false); }
   });
   $("#opening-list").addEventListener("click", async (event) => {
+    const reviewButton = event.target.closest("[data-opening-review]");
+    if (reviewButton && !analysing) {
+      const previous = selectedReviewId;
+      selectedReviewId = reviewButton.dataset.openingReview;
+      if (!openWorkspace("analysis")) selectedReviewId = previous;
+      return;
+    }
     const button = event.target.closest("[data-opening-action]");
     if (!button || analysing) return;
     const opening = (state.openings || []).find((item) => item.id === button.closest("[data-opening-id]").dataset.openingId);
@@ -2031,10 +2080,14 @@ function registerEvents() {
     const action = button.dataset.openingAction, line = opening.lines.find((item) => item.id === button.dataset.lineId);
     if (action === "delete-opening") {
       if (opening.id === openingId && !canLeaveOpening()) return;
-      if (!window.confirm("Delete this opening and all its lines and notes?")) return;
+      const linked = (state.gameReviews || []).filter((review) => review.openingLink?.openingId === opening.id).length;
+      if (!window.confirm(`Delete this opening and all its lines and notes?${linked ? `\n\nRemove its link from ${linked} game review(s)? The reviews will be kept.` : ""}`)) return;
       try {
         analysing = true; button.disabled = true;
         const next = clone(state); next.openings = next.openings.filter((item) => item.id !== opening.id);
+        for (const review of next.gameReviews || []) {
+          if (review.openingLink?.openingId === opening.id) delete review.openingLink;
+        }
         await persist(next);
         if (opening.id === openingId) {
           openingId = ""; openingBoard = null; $("#opening-board-section").hidden = true;
@@ -2047,12 +2100,17 @@ function registerEvents() {
     }
     if (action !== "add-line" && !line) return;
     if (!canLeaveOpening()) return;
-    if (action === "delete" && !window.confirm(`Delete "${line.name}" and its move notes?`)) return;
+    const linked = action === "delete" ? (state.gameReviews || []).filter((review) =>
+      review.openingLink?.openingId === opening.id && review.openingLink.lineId === line.id).length : 0;
+    if (action === "delete" && !window.confirm(`Delete "${line.name}" and its move notes?${linked ? `\n\nRemove this line from ${linked} game review(s)? The opening links will be kept.` : ""}`)) return;
     if (action === "delete") {
       try {
         analysing = true; button.disabled = true;
         const next = clone(state), edited = next.openings.find((item) => item.id === opening.id);
         edited.lines = edited.lines.filter((item) => item.id !== line.id);
+        for (const review of next.gameReviews || []) {
+          if (review.openingLink?.openingId === opening.id && review.openingLink.lineId === line.id) review.openingLink.lineId = "";
+        }
         await persist(next);
         if (opening.id === openingId && openingBoard?.line.id === line.id) {
           openingBoard = null; $("#opening-board-section").hidden = true;
@@ -2364,6 +2422,27 @@ function registerEvents() {
   $("#analysis-select").addEventListener("change", (event) => {
     if (analysing || !canLeaveReview()) { event.target.value = selectedReviewId; return; }
     selectedReviewId = event.target.value; renderReviews(); focusAnalysisReview();
+  });
+  $("#review-opening-select").addEventListener("change", (event) => {
+    reviewOpeningDraft = event.target.value ? {openingId: event.target.value, lineId: ""} : null;
+    renderReviewOpening();
+  });
+  $("#review-opening-line").addEventListener("change", (event) => {
+    if (reviewOpeningDraft) reviewOpeningDraft.lineId = event.target.value;
+  });
+  $("#review-opening-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (analysing || !selectedReview()) return;
+    const form = event.currentTarget, button = event.submitter || form.querySelector('button[type="submit"]');
+    try {
+      analysing = true; form.inert = true; setBusy(button, true, "Saving…");
+      const next = clone(state), review = next.gameReviews.find((item) => item.id === selectedReviewId);
+      if (reviewOpeningDraft) review.openingLink = clone(reviewOpeningDraft);
+      else delete review.openingLink;
+      await persist(next);
+      renderReviewOpening(); notify("Opening link saved.");
+    } catch (error) { notify(error.message, true); }
+    finally { analysing = false; form.inert = false; setBusy(button, false); }
   });
   $("#analysis-menu").addEventListener("toggle", fitAnalysisMenu);
   window.addEventListener("resize", fitAnalysisMenu);

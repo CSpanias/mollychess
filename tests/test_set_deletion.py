@@ -1207,6 +1207,122 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.wait_for_function("document.querySelector('#notice').textContent === 'Game review deleted.'")
         self.assertEqual(self.saved_data()["gameReviews"], [reviews[1]])
 
+    def test_game_review_opening_links_persist_and_follow_deletions(self):
+        self.data["gameReviews"] = [game_review("review", "Alice"), game_review("other", "Carol")]
+        self.data["openings"] = [{"id": "colle", "name": "Colle", "color": "white", "lines": [
+            {"id": "main", "name": "Main", "text": "d4", "notes": "",
+             "moves": [{"uci": "d2d4", "san": "d4", "marked": False}]}]}]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.locator("#analysis-workspace-button").click()
+        self.select_review("review")
+        self.open_study()
+        self.page.locator('[data-field="whyPlayed"]').fill("Unsaved observation")
+        self.page.locator("#review-opening > summary").click()
+        self.page.locator("#review-opening-select").select_option("colle")
+        self.page.locator("#review-opening-line").select_option("main")
+        self.page.once("dialog", lambda dialog: dialog.dismiss())
+        self.page.locator("#openings-workspace-button").click()
+        self.assertTrue(self.page.locator("#game-analysis").is_visible())
+
+        self.page.route("**/api/data", lambda route: route.fulfill(status=500, json={"error": "Storage unavailable"}), times=1)
+        self.page.locator("#review-opening-form button").click()
+        self.page.get_by_text("Storage unavailable", exact=True).wait_for()
+        self.assertNotIn("openingLink", self.saved_data()["gameReviews"][0])
+        self.assertEqual(self.page.locator("#review-opening-line").input_value(), "main")
+        self.page.locator("#review-opening-form button").click()
+        self.page.get_by_text("Opening link saved.", exact=True).wait_for()
+        self.assertEqual(self.saved_data()["gameReviews"][0]["openingLink"], {"openingId": "colle", "lineId": "main"})
+        self.assertEqual(self.page.locator('[data-field="whyPlayed"]').input_value(), "Unsaved observation")
+        self.page.locator("#save-review").click()
+        self.page.get_by_text("Game review saved locally.", exact=True).wait_for()
+        self.page.locator("#tracker-workspace-button").click()
+        with self.page.expect_download() as backup_event:
+            self.page.locator("#backup-button").click()
+        self.page.locator("#openings-workspace-button").click()
+        card = self.page.locator('[data-opening-id="colle"]')
+        card.locator(".opening-linked-reviews summary").click()
+        self.assertIn("Alice vs B · Main", card.locator(".opening-linked-reviews").inner_text())
+        card.locator("[data-opening-review]").click()
+        self.assertEqual(self.page.locator("#analysis-select").input_value(), "review")
+        self.assertIn("Colle · Main", self.page.locator("#review-opening > summary").inner_text())
+        self.page.locator("#openings-workspace-button").click()
+        card.get_by_label("Options for Main").click()
+        messages = []
+        self.page.once("dialog", lambda dialog: (messages.append(dialog.message), dialog.accept()))
+        card.locator('[data-opening-action="delete"]').click()
+        self.page.get_by_text("Opening line deleted.", exact=True).wait_for()
+        self.assertIn("opening links will be kept", messages[0])
+        self.assertEqual(self.saved_data()["gameReviews"][0]["openingLink"], {"openingId": "colle", "lineId": ""})
+        card.locator(".opening-linked-reviews summary").click()
+        self.assertIn("Alice vs B", card.locator(".opening-linked-reviews").inner_text())
+        card.get_by_label("Options for Colle").click()
+        self.page.once("dialog", lambda dialog: (messages.append(dialog.message), dialog.accept()))
+        card.locator('[data-opening-action="delete-opening"]').click()
+        self.page.get_by_text("Opening deleted.", exact=True).wait_for()
+        self.assertIn("reviews will be kept", messages[1])
+        reviews = self.saved_data()["gameReviews"]
+        self.assertNotIn("openingLink", reviews[0])
+        self.assertEqual(reviews[0]["moves"][0]["whyPlayed"], "Unsaved observation")
+        self.assertEqual(reviews[1], self.data["gameReviews"][1])
+        self.page.locator("#tracker-workspace-button").click()
+        self.page.locator('[data-tab="data"]').click()
+        self.page.locator("#backup-file").set_input_files(backup_event.value.path())
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        self.page.locator("#restore-form button").click()
+        self.page.get_by_text("Backup restored.", exact=True).wait_for()
+        self.assertEqual(self.saved_data()["gameReviews"][0]["openingLink"], {"openingId": "colle", "lineId": "main"})
+        self.page.locator("#openings-workspace-button").click()
+        card.locator(".opening-linked-reviews summary").click()
+        self.assertIn("Alice vs B · Main", card.locator(".opening-linked-reviews").inner_text())
+
+    def test_review_opening_link_can_be_changed_or_removed(self):
+        review = game_review("review", "Alice")
+        review["openingLink"] = {"lineId": "main", "openingId": "colle"}
+        self.data["gameReviews"] = [review]
+        self.data["openings"] = [
+            {"id": "colle", "name": "Colle", "color": "white", "lines": [
+                {"id": "main", "name": "Main", "text": "", "notes": "", "moves": []}]},
+            {"id": "french", "name": "French", "color": "black", "lines": []},
+        ]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.locator("#analysis-workspace-button").click()
+        self.select_review("review")
+        self.page.locator("#review-opening > summary").click()
+        self.page.locator("#review-opening-select").select_option("french")
+        self.assertTrue(self.page.locator("#review-opening-line").is_enabled())
+        self.assertEqual(self.page.locator("#review-opening-line").input_value(), "")
+        self.page.once("dialog", lambda dialog: dialog.dismiss())
+        self.page.locator("#openings-workspace-button").click()
+        self.assertTrue(self.page.locator("#game-analysis").is_visible())
+        self.page.locator("#review-opening-form button").click()
+        self.page.get_by_text("Opening link saved.", exact=True).wait_for()
+        self.assertEqual(self.saved_data()["gameReviews"][0]["openingLink"], {"openingId": "french", "lineId": ""})
+        self.page.locator("#review-opening-select").select_option("")
+        self.assertTrue(self.page.locator("#review-opening-line").is_disabled())
+        self.page.locator("#review-opening-form button").click()
+        self.page.wait_for_function("document.querySelector('#review-opening summary').textContent === 'Opening: Not linked'")
+        self.assertNotIn("openingLink", self.saved_data()["gameReviews"][0])
+        self.page.locator("#openings-workspace-button").click()
+        self.assertEqual(self.page.locator(".opening-linked-reviews").count(), 0)
+
+    def test_review_opening_link_backup_validation(self):
+        data = copy.deepcopy(self.data)
+        data["gameReviews"] = [game_review("review", "Alice")]
+        data["openings"] = [{"id": "opening", "name": "Colle", "color": "white", "lines": [
+            {"id": "line", "name": "Main", "text": "", "notes": "", "moves": []}]}]
+        validate = "(data) => { try { validateData(data); return 'valid'; } catch (error) { return error.message; } }"
+        self.assertEqual(self.page.evaluate(validate, data), "valid")
+        data["gameReviews"][0]["openingLink"] = {"openingId": "opening", "lineId": "line"}
+        self.assertEqual(self.page.evaluate(validate, data), "valid")
+        data["gameReviews"][0]["openingLink"]["lineId"] = "missing"
+        self.assertEqual(self.page.evaluate(validate, data), "Backup contains invalid opening links.")
+        data["gameReviews"][0]["openingLink"] = {"openingId": "missing", "lineId": ""}
+        self.assertEqual(self.page.evaluate(validate, data), "Backup contains invalid opening links.")
+
     def test_journal_links_review_positions_and_preserves_backup(self):
         review = game_review("review", "Alice")
         review["pgn"] = "1. e4 e5 2. Nf3 Nc6 1-0"

@@ -16,6 +16,7 @@
       <button id="tracker-workspace-button" class="workspace-link" type="button">Woodpecker Tracker</button>
       <button id="analysis-workspace-button" class="workspace-link" type="button">Game Analysis</button>
       <button id="journal-workspace-button" class="workspace-link" type="button">Chess Journal</button>
+      <button id="openings-workspace-button" class="workspace-link" type="button">Openings</button>
       <button id="settings-workspace-button" class="workspace-link" type="button">Settings</button>
     </nav>
   </header>
@@ -60,6 +61,20 @@
           <button type="button" class="home-card-link" data-open-workspace="journal">Open journal <span aria-hidden="true">→</span></button>
         </section>
       </div>
+      <section class="card weekly-plan" aria-labelledby="weekly-plan-heading">
+        <div class="card-heading"><div><p class="eyebrow">YOUR WEEK</p><h3 id="weekly-plan-heading">Weekly plan</h3></div><span id="weekly-plan-dates" class="subtle"></span></div>
+        <p id="weekly-training" class="subtle"></p>
+        <form id="weekly-plan-form" class="weekly-plan-form">
+          <label>Game reviews completed<input id="weekly-reviews-done" type="number" min="0" max="999" step="1" required></label>
+          <label>Game review target<input id="weekly-reviews-target" type="number" min="0" max="999" step="1" required></label>
+          <label>Game review stretch target (optional)<input id="weekly-reviews-stretch" type="number" min="0" max="999" step="1"></label>
+          <label>Study sessions completed<input id="weekly-study-done" type="number" min="0" max="999" step="1" required></label>
+          <label>Study session target<input id="weekly-study-target" type="number" min="0" max="999" step="1" required></label>
+          <label>Study stretch target (optional)<input id="weekly-study-stretch" type="number" min="0" max="999" step="1"></label>
+          <button type="submit" class="button secondary">Save weekly plan</button>
+        </form>
+        <p class="hint">Record completed reviews and study sessions manually. Each week has its own plan.</p>
+      </section>
       <p class="home-footnote"><span aria-hidden="true">●</span> Your training, reviews and journal stay on this computer.</p>
     </section>
     <div id="tracker-workspace" hidden>
@@ -147,6 +162,28 @@
               <p class="hint">Evaluations are from the starting side's perspective. Select a move to play it on the board.</p>
             </div>
           </div>
+          <section id="puzzle-session" hidden>
+            <p id="puzzle-session-progress" class="subtle"></p>
+            <p id="puzzle-score-feedback" class="subtle" role="status"></p>
+            <div class="explorer-controls">
+              <label>Score<input id="puzzle-score" type="number" min="0" step="1"></label>
+              <label>Maximum<input id="puzzle-maximum" type="number" min="1" step="1"></label>
+              <button type="button" class="button secondary" id="puzzle-reveal">Reveal saved lines</button>
+              <button type="button" class="button primary" id="puzzle-save-next">Save and next</button>
+            </div>
+            <p class="hint">Only entered lines can be checked. Adjust the score if you found additional branches or a valid alternative.</p>
+            <pre id="puzzle-solution-reveal" hidden></pre>
+          </section>
+          <details id="puzzle-solutions">
+            <summary>Manage saved solution lines</summary>
+            <form id="puzzle-solutions-form" class="stack">
+              <label>Solution lines<textarea id="puzzle-lines" rows="4" maxlength="30000" placeholder="One line per row, for example: 1. e4 e5 2. Nf3!" required></textarea></label>
+              <label>Number of checkmarks in the exercise<input id="puzzle-checkmarks" type="number" min="0" max="99" step="1" required></label>
+              <p class="hint">Enter moves in chess notation, one variation per row. Add ! after each checkmarked move, not the first move. Enter the total number of checkmarks once, even if a move appears in several lines.</p>
+              <button type="submit" class="button secondary">Save solution lines</button>
+            </form>
+            <button type="button" class="button secondary" id="puzzle-remove-solutions">Remove solution lines</button>
+          </details>
         </section>
         <div class="table-wrap"><table><thead><tr><th>Exercise</th><th>Position</th><th>Planned / actual date</th><th>Solve seconds</th><th>Score</th><th>Maximum</th><th>Motif</th><th>Timer</th></tr></thead><tbody id="exercise-rows"></tbody></table></div>
         <div class="exercise-footer"><p class="hint">Start begins the countdown. Stop when you have an answer, before checking the solution. At the limit, an alarm sounds and timing stops automatically without changing your score. Save the group before navigating away.</p><button id="save-exercises" class="button primary">Save exercises</button></div>
@@ -278,6 +315,36 @@
           </form>
         </section>
       </div>
+    </section>
+    <section id="openings-workspace" hidden>
+      <div class="section-title"><div><p class="eyebrow">YOUR REPERTOIRE</p><h2>Openings</h2><p class="subtle">Keep your own lines and practise them on the board.</p></div></div>
+      <section class="card">
+        <form id="opening-create-form" class="chess-form">
+          <label>Opening name<input id="opening-name" maxlength="160" required></label>
+          <label>Play as<select id="opening-color"><option value="white">White</option><option value="black">Black</option></select></label>
+          <button type="submit" class="button primary">Add opening</button>
+        </form>
+        <div id="opening-list" class="opening-list"></div>
+      </section>
+      <section id="opening-detail" class="card" hidden>
+        <div class="card-heading"><h3 id="opening-title"></h3><button type="button" id="opening-delete" class="button secondary">Delete opening</button></div>
+        <div id="opening-lines-list"></div>
+        <form id="opening-line-form" class="stack">
+          <h3 id="opening-line-heading">Add a line</h3>
+          <label>Line name<input id="opening-line-name" maxlength="160" required></label>
+          <label>Moves<textarea id="opening-line-moves" rows="3" maxlength="30000" required placeholder="1. d4 d5 2. Nf3 Nf6"></textarea></label>
+          <label>Move notes<textarea id="opening-line-notes" rows="4" maxlength="30000" placeholder="One note per half-move; leave a blank row to skip a move"></textarea></label>
+          <div class="explorer-controls"><button type="submit" class="button secondary">Save line</button><button type="button" id="opening-line-cancel" class="button secondary" hidden>Cancel editing</button></div>
+        </form>
+        <section id="opening-board-section" class="position-explorer" hidden>
+          <div class="card-heading"><h4 id="opening-board-title"></h4><button type="button" id="opening-board-close" class="button secondary">Close board</button></div>
+          <p id="opening-board-status" role="status"></p>
+          <div class="opening-board-layout"><div id="opening-board"></div><div>
+            <p id="opening-board-history"></p><p id="opening-board-note"></p>
+            <div class="explorer-controls"><button type="button" id="opening-board-back" class="button secondary">Back</button><button type="button" id="opening-board-next" class="button secondary">Next move</button><button type="button" id="opening-board-reset" class="button secondary">Restart</button></div>
+          </div></div>
+        </section>
+      </section>
     </section>
     <section id="settings-workspace" hidden>
       <div class="section-title"><div><p class="eyebrow">PREFERENCES</p><h2>Settings</h2></div></div>

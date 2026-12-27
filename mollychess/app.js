@@ -6,6 +6,7 @@ const GROUP_SIZE = 8;
 const DEFAULT_EXPLORER_DEPTH = 16;
 const MAX_EXPLORER_DEPTH = 30;
 const RECENT_GAME_LIMIT = 20;
+const STARTING_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const USERNAME = /^[A-Za-z0-9_-]{1,50}$/;
 const JOURNAL_FIELDS = ["title", "source", "chapter", "sourceUrl", "notes", "cue"];
 const STUDY_OUTCOMES = {applied: "Applied", missed: "Missed opportunity", unsure: "Not sure"};
@@ -32,6 +33,10 @@ let gameReplayController = null;
 let analysing = false;
 let explorer = null;
 let puzzle = null;
+let openingId = "";
+let openingLineId = "";
+let openingDraft = "";
+let openingBoard = null;
 const legacyMotifCache = new WeakMap();
 const markdownRequests = new WeakMap();
 
@@ -121,6 +126,12 @@ function migrateData(data) {
     ...rest, version: 2, sets: [set], activeSetId: set.id,
   };
 }
+function validStudyLines(lines) {
+  return Array.isArray(lines) && lines.length > 0 && lines.length <= 100 && lines.every((line) =>
+    Array.isArray(line) && line.length > 0 && line.length <= 300 && line.every((move) =>
+      move && typeof move.uci === "string" && /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(move.uci) &&
+      typeof move.san === "string" && move.san.length > 0 && typeof move.marked === "boolean"));
+}
 function validateData(data) {
   if (!data || data.version !== 2 || !Array.isArray(data.sets) || !data.sets.length ||
       !data.profiles || typeof data.profiles !== "object" ||
@@ -148,6 +159,13 @@ function validateData(data) {
           typeof fen !== "string" || !fen.trim() || fen.length > 120))) {
       throw new Error("Backup contains invalid puzzle positions.");
     }
+    if (set.solutions !== undefined && (!set.solutions || typeof set.solutions !== "object" || Array.isArray(set.solutions) ||
+        Object.entries(set.solutions).some(([position, solution]) =>
+          !/^[1-9]\d*$/.test(position) || !solution || solution.fen !== set.puzzles?.[position] ||
+          typeof solution.text !== "string" || !solution.text.trim() || solution.text.length > 30000 ||
+          !isInteger(solution.checkmarks) || solution.checkmarks > 99 || !validStudyLines(solution.lines)))) {
+      throw new Error("Backup contains invalid puzzle solutions.");
+    }
     setIds.add(set.id);
     const cycleIds = new Set(set.cycles.map((c) => c.cycle));
     if (cycleIds.size !== 7 || [...cycleIds].some((c) => !isInteger(c, 1) || c > 7)) {
@@ -168,6 +186,16 @@ function validateData(data) {
     }
   }
   if (!setIds.has(data.activeSetId)) throw new Error("Backup has no selected set.");
+  if (data.openings !== undefined && (!Array.isArray(data.openings) ||
+      data.openings.some((opening) => !opening || typeof opening.id !== "string" || !opening.id ||
+        typeof opening.name !== "string" || !opening.name.trim() || opening.name.length > 160 ||
+        !["white", "black"].includes(opening.color) || !Array.isArray(opening.lines) ||
+        opening.lines.some((line) => !line || typeof line.id !== "string" || !line.id ||
+          typeof line.name !== "string" || !line.name.trim() || line.name.length > 160 ||
+          typeof line.text !== "string" || !line.text.trim() || line.text.length > 30000 ||
+          typeof line.notes !== "string" || line.notes.length > 30000 || !validStudyLines([line.moves]))))) {
+    throw new Error("Backup contains invalid openings.");
+  }
   for (const [user, profile] of Object.entries(data.profiles)) {
     if (!USERNAME.test(user) || !Array.isArray(profile.games) || !Array.isArray(profile.ratings) ||
         (profile.autoRefresh !== undefined && typeof profile.autoRefresh !== "boolean") ||
@@ -227,6 +255,17 @@ function validateData(data) {
       })) throw new Error("Backup contains invalid journal links.");
     }
   }
+  if (data.weeklyPlans !== undefined && (!data.weeklyPlans || typeof data.weeklyPlans !== "object" ||
+      Array.isArray(data.weeklyPlans) || Object.entries(data.weeklyPlans).some(([week, plan]) =>
+        !/^\d{4}-\d{2}-\d{2}$/.test(week) || !plan || typeof plan !== "object" ||
+        ["reviewsDone", "reviewsTarget", "studyDone", "studyTarget"].some((key) =>
+          !isInteger(plan[key]) || plan[key] > 999) ||
+        ["reviewsStretch", "studyStretch"].some((key) =>
+          plan[key] != null && (!isInteger(plan[key]) || plan[key] > 999)) ||
+        (plan.reviewsStretch != null && plan.reviewsStretch < plan.reviewsTarget) ||
+        (plan.studyStretch != null && plan.studyStretch < plan.studyTarget)))) {
+    throw new Error("Backup contains invalid weekly plans.");
+  }
 }
 function selectedReview() { return (state.gameReviews || []).find((review) => review.id === selectedReviewId); }
 function dirtyReview() {
@@ -250,6 +289,22 @@ function dirtyJournal() {
 }
 function canLeaveJournal() {
   return !dirtyJournal() || window.confirm("Discard unsaved journal changes?");
+}
+function openingFormValues() {
+  return JSON.stringify([$("#opening-line-name").value, $("#opening-line-moves").value, $("#opening-line-notes").value]);
+}
+function dirtyOpening() {
+  return !!$("#opening-name").value.trim() || (!!openingId && openingDraft !== openingFormValues());
+}
+function canLeaveOpening() {
+  return !dirtyOpening() || window.confirm("Discard unsaved opening changes?");
+}
+function dirtyWeeklyPlan() {
+  const form = $("#weekly-plan-form"), plan = state.weeklyPlans?.[form.dataset.week] ||
+    {reviewsDone: 0, reviewsTarget: 0, studyDone: 0, studyTarget: 0};
+  return [["reviews-done", "reviewsDone"], ["reviews-target", "reviewsTarget"], ["reviews-stretch", "reviewsStretch"],
+    ["study-done", "studyDone"], ["study-target", "studyTarget"], ["study-stretch", "studyStretch"]]
+    .some(([field, key]) => $(`#weekly-${field}`).value !== String(plan[key] ?? ""));
 }
 function closeExplorer() {
   if (explorer) {
@@ -939,9 +994,102 @@ function renderHome() {
   $("#home-training-status").textContent = `${set.name} · Cycle ${cycleNo} · ${completed} / ${items.length} scored`;
   $("#home-analysis-status").textContent = `${reviews} saved ${reviews === 1 ? "review" : "reviews"}`;
   $("#home-journal-status").textContent = `${notes} saved ${notes === 1 ? "note" : "notes"}`;
+  const date = today(), day = new Date(`${date}T00:00:00Z`).getUTCDay();
+  const week = addDays(date, -((day + 6) % 7)), end = addDays(week, 6);
+  const plan = state.weeklyPlans?.[week] || {reviewsDone: 0, reviewsTarget: 0, studyDone: 0, studyTarget: 0};
+  $("#weekly-plan-form").dataset.week = week;
+  $("#weekly-plan-dates").textContent = `${week} to ${end}`;
+  for (const [field, key] of [["reviews-done", "reviewsDone"], ["reviews-target", "reviewsTarget"], ["reviews-stretch", "reviewsStretch"],
+    ["study-done", "studyDone"], ["study-target", "studyTarget"], ["study-stretch", "studyStretch"]]) $(`#weekly-${field}`).value = plan[key] ?? "";
+  const scheduled = items.filter((item) => item.date && item.date >= week && item.date <= end);
+  $("#weekly-training").textContent = `${set.name}, cycle ${cycleNo}: ${scheduled.filter((item) => item.score !== null).length} of ${scheduled.length} exercises dated this week scored. Dates can be planned or actual.`;
+}
+function resetOpeningLineForm() {
+  openingLineId = "";
+  $("#opening-line-name").value = "";
+  $("#opening-line-moves").value = "";
+  $("#opening-line-notes").value = "";
+  $("#opening-line-heading").textContent = "Add a line";
+  $("#opening-line-cancel").hidden = true;
+  openingDraft = openingFormValues();
+}
+function renderOpenings() {
+  const openings = state.openings || [];
+  const opening = openings.find((item) => item.id === openingId);
+  if (!opening) openingId = "";
+  $("#opening-list").innerHTML = openings.map((item) =>
+    `<button type="button" class="button secondary" data-opening-id="${escapeHTML(item.id)}">${escapeHTML(item.name)} · ${escapeHTML(item.color)} · ${item.lines.length} lines</button>`).join("") ||
+    '<p class="subtle">No openings yet. Add one to start your repertoire.</p>';
+  $("#opening-detail").hidden = !opening;
+  if (!opening) return;
+  $("#opening-title").textContent = `${opening.name} · ${opening.color}`;
+  $("#opening-lines-list").innerHTML = opening.lines.map((line) =>
+    `<div class="opening-line-row"><strong>${escapeHTML(line.name)}</strong>
+      <button type="button" class="button secondary" data-opening-action="study" data-line-id="${escapeHTML(line.id)}">Study</button>
+      <button type="button" class="button secondary" data-opening-action="practice" data-line-id="${escapeHTML(line.id)}">Practice</button>
+      <button type="button" class="button secondary" data-opening-action="edit" data-line-id="${escapeHTML(line.id)}">Edit</button>
+      <button type="button" class="button secondary" data-opening-action="delete" data-line-id="${escapeHTML(line.id)}">Delete</button></div>`).join("") ||
+    '<p class="subtle">Add a line to study or practise.</p>';
+}
+function renderOpeningBoard() {
+  if (!openingBoard?.position) return;
+  const current = openingBoard, index = current.index;
+  $("#opening-board").innerHTML = explorerBoard(current.position, current.color, current.selected, "");
+  $("#opening-board-title").textContent = `${current.line.name} · ${current.mode === "study" ? "Study" : "Practice"}`;
+  $("#opening-board-history").textContent = current.mode === "study"
+    ? current.line.moves.slice(0, index).map((move) => move.san).join(" ") || "Starting position"
+    : `${index} of ${current.line.moves.length} half-moves`;
+  $("#opening-board-note").textContent = current.mode === "study" && index
+    ? (current.line.notes.split("\n")[index - 1] || "") : "";
+  $("#opening-board-back").hidden = current.mode !== "study";
+  $("#opening-board-next").hidden = current.mode !== "study";
+  $("#opening-board-back").disabled = current.loading || index === 0;
+  $("#opening-board-next").disabled = current.loading || index === current.line.moves.length;
+  $("#opening-board-reset").disabled = current.loading;
+}
+async function loadOpeningBoard(index) {
+  const current = openingBoard;
+  if (!current || current.loading) return;
+  current.loading = true;
+  renderOpeningBoard();
+  $("#opening-board-status").textContent = "Loading position…";
+  try {
+    const response = await request("/api/explore-position", {
+      fen: STARTING_FEN, moves: current.line.moves.slice(0, index).map((move) => move.uci),
+    });
+    const position = await response.json();
+    if (openingBoard !== current) return;
+    current.position = position; current.index = index; current.selected = "";
+    $("#opening-board-status").classList.remove("error-text");
+    $("#opening-board-status").textContent = index === current.line.moves.length
+      ? "End of line." : current.mode === "practice" ? "Your move." : `${position.turn} to move.`;
+  } catch (error) {
+    if (openingBoard === current) {
+      $("#opening-board-status").textContent = `Unable to load position: ${error.message}`;
+      $("#opening-board-status").classList.add("error-text");
+    }
+    return;
+  } finally {
+    current.loading = false;
+    if (openingBoard === current) renderOpeningBoard();
+  }
+  if (openingBoard === current && current.mode === "practice" &&
+      current.index < current.line.moves.length &&
+      (current.index % 2 === 0 ? "white" : "black") !== current.color) {
+    await loadOpeningBoard(current.index + 1);
+  }
+}
+function startOpeningBoard(line, mode, color) {
+  openingBoard = {line, mode, color, index: 0, selected: "", position: null, loading: false};
+  $("#opening-board-section").hidden = false;
+  $("#opening-board").replaceChildren();
+  $("#opening-board-status").classList.remove("error-text");
+  void loadOpeningBoard(0);
 }
 function openWorkspace(id, position = null) {
   if (analysing || $(`#${id}-workspace-button`).getAttribute("aria-current") === "page") return false;
+  if (!$("#home-workspace").hidden && dirtyWeeklyPlan() &&
+      !window.confirm("Discard unsaved weekly plan changes?")) return false;
   if (!$("#tracker-workspace").hidden) {
     if (!canLeaveGroup() || !canLeaveCycle()) return false;
     renderTraining();
@@ -957,19 +1105,28 @@ function openWorkspace(id, position = null) {
     if (!canLeaveJournal()) return false;
     renderJournal();
   }
+  if (!$("#openings-workspace").hidden) {
+    if (!canLeaveOpening()) return false;
+    openingBoard = null;
+    $("#opening-board-section").hidden = true;
+    $("#opening-name").value = "";
+    resetOpeningLineForm();
+  }
   if (id === "home") renderHome();
   if (id === "analysis") renderReviews(position);
   if (id === "journal") { selectedJournalId = ""; journalView = "list"; renderJournal(); }
+  if (id === "openings") renderOpenings();
   if (id === "settings") $("#explorer-depth-setting").value = state.analysisSettings?.explorerDepth ?? DEFAULT_EXPLORER_DEPTH;
   $("#home-workspace").hidden = id !== "home";
   $("#tracker-workspace").hidden = id !== "tracker";
   $(".tracker-subnav").hidden = id !== "tracker";
   $("#game-analysis").hidden = id !== "analysis";
   $("#journal-workspace").hidden = id !== "journal";
+  $("#openings-workspace").hidden = id !== "openings";
   $("#settings-workspace").hidden = id !== "settings";
   if (id === "analysis") focusAnalysisReview();
   if (id === "journal") resizeJournalFields();
-  for (const name of ["home", "tracker", "analysis", "journal", "settings"]) {
+  for (const name of ["home", "tracker", "analysis", "journal", "openings", "settings"]) {
     const button = $(`#${name}-workspace-button`);
     button.classList.toggle("active", name === id);
     if (name === id) button.setAttribute("aria-current", "page");
@@ -1184,8 +1341,13 @@ function stopPuzzleTimer(expired = false) {
   }
 }
 function dirtyPuzzleInput() { return !!puzzle && !!$("#puzzle-text").value.trim(); }
-function dirtyExerciseRows() {
-  return [...$("#exercise-rows").querySelectorAll("tr")].some((row) => {
+function dirtySolutionInput() {
+  return !!puzzle && JSON.stringify([$("#puzzle-lines").value, $("#puzzle-checkmarks").value]) !== puzzle.solutionDraft;
+}
+function dirtyPuzzleScore() {
+  return !!puzzle && JSON.stringify([$("#puzzle-score").value, $("#puzzle-maximum").value]) !== puzzle.scoreDraft;
+}
+function dirtyExerciseRow(row) {
     const item = selectedSet().exercises.find((e) => e.cycle === cycleNo && e.position === Number(row.dataset.position));
     return !!row.querySelector(".custom-motif").value.trim() ||
       !sameMotifs(selectedMotifs(row), motifsFor(selectedSet(), item.position)) ||
@@ -1193,11 +1355,14 @@ function dirtyExerciseRows() {
       const old = item[input.dataset.field];
       return input.value !== String(old ?? "");
     });
-  });
+}
+function dirtyExerciseRows() {
+  return [...$("#exercise-rows").querySelectorAll("tr")].some(dirtyExerciseRow);
 }
 function canLeaveGroup() {
   if (timer) { notify("Stop the exercise timer before leaving this group.", true); return false; }
   if (dirtyPuzzleInput() && !window.confirm("Discard the unsaved puzzle import?")) return false;
+  if ((dirtySolutionInput() || dirtyPuzzleScore()) && !window.confirm("Discard unsaved puzzle changes?")) return false;
   return !dirtyExerciseRows() || window.confirm("Discard unsaved exercise edits? Save exercises first to keep them.");
 }
 function closePuzzle() {
@@ -1231,6 +1396,30 @@ function renderPuzzle() {
   $("#puzzle-panel .puzzle-layout").classList.toggle("show-analysis", puzzle.analysisActive);
   $("#puzzle-dialog").classList.toggle("analysis-open", puzzle.analysisActive);
   $("#puzzle-remove").hidden = !selectedSet().puzzles?.[puzzle.number];
+  $("#puzzle-solutions").hidden = !position || !$("#puzzle-import").hidden;
+  $("#puzzle-session").hidden = !position || !$("#puzzle-import").hidden;
+  $("#puzzle-remove-solutions").hidden = !selectedSet().solutions?.[puzzle.number];
+  const items = exercisesFor(cycleNo);
+  $("#puzzle-session-progress").textContent = `Cycle ${cycleNo}: ${items.filter((item) => item.score !== null).length} of ${items.length} saved`;
+}
+function updatePuzzleScore() {
+  if (!puzzle || puzzle.analysisActive || puzzle.revealed) return;
+  const solution = selectedSet().solutions?.[puzzle.number];
+  const moves = puzzle.history.slice(1).map((item) => item.uci);
+  if (!solution || !moves.length) return;
+  const matches = solution.lines.filter((line) => line[0].uci === moves[0]);
+  let score = matches.length ? 1 : 0;
+  let matched = matches;
+  for (let i = 1; i < moves.length && matched.length; i++) {
+    matched = matched.filter((line) => line[i]?.uci === moves[i]);
+    if (matched.some((line) => line[i].marked)) score++;
+  }
+  score = Math.min(score, 1 + solution.checkmarks);
+  $("#puzzle-score").value = String(score);
+  $("#puzzle-maximum").value = String(1 + solution.checkmarks);
+  $("#puzzle-score-feedback").textContent = matches.length
+    ? `Suggested score: ${score} of ${1 + solution.checkmarks}. Only moves on a matching saved line are counted.`
+    : "The first move is not in your saved lines. Adjust the score if it is another valid answer.";
 }
 function hidePuzzleAnalysis() {
   if (!puzzle) return;
@@ -1303,6 +1492,7 @@ async function loadPuzzle(history, move = null) {
   }
   const controller = new AbortController();
   current.controller = controller;
+  current.loading = true;
   $("#puzzle-status").textContent = "Loading position…";
   $("#puzzle-status").classList.remove("error-text");
   try {
@@ -1317,6 +1507,7 @@ async function loadPuzzle(history, move = null) {
     current.history = Array.isArray(move) ? [...history, ...move] :
       move ? [...history, {fen: position.fen, san: position.san, uci: move}] : history;
     renderPuzzle();
+    if (move && !Array.isArray(move)) updatePuzzleScore();
     $("#puzzle-status").textContent = "";
     if (current.analysisActive) void analysePuzzlePosition();
   } catch (error) {
@@ -1328,6 +1519,8 @@ async function loadPuzzle(history, move = null) {
         $("#puzzle-analysis-retry").hidden = false;
       }
     }
+  } finally {
+    if (puzzle === current && current.controller === controller) current.loading = false;
   }
 }
 function openPuzzle(number, editing = false) {
@@ -1339,7 +1532,7 @@ function openPuzzle(number, editing = false) {
   const fen = selectedSet().puzzles?.[number];
   const solverColor = fen?.split(" ")[1] === "b" ? "black" : "white";
   puzzle = {number, color: solverColor, solverColor, analysisActive: false, analysisController: null,
-    position: null, selected: "", history: fen ? [{fen, san: ""}] : [], controller: null};
+    position: null, selected: "", history: fen ? [{fen, san: ""}] : [], controller: null, revealed: false};
   $("#puzzle-title").textContent = editing ? `${fen ? "Edit" : "Add"} position · Exercise ${number}` : `Exercise ${number}`;
   $("#puzzle-panel").hidden = false;
   $("#puzzle-panel").classList.toggle("editing", editing);
@@ -1348,6 +1541,17 @@ function openPuzzle(number, editing = false) {
   $("#puzzle-status").textContent = "";
   $("#puzzle-status").classList.remove("error-text");
   const row = $(`#exercise-rows tr[data-position="${number}"]`);
+  const solution = selectedSet().solutions?.[number];
+  $("#puzzle-lines").value = solution?.text ?? "";
+  $("#puzzle-checkmarks").value = solution?.checkmarks ?? "";
+  puzzle.solutionDraft = JSON.stringify([$("#puzzle-lines").value, $("#puzzle-checkmarks").value]);
+  $("#puzzle-score").value = row.querySelector('[data-field="score"]').value;
+  $("#puzzle-maximum").value = row.querySelector('[data-field="maximum"]').value || (solution ? String(1 + solution.checkmarks) : "");
+  puzzle.scoreDraft = JSON.stringify([$("#puzzle-score").value, $("#puzzle-maximum").value]);
+  $("#puzzle-score-feedback").textContent = "";
+  $("#puzzle-solution-reveal").textContent = "";
+  $("#puzzle-solution-reveal").hidden = true;
+  $("#puzzle-solutions").open = false;
   $("#puzzle-timer").textContent = timer ? "Stop" : "Start";
   $("#puzzle-remaining").textContent = row.querySelector(".timer-remaining").textContent;
   renderPuzzle();
@@ -1646,7 +1850,7 @@ async function analyseSelectedGame(pgn, color, button, sourceGame = null) {
   analysing = true;
   $("#delete-review").disabled = true;
   $("#analysis-status").textContent = "Analysing locally. Please keep this page open.";
-  $("#home-workspace-button").disabled = true; $("#analysis-workspace-button").disabled = true; $("#tracker-workspace-button").disabled = true; $("#journal-workspace-button").disabled = true; $("#settings-workspace-button").disabled = true;
+  $("#home-workspace-button").disabled = true; $("#analysis-workspace-button").disabled = true; $("#tracker-workspace-button").disabled = true; $("#journal-workspace-button").disabled = true; $("#openings-workspace-button").disabled = true; $("#settings-workspace-button").disabled = true;
   $("#analysis-select").disabled = true;
   $("#recent-games-form").inert = true;
   $("#recent-game-rows").inert = true;
@@ -1673,13 +1877,169 @@ async function analyseSelectedGame(pgn, color, button, sourceGame = null) {
     $("#recent-games-form").inert = false;
     $("#recent-game-rows").inert = false;
     $("#delete-review").disabled = !selectedReview();
-    $("#home-workspace-button").disabled = false; $("#analysis-workspace-button").disabled = false; $("#tracker-workspace-button").disabled = false; $("#journal-workspace-button").disabled = false; $("#settings-workspace-button").disabled = false;
+    $("#home-workspace-button").disabled = false; $("#analysis-workspace-button").disabled = false; $("#tracker-workspace-button").disabled = false; $("#journal-workspace-button").disabled = false; $("#openings-workspace-button").disabled = false; $("#settings-workspace-button").disabled = false;
     $("#analysis-select").disabled = false;
     const currentSave = $("#save-review"); if (currentSave) currentSave.disabled = false;
   }
 }
 function registerEvents() {
   for (const button of document.querySelectorAll("button")) button.dataset.label = button.textContent;
+  resetOpeningLineForm();
+  $("#opening-create-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (analysing) return;
+    if (openingId && openingDraft !== openingFormValues() && !window.confirm("Discard unsaved line edits?")) return;
+    const button = event.submitter, name = $("#opening-name").value.trim();
+    if (!name) { notify("Enter an opening name.", true); return; }
+    try {
+      analysing = true; setBusy(button, true, "Saving…");
+      const next = clone(state), opening = {id: crypto.randomUUID(), name, color: $("#opening-color").value, lines: []};
+      (next.openings ||= []).push(opening);
+      await persist(next);
+      openingId = opening.id; openingBoard = null; $("#opening-board-section").hidden = true;
+      $("#opening-name").value = ""; resetOpeningLineForm(); renderOpenings();
+      notify("Opening saved.");
+    } catch (error) { notify(error.message, true); }
+    finally { analysing = false; setBusy(button, false); }
+  });
+  $("#opening-list").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-opening-id]");
+    if (!button || analysing || button.dataset.openingId === openingId || !canLeaveOpening()) return;
+    openingId = button.dataset.openingId; openingBoard = null; $("#opening-board-section").hidden = true;
+    $("#opening-name").value = ""; resetOpeningLineForm(); renderOpenings();
+  });
+  $("#opening-delete").addEventListener("click", async (event) => {
+    if (analysing || !openingId || !canLeaveOpening()) return;
+    if (!window.confirm("Delete this opening and all its lines and notes?")) return;
+    const button = event.currentTarget;
+    try {
+      analysing = true; setBusy(button, true, "Deleting…");
+      const next = clone(state); next.openings = next.openings.filter((item) => item.id !== openingId);
+      await persist(next);
+      openingId = ""; openingBoard = null; $("#opening-board-section").hidden = true;
+      resetOpeningLineForm(); renderOpenings(); notify("Opening deleted.");
+    } catch (error) { notify(error.message, true); }
+    finally { analysing = false; setBusy(button, false); }
+  });
+  $("#opening-line-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (analysing || !openingId) return;
+    const button = event.submitter, name = $("#opening-line-name").value.trim();
+    const text = $("#opening-line-moves").value.trim(), notes = $("#opening-line-notes").value;
+    if (!name) { notify("Enter a line name.", true); return; }
+    try {
+      analysing = true; setBusy(button, true, "Saving…");
+      const response = await request("/api/study-lines", {fen: STARTING_FEN, text});
+      const {lines} = await response.json();
+      if (lines.length !== 1) throw new Error("Enter exactly one opening line.");
+      if (notes.split("\n").length > lines[0].length && notes.split("\n").slice(lines[0].length).some((note) => note.trim())) {
+        throw new Error("There are more move notes than moves in the line.");
+      }
+      const next = clone(state), opening = next.openings.find((item) => item.id === openingId);
+      const id = openingLineId || crypto.randomUUID();
+      const line = {id, name, text, notes, moves: lines[0]};
+      const index = opening.lines.findIndex((item) => item.id === id);
+      if (index >= 0) opening.lines[index] = line; else opening.lines.push(line);
+      await persist(next);
+      openingBoard = null; $("#opening-board-section").hidden = true;
+      resetOpeningLineForm(); renderOpenings(); notify("Opening line saved.");
+    } catch (error) { notify(error.message, true); }
+    finally { analysing = false; setBusy(button, false); }
+  });
+  $("#opening-line-cancel").addEventListener("click", () => {
+    if (!canLeaveOpening()) return;
+    resetOpeningLineForm();
+  });
+  $("#opening-lines-list").addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-opening-action]");
+    if (!button || analysing) return;
+    const opening = (state.openings || []).find((item) => item.id === openingId);
+    const line = opening?.lines.find((item) => item.id === button.dataset.lineId);
+    if (!line) return;
+    const action = button.dataset.openingAction;
+    if (action === "study" || action === "practice") { startOpeningBoard(line, action, opening.color); return; }
+    if (!canLeaveOpening()) return;
+    if (action === "edit") {
+      openingLineId = line.id;
+      $("#opening-line-name").value = line.name; $("#opening-line-moves").value = line.text;
+      $("#opening-line-notes").value = line.notes; $("#opening-line-heading").textContent = "Edit line";
+      $("#opening-line-cancel").hidden = false; openingDraft = openingFormValues();
+      $("#opening-line-name").focus();
+    } else if (action === "delete" && window.confirm(`Delete "${line.name}" and its move notes?`)) {
+      try {
+        analysing = true; button.disabled = true;
+        const next = clone(state), edited = next.openings.find((item) => item.id === openingId);
+        edited.lines = edited.lines.filter((item) => item.id !== line.id);
+        await persist(next);
+        openingBoard = null; $("#opening-board-section").hidden = true;
+        resetOpeningLineForm(); renderOpenings(); notify("Opening line deleted.");
+      } catch (error) { notify(error.message, true); }
+      finally { analysing = false; button.disabled = false; }
+    }
+  });
+  $("#opening-board-close").addEventListener("click", () => {
+    openingBoard = null; $("#opening-board-section").hidden = true;
+  });
+  $("#opening-board-back").addEventListener("click", () => {
+    if (openingBoard?.mode === "study" && openingBoard.index > 0) void loadOpeningBoard(openingBoard.index - 1);
+  });
+  $("#opening-board-next").addEventListener("click", () => {
+    if (openingBoard?.mode === "study" && openingBoard.index < openingBoard.line.moves.length) void loadOpeningBoard(openingBoard.index + 1);
+  });
+  $("#opening-board-reset").addEventListener("click", () => { if (openingBoard) void loadOpeningBoard(0); });
+  $("#opening-board").addEventListener("click", (event) => {
+    const current = openingBoard, square = event.target.closest("[data-square]")?.dataset.square;
+    if (!current || current.loading || current.mode !== "practice" || !square ||
+        current.index >= current.line.moves.length) return;
+    const candidates = current.position.moves.filter((move) => move.slice(0, 4) === current.selected + square);
+    if (candidates.length) {
+      let move = candidates[0];
+      if (candidates.length > 1) {
+        const promotion = window.prompt("Promote to queen, rook, bishop, or knight (q, r, b, n):", "q");
+        if (promotion === null) return;
+        move = candidates.find((candidate) => candidate[4] === promotion.trim().toLowerCase());
+        if (!move) { $("#opening-board-status").textContent = "Choose q, r, b, or n for promotion."; return; }
+      }
+      if (move !== current.line.moves[current.index].uci) {
+        $("#opening-board-status").textContent = "That move is not in this saved line. Try again.";
+        current.selected = ""; renderOpeningBoard(); return;
+      }
+      void loadOpeningBoard(current.index + 1);
+    } else {
+      current.selected = current.position.moves.some((move) => move.startsWith(square)) ? square : "";
+      renderOpeningBoard();
+      $(`#opening-board [data-square="${square}"]`)?.focus();
+    }
+  });
+  $("#weekly-plan-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget, button = event.submitter;
+    try {
+      const currentDay = today(), day = new Date(`${currentDay}T00:00:00Z`).getUTCDay();
+      const week = addDays(currentDay, -((day + 6) % 7));
+      if (form.dataset.week !== week) throw new Error("The week has changed. Reopen Home before saving this plan.");
+      const plan = {};
+      for (const [field, key] of [["reviews-done", "reviewsDone"], ["reviews-target", "reviewsTarget"],
+        ["study-done", "studyDone"], ["study-target", "studyTarget"]]) {
+        const value = readNumber($(`#weekly-${field}`), 0);
+        if (value === null || value > 999) throw new Error("Enter whole numbers from 0 to 999.");
+        plan[key] = value;
+      }
+      for (const [field, key, target] of [["reviews-stretch", "reviewsStretch", "reviewsTarget"],
+        ["study-stretch", "studyStretch", "studyTarget"]]) {
+        const value = readNumber($(`#weekly-${field}`), 0);
+        if (value !== null && (value > 999 || value < plan[target])) throw new Error("Stretch targets must be at least the target and no more than 999.");
+        plan[key] = value;
+      }
+      const next = clone(state);
+      (next.weeklyPlans ||= {})[week] = plan;
+      analysing = true; setBusy(button, true, "Saving…");
+      await persist(next);
+      renderHome();
+      notify("Weekly plan saved.");
+    } catch (error) { notify(error.message, true); }
+    finally { analysing = false; setBusy(button, false); }
+  });
   for (const tab of document.querySelectorAll('[aria-label="App sections"] .tab')) tab.addEventListener("click", () => {
     if (analysing) return;
     if (tab.classList.contains("active") || !canLeaveGroup() || !canLeaveCycle()) return;
@@ -1691,11 +2051,19 @@ function registerEvents() {
     for (const page of document.querySelectorAll(".page")) page.hidden = page.id !== tab.dataset.tab;
     if (tab.dataset.tab === "chess") renderChess();
   });
-  for (const id of ["home", "tracker", "analysis", "journal", "settings"]) {
+  for (const id of ["home", "tracker", "analysis", "journal", "openings", "settings"]) {
     $(`#${id}-workspace-button`).addEventListener("click", () => openWorkspace(id));
   }
   for (const button of document.querySelectorAll("[data-open-workspace]")) {
-    button.addEventListener("click", () => openWorkspace(button.dataset.openWorkspace));
+    button.addEventListener("click", () => {
+      if (!openWorkspace(button.dataset.openWorkspace) || !button.classList.contains("home-cta")) return;
+      const items = exercisesFor(cycleNo), index = items.findIndex((item) => item.score === null);
+      if (index < 0) { notify("This cycle is complete. Choose another cycle in the tracker."); return; }
+      document.querySelector('[data-tab="training"]').click();
+      groupNo = Math.floor(index / GROUP_SIZE);
+      renderTraining();
+      openPuzzle(items[index].position, !selectedSet().puzzles?.[items[index].position]);
+    });
   }
   for (const field of ["notes", "cue"]) {
     $(`#journal-${field}`).addEventListener("input", (event) => resizeJournalField(event.currentTarget));
@@ -2136,6 +2504,7 @@ function registerEvents() {
     $("#tracker-workspace-button").disabled = true;
     $("#analysis-workspace-button").disabled = true;
     $("#journal-workspace-button").disabled = true;
+    $("#openings-workspace-button").disabled = true;
     $("#settings-workspace-button").disabled = true;
     for (const input of $("#analysis-review").querySelectorAll("textarea")) input.readOnly = true;
     $("#review-study-links").inert = true;
@@ -2158,6 +2527,7 @@ function registerEvents() {
       $("#tracker-workspace-button").disabled = false;
       $("#analysis-workspace-button").disabled = false;
       $("#journal-workspace-button").disabled = false;
+      $("#openings-workspace-button").disabled = false;
       $("#settings-workspace-button").disabled = false;
       for (const input of $("#analysis-review").querySelectorAll("textarea")) input.readOnly = false;
       $("#review-study-links").inert = false;
@@ -2184,7 +2554,7 @@ function registerEvents() {
       if (state.sets.length <= 1) throw new Error("At least one set must remain.");
       if (select.disabled || select.value !== state.activeSetId) throw new Error("Wait for the selected set to finish loading.");
       if (timer) throw new Error("Stop the exercise timer before deleting a set.");
-      if (dirtyExerciseRows() || dirtyCycle() || dirtyPuzzleInput()) throw new Error("Save or discard unsaved edits before deleting a set.");
+      if (dirtyExerciseRows() || dirtyCycle() || dirtyPuzzleInput() || dirtySolutionInput() || dirtyPuzzleScore()) throw new Error("Save or discard unsaved edits before deleting a set.");
       const set = selectedSet();
       const start = set.cycles.find((c) => c.cycle === 1)?.start || "not scheduled";
       const scored = set.exercises.filter((e) => e.score !== null).length;
@@ -2254,6 +2624,7 @@ function registerEvents() {
     if (analysing) return;
     if (timer) { notify("Stop the exercise timer before closing the puzzle.", true); return; }
     if (dirtyPuzzleInput() && !window.confirm("Discard the unsaved puzzle import?")) return;
+    if ((dirtySolutionInput() || dirtyPuzzleScore()) && !window.confirm("Discard unsaved puzzle changes?")) return;
     closePuzzle();
   }
   $("#puzzle-close").addEventListener("click", dismissPuzzle);
@@ -2264,6 +2635,99 @@ function registerEvents() {
   $("#puzzle-timer").addEventListener("click", () => {
     if (puzzle) $(`#exercise-rows tr[data-position="${puzzle.number}"] .timer-button`).click();
   });
+  $("#puzzle-solutions-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!puzzle || analysing || timer) { notify("Stop the timer before editing solutions.", true); return; }
+    const current = puzzle, button = event.submitter;
+    try {
+      const checkmarks = readNumber($("#puzzle-checkmarks"), 0);
+      if (checkmarks === null || checkmarks > 99) throw new Error("Enter a checkmark count from 0 to 99.");
+      const text = $("#puzzle-lines").value.trim();
+      analysing = true; setBusy(button, true, "Saving…");
+      const response = await request("/api/study-lines", {fen: current.history[0].fen, text});
+      const {lines} = await response.json();
+      if (lines.some((line) => line.filter((move) => move.marked).length > checkmarks)) {
+        throw new Error("A line has more marked moves than the exercise's checkmark count.");
+      }
+      const next = clone(state);
+      (selectedSet(next).solutions ||= {})[current.number] = {fen: current.history[0].fen, text, checkmarks, lines};
+      await persist(next);
+      $("#puzzle-lines").value = text;
+      current.solutionDraft = JSON.stringify([text, String(checkmarks)]);
+      $("#puzzle-solutions").open = false;
+      renderPuzzle();
+      notify("Solution lines saved for all cycles.");
+    } catch (error) { notify(error.message, true); }
+    finally { analysing = false; setBusy(button, false); }
+  });
+  $("#puzzle-remove-solutions").addEventListener("click", async (event) => {
+    if (!puzzle || analysing || timer) return;
+    if (!window.confirm("Remove saved solution lines from all cycles? Scores will be kept.")) return;
+    const button = event.currentTarget;
+    try {
+      analysing = true; setBusy(button, true, "Removing…");
+      const next = clone(state);
+      delete selectedSet(next).solutions[puzzle.number];
+      await persist(next);
+      $("#puzzle-lines").value = ""; $("#puzzle-checkmarks").value = "";
+      puzzle.solutionDraft = JSON.stringify(["", ""]);
+      $("#puzzle-solutions").open = false;
+      renderPuzzle(); notify("Solution lines removed.");
+    } catch (error) { notify(error.message, true); }
+    finally { analysing = false; setBusy(button, false); }
+  });
+  $("#puzzle-reveal").addEventListener("click", () => {
+    if (!puzzle) return;
+    const solution = selectedSet().solutions?.[puzzle.number];
+    if (!solution) { notify("No solution lines saved for this exercise.", true); return; }
+    if (timer) { updatePuzzleTimer(); if (timer) stopPuzzleTimer(); }
+    puzzle.revealed = true;
+    $("#puzzle-solution-reveal").textContent = solution.text;
+    $("#puzzle-solution-reveal").hidden = false;
+  });
+  $("#puzzle-save-next").addEventListener("click", async (event) => {
+    if (!puzzle || analysing) return;
+    const current = puzzle, button = event.currentTarget;
+    try {
+      if (timer) throw new Error("Stop the timer before saving.");
+      if (current.loading) throw new Error("Wait for the move to finish loading before saving.");
+      if (dirtySolutionInput() || dirtyPuzzleInput()) throw new Error("Save or discard the puzzle edits first.");
+      if (dirtyCycle()) throw new Error("Save or discard cycle edits before continuing.");
+      if ([...$("#exercise-rows").querySelectorAll("tr")].some((row) =>
+        Number(row.dataset.position) !== current.number && dirtyExerciseRow(row))) {
+        throw new Error("Save other exercise edits in the log before continuing.");
+      }
+      const score = readNumber($("#puzzle-score"), 0), maximum = readNumber($("#puzzle-maximum"), 1);
+      if (score === null) throw new Error("Enter a score before saving.");
+      if (maximum !== null && score > maximum) throw new Error("Score cannot exceed maximum.");
+      const row = $(`#exercise-rows tr[data-position="${current.number}"]`), next = clone(state);
+      const set = selectedSet(next), item = set.exercises.find((e) => e.cycle === cycleNo && e.position === current.number);
+      if (row.querySelector(".custom-motif").value.trim() ||
+          !sameMotifs(selectedMotifs(row), motifsFor(selectedSet(), current.number)) ||
+          ["date", "score", "maximum"].some((field) =>
+            row.querySelector(`[data-field="${field}"]`).value !== String(item[field] ?? ""))) {
+        throw new Error("Save edits in the exercise log before continuing.");
+      }
+      item.date = today(); item.seconds = readNumber(row.querySelector('[data-field="seconds"]'), 0);
+      item.score = score; item.maximum = maximum;
+      const cycle = set.cycles.find((c) => c.cycle === cycleNo);
+      const warning = updateAutomaticFinish(set, cycle);
+      analysing = true; setBusy(button, true, "Saving…");
+      await persist(next);
+      current.scoreDraft = JSON.stringify([$("#puzzle-score").value, $("#puzzle-maximum").value]);
+      closePuzzle();
+      const remaining = exercisesFor(cycleNo);
+      const nextIndex = remaining.findIndex((exercise) => exercise.score === null);
+      if (nextIndex >= 0) groupNo = Math.floor(nextIndex / GROUP_SIZE);
+      renderTraining(); renderChess();
+      if (nextIndex >= 0) {
+        const number = remaining[nextIndex].position;
+        openPuzzle(number, !selectedSet().puzzles?.[number]);
+      } else notify(`Cycle complete.${warning ? ` ${warning}` : ""}`);
+      void automaticChessRefresh();
+    } catch (error) { notify(error.message, true); }
+    finally { analysing = false; setBusy(button, false); }
+  });
   $("#puzzle-panel").addEventListener("click", (event) => {
     if (!puzzle?.position || analysing) return;
     if (event.target.closest("#puzzle-analyse")) {
@@ -2273,6 +2737,7 @@ function registerEvents() {
         if (timer) stopPuzzleTimer();
       }
       puzzle.analysisActive = true;
+      puzzle.revealed = true;
       renderPuzzle();
       void analysePuzzlePosition();
       return;
@@ -2329,7 +2794,7 @@ function registerEvents() {
     if (!puzzle || analysing) return;
     if (timer) { notify("Stop the exercise timer before changing a puzzle position.", true); return; }
     if (selectedSet().puzzles?.[puzzle.number] &&
-        !window.confirm("Replace this position in all cycles of this set?")) return;
+        !window.confirm("Replace this position in all cycles of this set? Saved solution lines will be removed if the position changes.")) return;
     const button = event.submitter, current = puzzle;
     analysing = true; $("#tracker-workspace").inert = true;
     setBusy(button, true, "Saving…");
@@ -2338,13 +2803,24 @@ function registerEvents() {
         text: $("#puzzle-text").value, pgnPosition: $("#puzzle-pgn-position").value,
       });
       const position = await response.json(), next = clone(state);
+      const clearSolution = selectedSet(next).puzzles?.[current.number] !== position.fen && selectedSet(next).solutions?.[current.number];
+      if (clearSolution) {
+        delete selectedSet(next).solutions[current.number];
+      }
       (selectedSet(next).puzzles ||= {})[current.number] = position.fen;
       await persist(next);
+      if (clearSolution) {
+        $("#puzzle-lines").value = ""; $("#puzzle-checkmarks").value = "";
+        current.solutionDraft = JSON.stringify(["", ""]);
+      }
       current.controller?.abort();
       current.position = position; current.color = position.turn === "Black" ? "black" : "white";
+      current.solverColor = current.color;
       current.selected = ""; current.history = [{fen: position.fen, san: ""}];
       $("#puzzle-text").value = "";
       $("#puzzle-import").hidden = true;
+      $("#puzzle-panel").classList.remove("editing");
+      $("#puzzle-title").textContent = `Exercise ${current.number}`;
       const openButton = $(`#exercise-rows tr[data-position="${current.number}"] .open-puzzle`);
       openButton.textContent = "Open";
       openButton.setAttribute("aria-label", `Open puzzle ${current.number}`);
@@ -2362,21 +2838,25 @@ function registerEvents() {
   $("#puzzle-remove").addEventListener("click", async (event) => {
     if (!puzzle || analysing) return;
     if (timer) { notify("Stop the exercise timer before changing a puzzle position.", true); return; }
-    if (!window.confirm("Remove this position from all cycles of this set? Exercise records will be kept.")) return;
+    if (!window.confirm("Remove this position and any saved solution lines from all cycles of this set? Exercise records will be kept.")) return;
     const button = event.currentTarget, current = puzzle;
     analysing = true; $("#tracker-workspace").inert = true;
     button.dataset.label = button.textContent; setBusy(button, true, "Removing…");
     try {
       const next = clone(state);
       delete selectedSet(next).puzzles[current.number];
+      if (selectedSet(next).solutions) delete selectedSet(next).solutions[current.number];
       await persist(next);
       current.controller?.abort();
       current.position = null; current.selected = ""; current.history = [];
+      $("#puzzle-lines").value = ""; $("#puzzle-checkmarks").value = "";
+      current.solutionDraft = JSON.stringify(["", ""]);
       const openButton = $(`#exercise-rows tr[data-position="${current.number}"] .open-puzzle`);
       openButton.textContent = "Add";
       openButton.setAttribute("aria-label", `Add puzzle ${current.number}`);
       openButton.parentElement.querySelector(".edit-puzzle").hidden = true;
       $("#puzzle-import").hidden = false;
+      $("#puzzle-panel").classList.add("editing");
       $("#puzzle-title").textContent = `Add position · Exercise ${current.number}`;
       $("#puzzle-status").textContent = "Position removed.";
       $("#puzzle-status").classList.remove("error-text");
@@ -2473,7 +2953,7 @@ function registerEvents() {
     const button = event.currentTarget;
     try {
       if (timer) throw new Error("Stop the exercise timer before saving.");
-      if (dirtyPuzzleInput()) throw new Error("Save or clear the puzzle import before saving exercises.");
+      if (dirtyPuzzleInput() || dirtySolutionInput() || dirtyPuzzleScore()) throw new Error("Save or discard puzzle changes before saving exercises.");
       if (!canLeaveCycle()) return;
       const next = clone(state);
       for (const row of $("#exercise-rows").querySelectorAll("tr")) {
@@ -2520,13 +3000,13 @@ function registerEvents() {
   });
   $("#retry-refresh").addEventListener("click", () => { void automaticChessRefresh(true); });
   $("#backup-button").addEventListener("click", () => {
-    if (timer || analysing || dirtyReview() || dirtyJournal() || dirtyExerciseRows() || dirtyCycle() || dirtyPuzzleInput()) { notify("Save your changes and stop any timer before exporting.", true); return; }
+    if (timer || analysing || dirtyReview() || dirtyJournal() || dirtyExerciseRows() || dirtyCycle() || dirtyPuzzleInput() || dirtySolutionInput() || dirtyPuzzleScore() || dirtyOpening()) { notify("Save your changes and stop any timer before exporting.", true); return; }
     download(new Blob([JSON.stringify(state, null, 2)], {type: "application/json"}), exportFilename("backup", "json"));
   });
   $("#restore-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     if (loading) { notify("Wait for the Chess.com refresh before restoring.", true); return; }
-    if (!canLeaveGroup() || !canLeaveCycle() || !canLeaveReview() || !canLeaveJournal()) return;
+    if (!canLeaveGroup() || !canLeaveCycle() || !canLeaveReview() || !canLeaveJournal() || !canLeaveOpening()) return;
     if (!window.confirm("Restoring replaces all current app data. Continue?")) return;
     const button = event.submitter;
     try {
@@ -2535,7 +3015,9 @@ function registerEvents() {
       validateData(next); await persist(next); cycleNo = 1; groupNo = 0; $("#cycle-select").value = "1";
       activeUser = state.activeUser || Object.keys(state.profiles)[0] || ""; $("#username").value = activeUser;
       $("#recent-username").value = state.recentGames?.[$("#recent-platform").value]?.username || activeUser;
-      selectedReviewId = ""; selectedJournalId = ""; journalView = "list"; renderJournal(); renderReviews(); renderTraining(); renderChess(); notify("Backup restored.");
+      selectedReviewId = ""; selectedJournalId = ""; journalView = "list"; openingId = ""; openingBoard = null;
+      $("#opening-board-section").hidden = true; $("#opening-name").value = ""; resetOpeningLineForm(); renderOpenings();
+      renderJournal(); renderReviews(); renderTraining(); renderChess(); notify("Backup restored.");
       autoRefreshFailure = ""; void automaticChessRefresh();
     } catch (error) { notify(error.message, true); } finally { setBusy(button, false); }
   });
@@ -2565,7 +3047,7 @@ async function main() {
     $("#set-start").value = addDays(today(), 1);
     registerEvents(); renderTraining(); renderChess(); renderReviews(); renderJournal(); renderHome();
     const workspace = sessionStorage.getItem("workspace");
-    if (["tracker", "analysis", "journal", "settings"].includes(workspace)) openWorkspace(workspace);
+    if (["tracker", "analysis", "journal", "openings", "settings"].includes(workspace)) openWorkspace(workspace);
     if (!data || data.version === 1) {
       await persist(state);
       notify(data ? "Your existing training records were preserved in the original set." : "New tracker ready. Enter your training directly in the app.");
@@ -2577,5 +3059,5 @@ async function main() {
 }
 main();
 window.addEventListener("beforeunload", (event) => {
-  if (timer || analysing || (state && (dirtyReview() || dirtyJournal() || dirtyExerciseRows() || dirtyCycle() || dirtyPuzzleInput()))) { event.preventDefault(); event.returnValue = ""; }
+  if (timer || analysing || (state && (dirtyReview() || dirtyJournal() || dirtyExerciseRows() || dirtyCycle() || dirtyPuzzleInput() || dirtySolutionInput() || dirtyPuzzleScore() || dirtyOpening() || (!$("#home-workspace").hidden && dirtyWeeklyPlan())))) { event.preventDefault(); event.returnValue = ""; }
 });

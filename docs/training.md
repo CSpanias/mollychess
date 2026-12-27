@@ -1,5 +1,9 @@
 # Training
 
+## Weekly plan
+
+On Home, set this week's targets for game reviews and study sessions, optionally add stretch targets, and enter how many you have completed. Save the plan after making changes; the counts are manual and do not depend on creating a journal note or saving a game review. Each Monday-to-Sunday week has its own plan, using UTC dates. The training summary counts exercises in the selected set and cycle whose planned or actual dates fall within the week.
+
 ## Sets and cycles
 
 [The Woodpecker Method](https://www.newinchess.com/the-woodpecker-method) by Axel Smith and Hans Tikkanen contains 222 Easy exercises (1–222), 762 Intermediate exercises (223–984), and 144 Advanced exercises (985–1,128). No book positions are included; add your own.
@@ -29,7 +33,20 @@ When you open or reload the app, it selects the first cycle with an unscored exe
 
 Select **Add** in an exercise's Position column to open a pop-up, then paste a FEN or PGN, such as the text shown by Chessvision's browser extension. For a PGN, choose either its starting position (the default, including a FEN setup header if present) or its final main-line position. Select **Save position**, then verify the board and side to move in the pop-up: the scanner may not know whose turn it is. Close the pop-up when finished. To replace or remove a saved position, select **Edit** beside **Open** in the exercise log.
 
-Select **Open** to practise in a pop-up. Start the timer, calculate your answer, then select a piece and destination: a legal move stops the timer automatically. Selecting a piece or an invalid destination does not stop it. Play moves for both sides and use **Back**, **Reset board** or **Flip board** as needed. The app checks whether moves are legal, but does not check the book's answer or play an opponent; compare your line with the book and record your own score. The PGN's moves are not saved as a solution.
+Select **Open** to practise in a pop-up. Start the timer, calculate your answer, then select a piece and destination: a legal move stops the timer automatically. Selecting a piece or an invalid destination does not stop it. Play moves for both sides and use **Back**, **Reset board** or **Flip board** as needed. The app checks whether moves are legal, but does not play an opponent. If you have not entered solution lines, compare your answer with the book and record your own score. The PGN's moves are not saved as a solution.
+
+### Focused sessions and solution lines
+
+Choose **Continue training** on Home to open the first unscored exercise in the selected cycle. Play the moves for both sides, enter or adjust your score, and choose **Save and next**. Each save records the actual date and solve time before opening the next unscored exercise. Close the next puzzle to pause; returning to Continue training finds the next unscored exercise. The exercise log remains available for manual entry.
+
+To enter your own solution, open a puzzle and expand **Manage saved solution lines**. Enter each complete variation on its own row in standard chess notation, starting at the saved puzzle position. Add `!` immediately after each later move marked with a checkmark, and enter the exercise's total number of checkmarks. For example:
+
+```text
+1. e4 e5! 2. Nf3!
+1. e4 c5! 2. Nf3
+```
+
+The first move earns one point if it matches an entered line. Each subsequently played marked move on a matching line adds one point, up to one plus the entered checkmark count. The maximum is shared across variations, not the sum of all marks in the text. If you saw other branches, or a valid line is missing, adjust the score manually before saving. Only your entered lines are checked; a mismatch is not proof that a move is wrong. **Reveal saved lines** stops the timer and displays your entries. Revealing or using engine analysis stops automatic scoring for that attempt. Positions and solution lines are shared across cycles; replacing a position with a different one removes its saved lines, without changing historical scores. Saved PGN moves are not imported as a solution automatically.
 
 Select **Analyse position** in the pop-up to stop the timer and request up to three Stockfish suggestions for the current board. Select a suggestion or a move in its **Full line** to play through it; analysis follows the board as you explore. **Reset board** returns to the saved starting position. Evaluations are from the starting side's perspective, even if you flip the board. Select **Hide analysis**, or restart the timer, to hide suggestions and stop the engine. Analysis requires a local Stockfish installation and uses the depth from **Settings > Game Analysis**. It does not change the saved position or score.
 
@@ -86,3 +103,9 @@ Study notes support Markdown, including headings, lists, emphasis, links and cod
 In Game Analysis, open **Link journal notes** beside a reviewed position, add a saved note, and choose **Applied**, **Missed opportunity**, or **Not sure**. Record what you noticed and select **Save review notes** to keep the link and observation. Linking is manual; the app does not decide whether you applied a concept. Open a linked position from the note's history to revisit it.
 
 Deleting a journal note also deletes its links and observations in game reviews, but not the games. Deleting a review removes its links but keeps the journal notes. Journal entries and links are included in JSON backups.
+
+## Openings
+
+Open **Openings**, name an opening and choose the colour you play. Add a named line using standard chess notation from the starting position, such as `1. d4 d5 2. Nf3 Nf6`. Enter optional move notes, one row per half-move, leaving empty rows where no note is needed. Save the line before opening the board.
+
+Choose **Study** to step through the moves and see each move's note. Choose **Practice** to play your colour; the app plays the opponent's saved moves and asks you to retry if your move differs from that line. Practice compares against the selected saved line, not all valid chess moves. You can edit or delete lines and delete openings. No spaced-repetition scheduling is included. Opening lines and notes are stored locally and included in backups.

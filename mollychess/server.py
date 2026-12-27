@@ -182,6 +182,36 @@ def exploration_position(fen, moves):
     }
 
 
+def parse_study_lines(fen, text):
+    exploration_board(fen, [])
+    if not isinstance(text, str) or not text.strip() or len(text) > 30000:
+        raise ValueError("Enter one or more lines of moves, up to 30,000 characters.")
+    lines = []
+    for number, line in enumerate(text.splitlines(), 1):
+        if not line.strip():
+            continue
+        board = chess.Board(fen)
+        tokens = re.sub(r"\d+\.(?:\.\.)?", " ", line).split()
+        if not tokens or len(tokens) > 300:
+            raise ValueError(f"Line {number}: enter between 1 and 300 moves.")
+        moves = []
+        for token in tokens:
+            marked = token.endswith("!")
+            san = token[:-1] if marked else token
+            try:
+                move = board.parse_san(san)
+            except ValueError as exc:
+                raise ValueError(f"Line {number}: invalid or illegal move '{token}'.") from exc
+            if marked and not moves:
+                raise ValueError(f"Line {number}: the first move already earns a point; mark later moves only.")
+            moves.append({"uci": move.uci(), "san": board.san(move), "marked": marked})
+            board.push(move)
+        lines.append(moves)
+    if not lines or len(lines) > 100:
+        raise ValueError("Enter between 1 and 100 lines.")
+    return lines
+
+
 def import_puzzle(text, pgn_position):
     if not isinstance(text, str) or not text.strip() or len(text) > 30000:
         raise ValueError("Paste a FEN or one PGN of at most 30,000 characters.")
@@ -484,6 +514,10 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(body, dict):
                     raise ValueError("Invalid puzzle request.")
                 return self.send_json(200, import_puzzle(body.get("text"), body.get("pgnPosition")))
+            if self.path == "/api/study-lines":
+                if not isinstance(body, dict):
+                    raise ValueError("Invalid line request.")
+                return self.send_json(200, {"lines": parse_study_lines(body.get("fen"), body.get("text"))})
             if self.path == "/api/game-continuation":
                 if not isinstance(body, dict):
                     raise ValueError("Invalid game request.")

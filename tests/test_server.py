@@ -11,11 +11,20 @@ from unittest.mock import patch
 
 import chess
 import chess.engine
-from mollychess.server import Handler, analyse_game, default_data_path, exploration_position, game_continuation, game_replay, import_puzzle, main, review_candidate, score_details, stream_position
+from mollychess.server import Handler, analyse_game, default_data_path, exploration_position, game_continuation, game_replay, import_puzzle, main, parse_study_lines, review_candidate, score_details, stream_position
 
 
 class AnalysisTests(unittest.TestCase):
     pgn = '[White "A"]\n[Black "B"]\n[Result "1-0"]\n\n1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0'
+
+    def test_study_lines_validate_variations_and_marked_moves(self):
+        lines = parse_study_lines(chess.STARTING_FEN, "1. e4 e5! 2. Nf3!\n1. e4 c5 2. Nf3")
+        self.assertEqual([[move["uci"] for move in line] for line in lines],
+                         [["e2e4", "e7e5", "g1f3"], ["e2e4", "c7c5", "g1f3"]])
+        self.assertEqual([move["marked"] for move in lines[0]], [False, True, True])
+        for text in ("1. e4! e5", "1. e4 e6 2. Bh6", "1. e4 nonsense", "  "):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                parse_study_lines(chess.STARTING_FEN, text)
 
     def test_game_replay_contains_each_position_and_move(self):
         replay = game_replay(self.pgn)

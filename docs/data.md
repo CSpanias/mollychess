@@ -13,7 +13,7 @@ Records are local and unencrypted. Anyone who can access that directory or the l
 - **Export backup** downloads a JSON copy suitable for restoring the app state.
 - **Restore backup** replaces current app data after confirmation. It accepts a JSON backup.
 
-JSON backups include imported puzzle positions, cached recent games and PGNs, saved game reviews and notes, journal entries, and links between journal entries and reviewed positions.
+JSON backups include weekly plans, imported puzzle positions and solution lines, opening lines and notes, cached recent games and PGNs, saved game reviews and notes, journal entries, and links between journal entries and reviewed positions.
 
 Backup filenames include the local date (`DDMMYY`), the selected cycle, and its scored exercise ranges in the selected set. For example, `E00010008` means Easy exercises 1–8; `I` and `A` identify Intermediate and Advanced exercises, and `X` denotes numbers outside the book's ranges. Separate ranges are listed individually; very long lists end in `more`. A score of zero counts as scored. If none are scored, the name says `no-scored`. The filename describes the selected set and cycle only: **the backup still includes all sets and cycles**.
 

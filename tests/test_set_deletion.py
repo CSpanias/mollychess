@@ -117,6 +117,7 @@ class TrackerBrowserTests(unittest.TestCase):
             '[SetUp "1"]\n[FEN "7k/P7/8/8/8/8/8/7K w - - 0 1"]\n\n*')
         self.page.locator("#puzzle-import-form button").click()
         self.page.get_by_text("Position saved. Check the board and side to move.").wait_for()
+        self.assertTrue(self.page.locator("#puzzle-timer").is_visible())
         self.assertEqual(self.page.locator('[aria-label="Exercise 1 score"]').input_value(), "1")
         self.assertEqual(self.saved_data()["sets"][0]["puzzles"]["1"],
                          "7k/P7/8/8/8/8/8/7K w - - 0 1")
@@ -154,6 +155,109 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.wait_for_selector("#set-select option", state="attached")
         self.assertEqual(self.saved_data()["sets"][0]["puzzles"]["1"],
                          "7k/P7/8/8/8/8/8/7K w - - 0 1")
+
+    def test_focused_session_scores_saved_lines_and_saves_before_next(self):
+        start = chess.STARTING_FEN
+        training = self.data["sets"][0]
+        training["last"] = 2
+        training["puzzles"] = {"1": start, "2": start}
+        training["exercises"].extend({**exercise, "position": 2} for exercise in list(training["exercises"]))
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.locator("#home-workspace-button").click()
+        self.page.locator(".home-cta").click()
+        self.page.locator("#puzzle-board button").first.wait_for()
+        self.page.locator("#puzzle-solutions summary").click()
+        self.page.locator("#puzzle-lines").fill("1. e4 e5! 2. Nf3!\n1. e4 c5! 2. Nf3")
+        self.page.locator("#puzzle-checkmarks").fill("2")
+        self.page.locator("#puzzle-solutions-form button").click()
+        self.page.get_by_text("Solution lines saved for all cycles.").wait_for()
+        for expected, (source, target) in enumerate((("e2", "e4"), ("e7", "e5"), ("g1", "f3")), 1):
+            self.page.locator(f'#puzzle-board [data-square="{source}"]').click()
+            self.page.locator(f'#puzzle-board [data-square="{target}"]').click()
+            self.page.wait_for_function(
+                "(target) => document.querySelector('#puzzle-history').textContent.includes(target)",
+                arg={"e4": "e4", "e5": "e5", "f3": "Nf3"}[target])
+            self.assertEqual(self.page.locator("#puzzle-score").input_value(), str(expected))
+        self.assertEqual(self.page.locator("#puzzle-score").input_value(), "3")
+        self.assertEqual(self.page.locator("#puzzle-maximum").input_value(), "3")
+        self.page.locator("#puzzle-score").fill("2")
+        self.page.locator("#puzzle-save-next").click()
+        self.page.locator("#puzzle-title").get_by_text("Exercise 2", exact=True).wait_for()
+        self.assertEqual(self.saved_data()["sets"][0]["exercises"][0]["score"], 2)
+        self.assertEqual(self.saved_data()["sets"][0]["exercises"][0]["maximum"], 3)
+        self.assertEqual(len(self.saved_data()["sets"][0]["solutions"]["1"]["lines"]), 2)
+        self.page.locator("#puzzle-close").click()
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.assertEqual(self.saved_data()["sets"][0]["solutions"]["1"]["checkmarks"], 2)
+
+    def test_revealing_stops_automatic_scoring(self):
+        self.data["sets"][0]["puzzles"] = {"1": chess.STARTING_FEN}
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.locator(".open-puzzle").click()
+        self.page.locator("#puzzle-board button").first.wait_for()
+        self.page.locator("#puzzle-solutions summary").click()
+        self.page.locator("#puzzle-lines").fill("1. e4 e5!")
+        self.page.locator("#puzzle-checkmarks").fill("1")
+        self.page.locator("#puzzle-solutions-form button").click()
+        self.page.get_by_text("Solution lines saved for all cycles.").wait_for()
+        for square in ("e2", "e4"):
+            self.page.locator(f'#puzzle-board [data-square="{square}"]').click()
+        self.page.locator("#puzzle-score-feedback").get_by_text("Suggested score: 1", exact=False).wait_for()
+        self.page.locator("#puzzle-reveal").click()
+        for square in ("e7", "e5"):
+            self.page.locator(f'#puzzle-board [data-square="{square}"]').click()
+        self.page.locator("#puzzle-history").get_by_text("e5", exact=False).wait_for()
+        self.assertEqual(self.page.locator("#puzzle-score").input_value(), "1")
+
+    def test_opening_lines_notes_and_manual_practice(self):
+        self.page.locator("#openings-workspace-button").click()
+        self.page.locator("#opening-name").fill("Colle")
+        self.page.locator("#opening-create-form button").click()
+        self.page.get_by_text("Opening saved.", exact=True).wait_for()
+        self.page.locator("#opening-line-name").fill("Main line")
+        self.page.locator("#opening-line-moves").fill("1. d4 d5 2. Nf3")
+        self.page.locator("#opening-line-notes").fill("Control the centre\n\nDevelop")
+        self.page.locator("#opening-line-form button[type=submit]").click()
+        self.page.get_by_text("Opening line saved.", exact=True).wait_for()
+        self.page.locator('[data-opening-action="study"]').click()
+        self.page.locator("#opening-board-next").click()
+        self.page.get_by_text("Control the centre", exact=True).wait_for()
+        self.page.locator('[data-opening-action="practice"]').click()
+        self.page.locator("#opening-board-status").get_by_text("Your move.").wait_for()
+        for square in ("e2", "e4"):
+            self.page.locator(f'#opening-board [data-square="{square}"]').click()
+        self.page.get_by_text("That move is not in this saved line. Try again.").wait_for()
+        for square in ("d2", "d4"):
+            self.page.locator(f'#opening-board [data-square="{square}"]').click()
+        self.page.get_by_text("2 of 3 half-moves").wait_for()
+        for square in ("g1", "f3"):
+            self.page.locator(f'#opening-board [data-square="{square}"]').click()
+        self.page.get_by_text("End of line.").wait_for()
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.assertEqual(self.saved_data()["openings"][0]["lines"][0]["notes"], "Control the centre\n\nDevelop")
+        self.assertTrue(self.page.locator("#opening-list [data-opening-id]").is_visible())
+
+    def test_opening_practice_plays_first_move_for_black(self):
+        self.page.locator("#openings-workspace-button").click()
+        self.page.locator("#opening-name").fill("Black repertoire")
+        self.page.locator("#opening-color").select_option("black")
+        self.page.locator("#opening-create-form button").click()
+        self.page.get_by_text("Opening saved.", exact=True).wait_for()
+        self.page.locator("#opening-line-name").fill("Reply")
+        self.page.locator("#opening-line-moves").fill("1. e4 e5")
+        self.page.locator("#opening-line-form button[type=submit]").click()
+        self.page.get_by_text("Opening line saved.", exact=True).wait_for()
+        self.page.locator('[data-opening-action="practice"]').click()
+        self.page.get_by_text("1 of 2 half-moves").wait_for()
+        for square in ("e7", "e5"):
+            self.page.locator(f'#opening-board [data-square="{square}"]').click()
+        self.page.get_by_text("End of line.").wait_for()
 
     def test_puzzle_analysis_stops_timer_and_follows_engine_lines(self):
         fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
@@ -534,6 +638,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertTrue(self.page.locator("#cycle-stats").is_visible())
         self.assertFalse(self.page.locator(".intro").is_visible())
         self.assertTrue(self.page.locator("#backup-button").is_visible())
+        self.page.locator("#puzzle-close").click()
         self.page.locator(".timer-button").click()
         self.page.locator("#home-workspace-button").click()
         self.assertTrue(self.page.locator("#tracker-workspace").is_visible())
@@ -620,6 +725,30 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertLessEqual(stats["x"] + stats["width"], 390)
         self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"),
                              self.page.evaluate("document.documentElement.clientWidth"))
+
+    def test_weekly_plan_saves_and_protects_unsaved_edits(self):
+        self.page.locator("#home-workspace-button").click()
+        week = self.page.locator("#weekly-plan-form").get_attribute("data-week")
+        self.page.locator("#weekly-reviews-target").fill("3")
+        self.page.locator("#weekly-reviews-done").fill("2")
+        self.page.locator("#weekly-study-target").fill("5")
+        self.page.locator("#weekly-study-done").fill("1")
+        self.page.locator("#weekly-reviews-stretch").fill("5")
+        self.page.locator("#weekly-plan-form button").click()
+        self.page.get_by_text("Weekly plan saved.").wait_for()
+        self.assertEqual(self.saved_data()["weeklyPlans"][week], {
+            "reviewsDone": 2, "reviewsTarget": 3, "reviewsStretch": 5,
+            "studyDone": 1, "studyTarget": 5, "studyStretch": None,
+        })
+        self.page.reload()
+        self.assertEqual(self.page.locator("#weekly-reviews-done").input_value(), "2")
+        self.assertEqual(self.page.locator("#weekly-study-target").input_value(), "5")
+        self.assertEqual(self.page.locator("#weekly-reviews-stretch").input_value(), "5")
+        self.page.locator("#weekly-study-done").fill("2")
+        self.page.once("dialog", lambda dialog: dialog.dismiss())
+        self.page.locator("#tracker-workspace-button").click()
+        self.assertTrue(self.page.locator("#home-workspace").is_visible())
+        self.assertEqual(self.saved_data()["weeklyPlans"][week]["studyDone"], 1)
 
     def test_home_banner_is_compact_on_desktop_and_mobile(self):
         self.page.locator("#home-workspace-button").click()

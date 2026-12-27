@@ -108,6 +108,4 @@ Deleting a journal note also deletes its links and observations in game reviews,
 
 Open **Openings**, name an opening and choose the colour you play. Enter a line name and select **Start on board**, then play the moves for both sides. Each move is saved automatically. After a move, add an optional note in **Note for this move**; it saves automatically when you pause typing. Use **Back** and **Next move** to revisit moves and their notes. Playing a different move from an earlier position replaces the remaining moves and notes only after confirmation. You can also remove the current move and everything after it, with confirmation. Use **Edit** to continue an existing line.
 
-You can also expand **Import moves as text instead** to enter a line in standard chess notation, such as `1. d4 d5 2. Nf3 Nf6`. For text imports, enter optional move notes one row per half-move, leaving empty rows where no note is needed.
-
 Choose **Study** to step through the moves and see each move's note. Choose **Practice** to play your colour; the app plays the opponent's saved moves and asks you to retry if your move differs from that line. Practice compares against the selected saved line, not all valid chess moves. You can edit or delete lines and delete openings. No spaced-repetition scheduling is included. Opening lines and notes are stored locally and included in backups.

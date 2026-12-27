@@ -34,8 +34,6 @@ let analysing = false;
 let explorer = null;
 let puzzle = null;
 let openingId = "";
-let openingLineId = "";
-let openingDraft = "";
 let openingBoard = null;
 let openingNoteTimer = null;
 const legacyMotifCache = new WeakMap();
@@ -296,9 +294,6 @@ function dirtyJournal() {
 function canLeaveJournal() {
   return !dirtyJournal() || window.confirm("Discard unsaved journal changes?");
 }
-function openingFormValues() {
-  return JSON.stringify([$("#opening-line-name").value, $("#opening-line-moves").value, $("#opening-line-notes").value]);
-}
 function openingNotes(line) {
   return line.moveNotes || line.notes.split("\n");
 }
@@ -307,7 +302,7 @@ function dirtyOpeningNote() {
     $("#opening-move-note").value !== (openingNotes(openingBoard.line)[openingBoard.index - 1] || "");
 }
 function dirtyOpening() {
-  return !!$("#opening-name").value.trim() || (!!openingId && openingDraft !== openingFormValues()) ||
+  return !!$("#opening-name").value.trim() || (!!openingId && !!$("#opening-line-name").value) ||
     dirtyOpeningNote() || (!!openingBoard && openingBoard.mode === "edit" &&
       $("#opening-board-name").value !== openingBoard.line.name);
 }
@@ -1025,13 +1020,7 @@ function renderHome() {
   $("#weekly-training").textContent = `${set.name}, cycle ${cycleNo}: ${scheduled.filter((item) => item.score !== null).length} of ${scheduled.length} exercises dated this week scored. Dates can be planned or actual.`;
 }
 function resetOpeningLineForm() {
-  openingLineId = "";
   $("#opening-line-name").value = "";
-  $("#opening-line-moves").value = "";
-  $("#opening-line-notes").value = "";
-  $("#opening-line-heading").textContent = "Add a line";
-  $("#opening-line-cancel").hidden = true;
-  openingDraft = openingFormValues();
 }
 function renderOpenings() {
   const openings = state.openings || [];
@@ -1964,7 +1953,7 @@ function registerEvents() {
   $("#opening-create-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     if (analysing) return;
-    if (openingId && openingDraft !== openingFormValues() && !window.confirm("Discard unsaved line edits?")) return;
+    if (openingId && $("#opening-line-name").value && !window.confirm("Discard the unsaved line name?")) return;
     if (dirtyOpeningNote() && !(await saveOpeningNote())) return;
     if (openingBoard?.mode === "edit" && $("#opening-board-name").value !== openingBoard.line.name &&
         !window.confirm("Discard the unsaved line name?")) return;
@@ -2000,13 +1989,11 @@ function registerEvents() {
     } catch (error) { notify(error.message, true); }
     finally { analysing = false; setBusy(button, false); }
   });
-  $("#opening-line-start").addEventListener("click", async (event) => {
+  $("#opening-line-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
     if (analysing || !openingId) return;
-    const name = $("#opening-line-name").value.trim(), button = event.currentTarget;
+    const name = $("#opening-line-name").value.trim(), button = event.submitter || $("#opening-line-start");
     if (!name) { notify("Enter a line name before starting.", true); return; }
-    if ($("#opening-line-moves").value.trim() || $("#opening-line-notes").value.trim()) {
-      if (!window.confirm("Discard the unsaved text import and start on the board?")) return;
-    }
     if (dirtyOpeningNote() && !(await saveOpeningNote())) return;
     if (openingBoard?.mode === "edit" && $("#opening-board-name").value !== openingBoard.line.name &&
         !window.confirm("Discard the unsaved line name?")) return;
@@ -2021,38 +2008,6 @@ function registerEvents() {
       notify("Line created. Play moves on the board; each move saves automatically.");
     } catch (error) { notify(error.message, true); }
     finally { analysing = false; setBusy(button, false); }
-  });
-  $("#opening-line-form").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    if (analysing || !openingId) return;
-    if (dirtyOpeningNote() && !(await saveOpeningNote())) return;
-    if (openingBoard?.mode === "edit" && $("#opening-board-name").value !== openingBoard.line.name &&
-        !window.confirm("Discard the unsaved line name?")) return;
-    const button = event.submitter, name = $("#opening-line-name").value.trim();
-    const text = $("#opening-line-moves").value.trim(), notes = $("#opening-line-notes").value;
-    if (!name) { notify("Enter a line name.", true); return; }
-    try {
-      analysing = true; setBusy(button, true, "Saving…");
-      const response = await request("/api/study-lines", {fen: STARTING_FEN, text});
-      const {lines} = await response.json();
-      if (lines.length !== 1) throw new Error("Enter exactly one opening line.");
-      if (notes.split("\n").length > lines[0].length && notes.split("\n").slice(lines[0].length).some((note) => note.trim())) {
-        throw new Error("There are more move notes than moves in the line.");
-      }
-      const next = clone(state), opening = next.openings.find((item) => item.id === openingId);
-      const id = openingLineId || crypto.randomUUID();
-      const line = {id, name, text, notes, moves: lines[0]};
-      const index = opening.lines.findIndex((item) => item.id === id);
-      if (index >= 0) opening.lines[index] = line; else opening.lines.push(line);
-      await persist(next);
-      openingBoard = null; $("#opening-board-section").hidden = true;
-      resetOpeningLineForm(); renderOpenings(); notify("Opening line saved.");
-    } catch (error) { notify(error.message, true); }
-    finally { analysing = false; setBusy(button, false); }
-  });
-  $("#opening-line-cancel").addEventListener("click", () => {
-    if (!canLeaveOpening()) return;
-    resetOpeningLineForm();
   });
   $("#opening-lines-list").addEventListener("click", async (event) => {
     const button = event.target.closest("[data-opening-action]");

@@ -330,16 +330,9 @@
         <div class="card-heading"><h3 id="opening-title"></h3><button type="button" id="opening-delete" class="button secondary">Delete opening</button></div>
         <div id="opening-lines-list"></div>
         <form id="opening-line-form" class="stack">
-          <h3 id="opening-line-heading">Add a line</h3>
+          <h3>Add a line</h3>
           <label>Line name<input id="opening-line-name" maxlength="160" required></label>
-          <div><button type="button" id="opening-line-start" class="button primary">Start on board</button></div>
-          <details id="opening-text-import">
-            <summary>Import moves as text instead</summary>
-            <label>Moves<textarea id="opening-line-moves" rows="3" maxlength="30000" placeholder="1. d4 d5 2. Nf3 Nf6"></textarea></label>
-            <label>Move notes<textarea id="opening-line-notes" rows="4" maxlength="30000" placeholder="One note per half-move; leave a blank row to skip a move"></textarea></label>
-            <button type="submit" class="button secondary">Import line</button>
-          </details>
-          <button type="button" id="opening-line-cancel" class="button secondary" hidden>Cancel editing</button>
+          <div><button type="submit" id="opening-line-start" class="button primary">Start on board</button></div>
         </form>
         <section id="opening-board-section" class="position-explorer" hidden>
           <div class="card-heading"><h4 id="opening-board-title"></h4><button type="button" id="opening-board-close" class="button secondary">Close board</button></div>

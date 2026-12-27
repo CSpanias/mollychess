@@ -101,6 +101,10 @@ class TrackerBrowserTests(unittest.TestCase):
             self.page.locator("#analysis-menu > summary").click()
 
     def opening_action(self, action):
+        if self.page.locator("#opening-board-section").is_visible():
+            self.page.locator("#opening-board-close").click()
+        if self.page.locator("#opening-view").is_hidden():
+            self.page.locator('#opening-list [data-opening-action="open-opening"]').first.click()
         button = self.page.locator(f'[data-opening-action="{action}"]')
         button.locator("xpath=ancestor::details").locator("summary").click()
         button.click()
@@ -257,7 +261,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertTrue(self.page.locator("#opening-list").is_hidden())
         self.assertTrue(self.page.locator("#opening-detail-heading").is_hidden())
         self.assertEqual(self.page.locator("#opening-board-history").inner_text(), "Starting position")
-        self.assertEqual(self.page.locator("#opening-board-close").inner_text(), "Back to openings")
+        self.assertEqual(self.page.locator("#opening-board-close").inner_text(), "Back to lines")
         for square in ("e2", "e4"):
             self.page.locator(f'#opening-board [data-square="{square}"]').click()
         self.page.get_by_text("That move is not in this saved line. Try again.").wait_for()
@@ -277,8 +281,8 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.get_by_text("End of line.").wait_for()
         self.assertEqual(self.page.locator("#opening-board-history").inner_text(), "1. d4 d5 2. Nf3")
         self.page.locator("#opening-board-close").click()
-        self.assertTrue(self.page.locator("#opening-heading").is_visible())
-        self.assertTrue(self.page.locator("#opening-list").is_visible())
+        self.assertTrue(self.page.locator("#opening-view").is_visible())
+        self.assertTrue(self.page.locator("#opening-list").is_hidden())
         self.assertTrue(self.page.locator("#opening-board-section").is_hidden())
         self.assertTrue(self.page.get_by_label("Options for Main line").evaluate("(el) => document.activeElement === el"))
         self.page.reload()
@@ -325,6 +329,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.saved_data()["openings"][0]["lines"][0]["moves"], [])
         self.page.reload()
         self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.locator('#opening-list [data-opening-action="open-opening"]').first.click()
         self.assertTrue(self.page.locator('[data-opening-action="study"]').is_disabled())
         self.opening_action("edit")
         self.page.locator("#opening-board button").first.wait_for()
@@ -422,55 +427,76 @@ class TrackerBrowserTests(unittest.TestCase):
         history.get_by_text("1. d4 d5 2. Nf3 Nf6 3. e3", exact=True).wait_for()
         self.assertEqual(self.saved_data()["openings"][0]["lines"][0]["moves"], moves)
 
-    def test_opening_cards_show_lines_and_target_their_own_actions(self):
+    def test_opening_cards_show_counts_and_group_lines_by_moves(self):
+        def line(identifier, sans, source=None):
+            board = chess.Board()
+            moves = []
+            for san in sans:
+                move = board.parse_san(san)
+                moves.append({"uci": move.uci(), "san": san, "marked": False})
+                board.push(move)
+            return {"id": identifier, "name": identifier, "text": " ".join(sans),
+                    "notes": "", "moves": moves, **({"source": source} if source else {})}
         self.data["openings"] = [
             {"id": "white", "name": "Colle", "color": "white", "lines": [
-                {"id": "main", "name": "Main", "text": "d4", "notes": "",
-                 "moves": [{"uci": "d2d4", "san": "d4", "marked": False}]},
-                {"id": "empty", "name": "New variation", "text": "", "notes": "", "moves": []}]},
+                line("Main", ["d4", "d5", "Nf3", "Nf6"]),
+                line("Second", ["d4", "d5", "Nf3", "Nf6", "e3"]),
+                line("Other", ["d4", "d5", "Nf3", "Nc6"]),
+                line("Short", ["d4"]),
+                line("New variation", []),
+                line("Game", ["d4", "d5", "Nf3", "Nc6"], "game")]},
             {"id": "black", "name": "French", "color": "black", "lines": [
-                {"id": "reply", "name": "Reply", "text": "e4", "notes": "",
-                 "moves": [{"uci": "e2e4", "san": "e4", "marked": False}]}]},
+                line("Reply", ["e4"])]},
         ]
         write_json(Handler.data_path, self.data)
         self.page.reload()
         self.page.wait_for_selector("#set-select option", state="attached")
         self.page.locator("#openings-workspace-button").click()
-        white = self.page.locator('[data-opening-id="white"]')
-        black = self.page.locator('[data-opening-id="black"]')
-        self.assertEqual(white.locator(".opening-line-row strong").all_text_contents(), ["Main", "New variation"])
-        self.assertEqual(black.locator(".opening-line-row strong").all_text_contents(), ["Reply"])
-        self.assertTrue(white.locator('[data-line-id="empty"][data-opening-action="study"]').is_disabled())
+        white = self.page.locator('#opening-list [data-opening-id="white"]')
+        black = self.page.locator('#opening-list [data-opening-id="black"]')
+        self.assertIn("6 lines", white.inner_text())
+        self.assertIn("0 linked games", white.inner_text())
+        self.assertIn("1 line", black.inner_text())
+        self.assertEqual(self.page.locator("#opening-list .opening-line-row").count(), 0)
+        white.click(position={"x": 8, "y": 110})
+        view = self.page.locator("#opening-view")
+        self.assertTrue(self.page.locator("#opening-list").is_hidden())
+        groups = view.locator(".opening-group")
+        self.assertEqual(groups.locator("h4").all_text_contents(),
+                         ["2... Nf6", "2... Nc6", "Ends before this move", "No moves yet", "Lines"])
+        self.assertEqual(groups.nth(0).locator(".opening-line-row strong").all_text_contents(), ["Main", "Second"])
+        self.assertEqual(groups.nth(1).locator(".opening-line-row strong").all_text_contents(), ["Other"])
+        self.assertEqual(groups.nth(2).locator(".opening-line-row strong").all_text_contents(), ["Short"])
+        self.assertEqual(groups.nth(4).locator(".opening-line-row strong").all_text_contents(), ["Game"])
+        self.assertIn("From games", view.inner_text())
+        self.assertTrue(view.locator('[data-line-id="New variation"][data-opening-action="study"]').is_disabled())
 
-        white.locator('[data-opening-action="add-line"]').click()
+        view.locator('[data-opening-action="add-line"]').click()
         self.page.locator("#opening-line-name").fill("Unsaved")
-        black.get_by_label("Options for Reply").click()
         self.page.once("dialog", lambda dialog: dialog.dismiss())
-        black.locator('[data-opening-action="edit"]').click()
+        self.page.locator("#opening-line-cancel").click()
         self.assertEqual(self.page.locator("#opening-line-name").input_value(), "Unsaved")
-        self.assertTrue(self.page.locator("#opening-board-section").is_hidden())
         self.page.once("dialog", lambda dialog: dialog.accept())
-        black.locator('[data-opening-action="edit"]').click()
-        self.page.locator("#opening-board-title").get_by_text("Reply · Edit", exact=True).wait_for()
-        self.assertTrue(self.page.locator("#opening-line-form").is_hidden())
-
-        white.get_by_label("Options for Colle").click()
+        self.page.locator("#opening-line-cancel").click()
+        self.assertTrue(view.is_visible())
+        view.locator('[data-opening-action="back-to-openings"]').click()
+        black.get_by_label("Options for French").click()
         self.page.once("dialog", lambda dialog: dialog.accept())
-        white.locator('[data-opening-action="delete-opening"]').click()
+        black.locator('[data-opening-action="delete-opening"]').click()
         self.page.get_by_text("Opening deleted.", exact=True).wait_for()
-        self.assertEqual([opening["id"] for opening in self.saved_data()["openings"]], ["black"])
-        self.assertTrue(self.page.locator("#opening-board-section").is_visible())
-        black.get_by_label("Options for Reply").click()
+        self.assertEqual([opening["id"] for opening in self.saved_data()["openings"]], ["white"])
+        white.locator('[data-opening-action="open-opening"]').click()
+        view.get_by_label("Options for Other").click()
         self.page.keyboard.press("Escape")
-        self.assertFalse(black.locator(".opening-line-row details").evaluate("(menu) => menu.open"))
-        black.get_by_label("Options for Reply").click()
+        self.assertFalse(view.get_by_label("Options for Other").locator("xpath=..").evaluate("(menu) => menu.open"))
+        view.get_by_label("Options for Other").click()
         self.page.once("dialog", lambda dialog: dialog.accept())
-        black.locator('[data-opening-action="delete"]').click()
+        view.locator('[data-line-id="Other"][data-opening-action="delete"]').click()
         self.page.get_by_text("Opening line deleted.", exact=True).wait_for()
-        self.assertEqual(self.saved_data()["openings"][0]["lines"], [])
-        self.assertTrue(self.page.locator("#opening-board-section").is_hidden())
+        self.assertNotIn("Other", [item["id"] for item in self.saved_data()["openings"][0]["lines"]])
+        self.assertEqual(view.locator(".opening-group h4").all_text_contents(), ["Lines", "No moves yet", "Lines"])
 
-    def test_opening_cards_fit_line_names_and_wrap_when_needed(self):
+    def test_opening_detail_fits_line_names_and_wraps_when_needed(self):
         line_name = "2... Nf6 with 6... Bf5 (Reverse London)"
         self.data["openings"] = [
             {"id": "white", "name": "Colle", "color": "white", "lines": [
@@ -483,20 +509,18 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.reload()
         self.page.wait_for_selector("#set-select option", state="attached")
         self.page.locator("#openings-workspace-button").click()
-        card = self.page.locator('[data-opening-id="white"]')
-        short_card = self.page.locator('[data-opening-id="black"]')
-        name = card.locator(".opening-line-row strong")
+        card = self.page.locator('#opening-list [data-opening-id="white"]')
+        short_card = self.page.locator('#opening-list [data-opening-id="black"]')
+        self.assertEqual(card.bounding_box()["width"], short_card.bounding_box()["width"])
+        card.locator('[data-opening-action="open-opening"]').click()
+        view = self.page.locator("#opening-view")
+        name = view.locator(".opening-line-row strong")
         line_count = "(el) => { const range = document.createRange(); range.selectNodeContents(el); return range.getClientRects().length; }"
         self.assertEqual(name.evaluate(line_count), 1)
-        self.assertGreater(card.bounding_box()["width"], short_card.bounding_box()["width"])
-        self.assertLess(short_card.bounding_box()["width"], 300)
-        self.assertEqual(card.bounding_box()["y"], short_card.bounding_box()["y"])
-        self.assertGreater(self.page.locator('[data-opening-id="long"] .opening-line-row strong').evaluate(line_count), 1)
         self.page.set_viewport_size({"width": 320, "height": 800})
-        self.assertLessEqual(card.bounding_box()["width"], 320)
         self.assertGreater(name.evaluate(line_count), 1)
-        card.get_by_label(f"Options for {line_name}").click()
-        self.assertTrue(card.locator('[data-opening-action="edit"]').is_visible())
+        view.get_by_label(f"Options for {line_name}").click()
+        self.assertTrue(view.locator('[data-opening-action="edit"]').is_visible())
         self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), True)
 
     def test_puzzle_analysis_stops_timer_and_follows_engine_lines(self):
@@ -1248,22 +1272,27 @@ class TrackerBrowserTests(unittest.TestCase):
         with self.page.expect_download() as backup_event:
             self.page.locator("#backup-button").click()
         self.page.locator("#openings-workspace-button").click()
-        card = self.page.locator('[data-opening-id="colle"]')
-        card.locator(".opening-linked-reviews summary").click()
-        self.assertIn("Alice vs B · Main", card.locator(".opening-linked-reviews").inner_text())
-        card.locator("[data-opening-review]").click()
+        card = self.page.locator('#opening-list [data-opening-id="colle"]')
+        self.assertIn("1 linked game", card.inner_text())
+        card.locator('[data-opening-action="open-opening"]').click()
+        view = self.page.locator("#opening-view")
+        view.locator(".opening-linked-reviews summary").click()
+        self.assertIn("Alice vs B · Main", view.locator(".opening-linked-reviews").inner_text())
+        view.locator("[data-opening-review]").click()
         self.assertEqual(self.page.locator("#analysis-select").input_value(), "review")
         self.assertIn("Colle · Main", self.page.locator("#review-opening > summary").inner_text())
         self.page.locator("#openings-workspace-button").click()
-        card.get_by_label("Options for Main").click()
+        card.locator('[data-opening-action="open-opening"]').click()
+        view.get_by_label("Options for Main").click()
         messages = []
         self.page.once("dialog", lambda dialog: (messages.append(dialog.message), dialog.accept()))
-        card.locator('[data-opening-action="delete"]').click()
+        view.locator('[data-opening-action="delete"]').click()
         self.page.get_by_text("Opening line deleted.", exact=True).wait_for()
         self.assertIn("opening links will be kept", messages[0])
         self.assertEqual(self.saved_data()["gameReviews"][0]["openingLink"], {"openingId": "colle", "lineId": ""})
-        card.locator(".opening-linked-reviews summary").click()
-        self.assertIn("Alice vs B", card.locator(".opening-linked-reviews").inner_text())
+        view.locator(".opening-linked-reviews summary").click()
+        self.assertIn("Alice vs B", view.locator(".opening-linked-reviews").inner_text())
+        view.locator('[data-opening-action="back-to-openings"]').click()
         card.get_by_label("Options for Colle").click()
         self.page.once("dialog", lambda dialog: (messages.append(dialog.message), dialog.accept()))
         card.locator('[data-opening-action="delete-opening"]').click()
@@ -1281,8 +1310,9 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.get_by_text("Backup restored.", exact=True).wait_for()
         self.assertEqual(self.saved_data()["gameReviews"][0]["openingLink"], {"openingId": "colle", "lineId": "main"})
         self.page.locator("#openings-workspace-button").click()
-        card.locator(".opening-linked-reviews summary").click()
-        self.assertIn("Alice vs B · Main", card.locator(".opening-linked-reviews").inner_text())
+        card.locator('[data-opening-action="open-opening"]').click()
+        view.locator(".opening-linked-reviews summary").click()
+        self.assertIn("Alice vs B · Main", view.locator(".opening-linked-reviews").inner_text())
 
     def test_review_opening_link_can_be_changed_or_removed(self):
         review = game_review("review", "Alice")
@@ -1892,13 +1922,16 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertTrue(self.page.locator("[data-save-game-line]").is_disabled())
         self.assertIn("Best match: Main", self.page.locator("#game-replay-opening").inner_text())
         self.page.locator("#openings-workspace-button").click()
-        card = self.page.locator('[data-opening-id="opening"]')
-        self.assertIn("From games", card.inner_text())
-        self.assertIn("Played line", card.inner_text())
+        card = self.page.locator('#opening-list [data-opening-id="opening"]')
+        self.assertIn("2 lines", card.inner_text())
+        card.locator('[data-opening-action="open-opening"]').click()
+        view = self.page.locator("#opening-view")
+        self.assertIn("From games", view.inner_text())
+        self.assertIn("Played line", view.inner_text())
         self.page.reload()
         self.page.wait_for_selector("#set-select option", state="attached")
-        self.page.locator("#openings-workspace-button").click()
-        self.assertIn("Played line", card.inner_text())
+        card.locator('[data-opening-action="open-opening"]').click()
+        self.assertIn("Played line", view.inner_text())
         self.assertEqual(self.page.evaluate("(data) => { try { validateData(data); return 'valid'; } catch (e) { return e.message; } }",
                                             self.saved_data()), "valid")
         self.page.locator("#tracker-workspace-button").click()

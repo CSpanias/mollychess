@@ -337,12 +337,14 @@
         </details>
       </div>
       <div id="opening-list" class="opening-list"></div>
+      <section id="opening-view" hidden></section>
       <section id="opening-detail" class="card" hidden>
         <div id="opening-detail-heading" class="card-heading"><h3 id="opening-title"></h3></div>
         <form id="opening-line-form" class="stack" hidden>
           <h3>Add a line</h3>
           <label>Line name<input id="opening-line-name" maxlength="160" required></label>
-          <div><button type="submit" id="opening-line-start" class="button primary">Start on board</button></div>
+          <div><button type="submit" id="opening-line-start" class="button primary">Start on board</button>
+            <button type="button" id="opening-line-cancel" class="button secondary">Cancel</button></div>
         </form>
         <section id="opening-board-section" class="position-explorer" hidden>
           <div class="card-heading"><h4 id="opening-board-title"></h4><button type="button" id="opening-board-close" class="button secondary">Close board</button></div>

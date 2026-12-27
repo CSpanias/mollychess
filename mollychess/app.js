@@ -1190,17 +1190,30 @@ function renderHome() {
 function resetOpeningLineForm() {
   $("#opening-line-name").value = "";
 }
-function renderOpenings() {
-  const openings = state.openings || [];
-  const opening = openings.find((item) => item.id === openingId);
-  const practising = openingBoard?.mode === "practice";
-  if (!opening) openingId = "";
-  $("#opening-heading").hidden = practising;
-  $("#opening-list").hidden = practising;
-  $("#opening-detail-heading").hidden = practising;
-  $("#opening-list").innerHTML = openings.map((item) => {
-    const reviews = (state.gameReviews || []).filter((review) => review.openingLink?.openingId === item.id);
-    const renderLines = (lines) => lines.map((line) =>
+function openingLineGroups(lines) {
+  const entered = lines.filter((line) => line.moves.length);
+  let common = 0, split = false;
+  while (entered.length > 1) {
+    const moves = entered.flatMap((line) => line.moves[common] ? [line.moves[common].uci] : []);
+    if (moves.length < 2) break;
+    if (new Set(moves).size > 1) { split = true; break; }
+    common++;
+  }
+  const groups = new Map();
+  for (const line of lines) {
+    const move = line.moves[common];
+    const key = !line.moves.length ? "empty" : !split ? "all" : move?.uci || "ended";
+    const title = key === "empty" ? "No moves yet" : key === "all" ? "Lines" : key === "ended"
+      ? "Ends before this move" : `${Math.floor(common / 2) + 1}${common % 2 ? "..." : "."} ${move.san}`;
+    if (!groups.has(key)) groups.set(key, {title, lines: []});
+    groups.get(key).lines.push(line);
+  }
+  return [...groups.values()];
+}
+function renderOpeningLines(lines) {
+  if (!lines.length) return '<p class="subtle">No repertoire lines yet.</p>';
+  return `<div class="opening-groups">${openingLineGroups(lines).map((group) =>
+    `<section class="opening-group"><h4>${escapeHTML(group.title)}</h4>${group.lines.map((line) =>
       `<div class="opening-line-row"><strong>${escapeHTML(line.name)}</strong>
         <details class="opening-actions"><summary class="button secondary" aria-label="Options for ${escapeHTML(line.name)}">⋯</summary>
           <div class="opening-actions-panel">
@@ -1208,27 +1221,50 @@ function renderOpenings() {
             <button type="button" data-opening-action="practice" data-line-id="${escapeHTML(line.id)}"${line.moves.length ? "" : " disabled"}>Practice</button>
             <button type="button" data-opening-action="edit" data-line-id="${escapeHTML(line.id)}">Edit</button>
             <button type="button" data-opening-action="delete" data-line-id="${escapeHTML(line.id)}">Delete</button>
-          </div></details></div>`).join("");
-    const repertoire = item.lines.filter((line) => line.source !== "game");
-    const gameLines = item.lines.filter((line) => line.source === "game");
+          </div></details></div>`).join("")}</section>`).join("")}</div>`;
+}
+function renderOpenings() {
+  const openings = state.openings || [];
+  const opening = openings.find((item) => item.id === openingId);
+  const practising = openingBoard?.mode === "practice";
+  if (!opening) openingId = "";
+  const editing = !!opening && (!$("#opening-line-form").hidden || !$("#opening-board-section").hidden);
+  $("#opening-heading").hidden = !!opening || practising;
+  $("#opening-list").hidden = !!opening || practising;
+  $("#opening-view").hidden = !opening || editing;
+  $("#opening-detail-heading").hidden = practising;
+  $("#opening-list").innerHTML = openings.map((item) => {
+    const reviews = (state.gameReviews || []).filter((review) => review.openingLink?.openingId === item.id);
     return `<article class="card opening-card" data-opening-id="${escapeHTML(item.id)}">
-      <div class="card-heading"><div><h3>${escapeHTML(item.name)}</h3><p class="subtle">Play as ${escapeHTML(item.color)}</p></div>
+      <div class="card-heading"><button type="button" class="opening-card-open" data-opening-action="open-opening">
+        <strong>${escapeHTML(item.name)}</strong><span>Play as ${escapeHTML(item.color)}</span>
+        <span>${item.lines.length} ${item.lines.length === 1 ? "line" : "lines"} · ${reviews.length} linked ${reviews.length === 1 ? "game" : "games"}</span></button>
         <details class="opening-actions"><summary class="button secondary" aria-label="Options for ${escapeHTML(item.name)}">⋯</summary>
           <div class="opening-actions-panel"><button type="button" data-opening-action="delete-opening">Delete opening</button></div></details></div>
-      <div class="opening-card-lines">${gameLines.length ? "<h4>Repertoire</h4>" : ""}
-        ${renderLines(repertoire) || '<p class="subtle">No repertoire lines yet.</p>'}
-        ${gameLines.length ? `<h4>From games</h4>${renderLines(gameLines)}` : ""}</div>
-      ${reviews.length ? `<details class="opening-linked-reviews"><summary>Linked games (${reviews.length})</summary>
-        ${reviews.map((review) => {
-          const line = item.lines.find((entry) => entry.id === review.openingLink.lineId);
-          return `<button type="button" class="journal-history-button" data-opening-review="${escapeHTML(review.id)}">${escapeHTML(review.white)} vs ${escapeHTML(review.black)}${line ? ` · ${escapeHTML(line.name)}` : ""}</button>`;
-        }).join("")}</details>` : ""}
-      <button type="button" class="button secondary opening-add-line" data-opening-action="add-line">Add line</button>
     </article>`;
   }).join("") ||
     '<p class="subtle">No openings yet. Add one to start your repertoire.</p>';
-  $("#opening-detail").hidden = !opening || ($("#opening-line-form").hidden && $("#opening-board-section").hidden);
-  if (!opening) return;
+  $("#opening-detail").hidden = !editing;
+  if (!opening) {
+    $("#opening-view").replaceChildren();
+    delete $("#opening-view").dataset.openingId;
+    return;
+  }
+  const reviews = (state.gameReviews || []).filter((review) => review.openingLink?.openingId === opening.id);
+  const repertoire = opening.lines.filter((line) => line.source !== "game");
+  const gameLines = opening.lines.filter((line) => line.source === "game");
+  $("#opening-view").dataset.openingId = opening.id;
+  $("#opening-view").innerHTML = `<div class="opening-view-heading">
+    <div><button type="button" class="button secondary" data-opening-action="back-to-openings">← Openings</button>
+      <h2 tabindex="-1">${escapeHTML(opening.name)}</h2><p class="subtle">Play as ${escapeHTML(opening.color)}</p></div>
+    <button type="button" class="button primary" data-opening-action="add-line">Add line</button></div>
+    <section class="card opening-lines"><h3>Repertoire</h3>${renderOpeningLines(repertoire)}
+      ${gameLines.length ? `<h3>From games</h3>${renderOpeningLines(gameLines)}` : ""}
+      ${reviews.length ? `<details class="opening-linked-reviews"><summary>Linked games (${reviews.length})</summary>
+        ${reviews.map((review) => {
+          const line = opening.lines.find((entry) => entry.id === review.openingLink.lineId);
+          return `<button type="button" class="journal-history-button" data-opening-review="${escapeHTML(review.id)}">${escapeHTML(review.white)} vs ${escapeHTML(review.black)}${line ? ` · ${escapeHTML(line.name)}` : ""}</button>`;
+        }).join("")}</details>` : ""}</section>`;
   $("#opening-title").textContent = `${opening.name} · ${opening.color}`;
 }
 function renderOpeningBoard() {
@@ -1297,7 +1333,7 @@ function startOpeningBoard(line, mode, color) {
   $("#opening-detail").hidden = false;
   $("#opening-board-section").hidden = false;
   $("#opening-board-title").textContent = `${line.name} · ${{study: "Study", practice: "Practice", edit: "Edit"}[mode]}`;
-  $("#opening-board-close").textContent = mode === "practice" ? "Back to openings" : "Close board";
+  $("#opening-board-close").textContent = "Back to lines";
   $("#opening-board").replaceChildren();
   $("#opening-board-progress").hidden = mode !== "practice";
   $("#opening-board-progress").textContent = "";
@@ -1370,6 +1406,7 @@ function openWorkspace(id, position = null) {
   }
   if (!$("#openings-workspace").hidden) {
     if (!canLeaveOpening()) return false;
+    openingId = "";
     openingBoard = null;
     $("#opening-board-section").hidden = true;
     $("#opening-line-form").hidden = true;
@@ -2224,7 +2261,7 @@ function registerEvents() {
     } catch (error) { notify(error.message, true); }
     finally { analysing = false; setBusy(button, false); }
   });
-  $("#opening-list").addEventListener("click", async (event) => {
+  $("#openings-workspace").addEventListener("click", async (event) => {
     const reviewButton = event.target.closest("[data-opening-review]");
     if (reviewButton && !analysing) {
       const previous = selectedReviewId;
@@ -2237,6 +2274,18 @@ function registerEvents() {
     const opening = (state.openings || []).find((item) => item.id === button.closest("[data-opening-id]").dataset.openingId);
     if (!opening) return;
     const action = button.dataset.openingAction, line = opening.lines.find((item) => item.id === button.dataset.lineId);
+    if (action === "open-opening" || action === "back-to-openings") {
+      if (!canLeaveOpening()) return;
+      openingId = action === "open-opening" ? opening.id : "";
+      $("#opening-create-menu").open = false; $("#opening-name").value = "";
+      resetOpeningLineForm(); renderOpenings();
+      if (action === "open-opening") $("#opening-view h2")?.focus();
+      if (action === "back-to-openings") {
+        [...$("#opening-list").querySelectorAll('[data-opening-action="open-opening"]')]
+          .find((item) => item.closest("[data-opening-id]").dataset.openingId === opening.id)?.focus();
+      }
+      return;
+    }
     if (action === "delete-opening") {
       if (opening.id === openingId && !canLeaveOpening()) return;
       const linked = (state.gameReviews || []).filter((review) => review.openingLink?.openingId === opening.id).length;
@@ -2290,6 +2339,11 @@ function registerEvents() {
       if (action === "practice") $("#opening-board-close").focus({preventScroll: true});
     }
   });
+  $("#opening-line-cancel").addEventListener("click", () => {
+    if (analysing || !canLeaveOpening()) return;
+    resetOpeningLineForm(); $("#opening-line-form").hidden = true; renderOpenings();
+    $("#opening-view [data-opening-action='add-line']")?.focus();
+  });
   $("#opening-board-close").addEventListener("click", async () => {
     if (analysing || !(await saveOpeningNote())) return;
     if (openingBoard?.mode === "edit" && $("#opening-board-name").value !== openingBoard.line.name &&
@@ -2297,8 +2351,8 @@ function registerEvents() {
     const previous = openingBoard;
     openingBoard = null; $("#opening-board-section").hidden = true;
     renderOpenings();
-    if (previous?.mode === "practice") {
-      const action = [...$("#opening-list").querySelectorAll('[data-opening-action="practice"]')]
+    if (previous) {
+      const action = [...$("#opening-view").querySelectorAll(`[data-opening-action="${previous.mode}"]`)]
         .find((button) => button.dataset.lineId === previous.line.id &&
           button.closest("[data-opening-id]").dataset.openingId === openingId);
       action?.closest("details").querySelector("summary").focus();

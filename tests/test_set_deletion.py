@@ -12,7 +12,7 @@ try:
 except ImportError:
     sync_playwright = None
 
-from mollychess.server import Handler, read_data, write_json
+from mollychess.server import Handler, game_replay, read_data, write_json
 
 
 def training_set(identifier, start, scored=False):
@@ -41,6 +41,13 @@ def game_review(identifier, white):
                    "moveNumber": 1, "played": "e4", "best": "d4", "line": "1. d4",
                    "whyPlayed": "Saved note", "whyBetter": "", "takeaways": ""}],
     }
+
+
+def game_assessments(pgn):
+    return [{"ply": move["ply"], "fen": move["before"], "uci": move["uci"],
+             "played": move["san"], "best": move["san"], "line": move["san"],
+             "rating": "best", "loss": 0, "bestEvaluation": "+20", "playedEvaluation": "+20"}
+            for move in game_replay(pgn)["moves"]]
 
 
 @unittest.skipUnless(sync_playwright, "Playwright is required for browser tests")
@@ -1680,8 +1687,8 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.page.evaluate("document.activeElement.id"), "analysis-focus-title")
         self.assertEqual(self.page.evaluate("window.scrollY"), 0)
         self.assertLess(self.page.locator("#game-replay-board").bounding_box()["y"], 900)
-        self.assertEqual(self.page.locator("#game-replay-board .board-cell").count(), 64)
-        self.assertEqual(self.page.locator("#game-replay-board button").count(), 0)
+        self.page.wait_for_selector("#game-replay-board button[data-square]")
+        self.assertEqual(self.page.locator("#game-replay-board button[data-square]").count(), 64)
         self.assertEqual(self.page.locator(".game-move.key-move").count(), 3)
         self.assertEqual(self.page.locator(".game-move-flag").all_text_contents(), ["1", "2", "3"])
         self.assertGreater(self.page.locator("#game-replay-board").bounding_box()["width"], 400)
@@ -1745,11 +1752,127 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator("#game-replay-next").click()
         self.assertIn("1. e4", self.page.locator("#game-replay-current").inner_text())
 
+    def test_old_review_assessment_and_interactive_variation_preserve_notes(self):
+        review = game_review("review", "Alice")
+        review["openingLink"] = {"openingId": "opening", "lineId": ""}
+        self.data["openings"] = [{"id": "opening", "name": "Opening", "color": "white", "lines": []}]
+        self.data["gameReviews"] = [review]
+        assessments = game_assessments(review["pgn"])
+        self.page.route("**/api/analyse-game", lambda route: route.fulfill(json={
+            **review, "moves": [], "assessments": assessments, "depth": 16, "engine": "Test",
+        }))
+        self.page.route("**/api/analyse-game", lambda route: route.fulfill(
+            status=500, json={"error": "Engine unavailable"}), times=1)
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.locator("#analysis-workspace-button").click()
+        self.select_review("review")
+        self.page.locator("[data-assess-game]").click()
+        self.page.get_by_text("Engine unavailable", exact=True).wait_for()
+        self.assertEqual(self.saved_data()["gameReviews"][0], review)
+        self.page.locator("[data-assess-game]").click()
+        self.page.wait_for_selector(".move-rating")
+        self.assertEqual(self.page.locator(".move-rating").all_text_contents(), ["Best", "Best"])
+        saved = self.saved_data()["gameReviews"][0]
+        self.assertEqual(saved["moves"], review["moves"])
+        self.assertEqual(saved["openingLink"], review["openingLink"])
+        self.assertEqual(saved["assessments"], assessments)
+        self.page.locator('[data-game-index="1"]').click()
+        self.page.wait_for_function("document.querySelector('#game-replay-explore-status').textContent.includes('Black to move')")
+        self.page.locator('#game-replay-board [data-square="c7"]').click()
+        self.page.locator('#game-replay-board [data-square="c5"]').click()
+        self.page.get_by_text("Trying: c5", exact=True).wait_for()
+        self.assertIn("black pawn", self.page.locator('#game-replay-board [data-square="c5"]').get_attribute("aria-label"))
+        records = [{"index": 1, "depth": 16, "cp": 15, "mate": None, "line": "2. Nf3"},
+                   {"complete": True, "depth": 16}]
+        self.page.route("**/api/stream-position", lambda route: route.fulfill(
+            content_type="application/x-ndjson", body="".join(json.dumps(record) + "\n" for record in records)))
+        self.page.locator("[data-analyse-replay]").click()
+        self.page.wait_for_function("document.querySelector('#game-replay-explore-status').textContent.includes('2. Nf3')")
+        self.page.locator('[data-replay-variation="reset"]').click()
+        self.page.wait_for_function("document.querySelector('#game-replay-explore-status').textContent.includes('Black to move')")
+        self.assertIn("black pawn", self.page.locator('#game-replay-board [data-square="c7"]').get_attribute("aria-label"))
+        self.assertEqual(self.saved_data()["gameReviews"][0]["pgn"], review["pgn"])
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.locator("#analysis-workspace-button").click()
+        self.select_review("review")
+        self.page.wait_for_selector(".move-rating")
+        self.assertEqual(self.page.locator(".move-rating").count(), 2)
+
+    def test_game_line_matches_prefix_and_saves_explicit_cutoff(self):
+        review = game_review("review", "Alice")
+        review["pgn"] = "1. e4 e5 2. Nf3 Nc6 1-0"
+        review["openingLink"] = {"openingId": "opening", "lineId": ""}
+        review["assessments"] = game_assessments(review["pgn"])
+        board = chess.Board()
+        main = []
+        for san in ("e4", "e5", "Bc4"):
+            move = board.parse_san(san)
+            main.append({"uci": move.uci(), "san": san, "marked": False})
+            board.push(move)
+        self.data["openings"] = [{"id": "opening", "name": "Opening", "color": "white", "lines": [
+            {"id": "main", "name": "Main", "text": "e4 e5 Bc4", "notes": "", "moves": main}]}]
+        self.data["gameReviews"] = [review]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.locator("#analysis-workspace-button").click()
+        self.select_review("review")
+        self.page.locator('[data-game-index="2"]').click()
+        self.assertIn("Matches Main so far", self.page.locator("#game-replay-opening").inner_text())
+        self.assertEqual(self.page.locator("[data-save-game-line]").count(), 0)
+        self.page.locator('[data-game-index="3"]').click()
+        self.assertIn("differs", self.page.locator("#game-replay-opening").inner_text())
+        self.page.route("**/api/data", lambda route: route.fulfill(status=500, json={"error": "Storage unavailable"}), times=1)
+        self.page.once("dialog", lambda dialog: dialog.accept("Played line"))
+        self.page.locator("[data-save-game-line]").click()
+        self.page.get_by_text("Storage unavailable", exact=True).wait_for()
+        self.assertEqual(len(self.saved_data()["openings"][0]["lines"]), 1)
+        self.page.once("dialog", lambda dialog: dialog.accept("Played line"))
+        self.page.locator("[data-save-game-line]").click()
+        self.page.get_by_text("Game line saved under From games.", exact=True).wait_for()
+        lines = self.saved_data()["openings"][0]["lines"]
+        self.assertEqual(lines[0]["moves"], main)
+        self.assertEqual(lines[1]["source"], "game")
+        self.assertEqual([move["san"] for move in lines[1]["moves"]], ["e4", "e5", "Nf3"])
+        self.assertIn("already saved", self.page.locator("#game-replay-opening").inner_text())
+        self.page.locator("#openings-workspace-button").click()
+        card = self.page.locator('[data-opening-id="opening"]')
+        self.assertIn("From games", card.inner_text())
+        self.assertIn("Played line", card.inner_text())
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.locator("#openings-workspace-button").click()
+        self.assertIn("Played line", card.inner_text())
+        self.assertEqual(self.page.evaluate("(data) => { try { validateData(data); return 'valid'; } catch (e) { return e.message; } }",
+                                            self.saved_data()), "valid")
+        self.page.locator("#tracker-workspace-button").click()
+        with self.page.expect_download() as backup_event:
+            self.page.locator("#backup-button").click()
+        self.page.locator("#openings-workspace-button").click()
+        card.get_by_label("Options for Opening").click()
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        card.locator('[data-opening-action="delete-opening"]').click()
+        self.page.get_by_text("Opening deleted.", exact=True).wait_for()
+        self.page.locator("#tracker-workspace-button").click()
+        self.page.locator('[data-tab="data"]').click()
+        self.page.locator("#backup-file").set_input_files(backup_event.value.path())
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        self.page.locator("#restore-form button").click()
+        self.page.get_by_text("Backup restored.", exact=True).wait_for()
+        restored = self.saved_data()
+        self.assertEqual(restored["openings"][0]["lines"][1]["source"], "game")
+        self.assertEqual(restored["gameReviews"][0]["assessments"], review["assessments"])
+
     def test_replay_custom_black_start_and_unmatched_study_position(self):
         review = game_review("custom", "Alice")
         fen = "7k/8/8/8/8/8/P7/7K b - - 0 42"
         review.update(color="black", pgn=f'[SetUp "1"]\n[FEN "{fen}"]\n[Result "1-0"]\n\n42... Kg8 43. a4 1-0')
         review["moves"][0].update(ply=84, fen=fen, moveNumber=42, played="Kh7")
+        review["openingLink"] = {"openingId": "opening", "lineId": ""}
+        self.data["openings"] = [{"id": "opening", "name": "Opening", "color": "white", "lines": []}]
         self.data["gameReviews"] = [review]
         write_json(Handler.data_path, self.data)
         self.page.reload()
@@ -1757,11 +1880,14 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator("#analysis-workspace-button").click()
         self.select_review("custom")
         self.page.wait_for_selector("#game-replay-moves")
-        self.assertEqual(self.page.locator("#game-replay-board .board-cell").first.get_attribute("data-square"), "h1")
+        self.page.wait_for_selector("#game-replay-board button[data-square]")
+        self.assertEqual(self.page.locator("#game-replay-board [data-square]").first.get_attribute("data-square"), "h1")
         self.assertEqual(self.page.locator(".game-move.key-move").count(), 0)
         self.assertIn("could not be matched", self.page.locator(".game-review-highlights").inner_text())
         self.page.locator("#game-replay-next").click()
         self.assertIn("42... Kg8", self.page.locator("#game-replay-current").inner_text())
+        self.assertIn("custom starting position", self.page.locator("#game-replay-opening").inner_text())
+        self.assertEqual(self.page.locator("[data-save-game-line]").count(), 0)
         self.page.locator("#game-replay-next").click()
         self.assertIn("43. a4", self.page.locator("#game-replay-current").inner_text())
         self.open_study()
@@ -1829,6 +1955,7 @@ class TrackerBrowserTests(unittest.TestCase):
                        "bestEvaluation": "+50", "playedEvaluation": "+10", "loss": 40,
                        "whyPlayed": "", "whyBetter": ""}],
         }
+        response["assessments"] = game_assessments(response["pgn"])
         self.page.route("**/api/analyse-game", lambda route: route.fulfill(json=response))
         self.page.locator("#analysis-workspace-button").click()
         self.assertTrue(self.page.locator("#game-analysis").is_visible())
@@ -2077,7 +2204,8 @@ class TrackerBrowserTests(unittest.TestCase):
             payload = route.request.post_data_json
             requests.append(payload)
             response = game_review("ignored", "Alice")
-            response.update(pgn=payload["pgn"], color=payload["color"], moves=[])
+            response.update(pgn=payload["pgn"], color=payload["color"], moves=[],
+                            assessments=game_assessments(payload["pgn"]))
             route.fulfill(json=response)
 
         self.page.route("https://api.chess.com/pub/player/alice/games/**", chess)
@@ -2428,6 +2556,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.reload()
         self.page.wait_for_selector("#set-select option", state="attached")
         response = {**game_review("ignored", "A"), "moves": [], "depth": 18}
+        response["assessments"] = game_assessments(response["pgn"])
         requests = []
         def analyze(route):
             requests.append(route.request.post_data_json)

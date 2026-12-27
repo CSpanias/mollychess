@@ -31,6 +31,7 @@ let reviewPositionIndex = 0;
 let gameReplay = null;
 let gameReplayIndex = 0;
 let gameReplayController = null;
+let gameVariation = null;
 let analysing = false;
 let explorer = null;
 let puzzle = null;
@@ -194,6 +195,7 @@ function validateData(data) {
           typeof line.name !== "string" || !line.name.trim() || line.name.length > 160 ||
           typeof line.text !== "string" || line.text.length > 30000 ||
           typeof line.notes !== "string" || line.notes.length > 30000 ||
+          (line.source !== undefined && line.source !== "game") ||
           !Array.isArray(line.moves) || (line.moves.length > 0 && (!line.text.trim() || !validStudyLines([line.moves]))) ||
           (line.moves.length === 0 && line.text.trim()) ||
           (line.moveNotes !== undefined && (!Array.isArray(line.moveNotes) ||
@@ -213,6 +215,17 @@ function validateData(data) {
   if (data.gameReviews !== undefined && (!Array.isArray(data.gameReviews) ||
       data.gameReviews.some((review) => !review || typeof review.id !== "string" ||
         typeof review.pgn !== "string" || !["white", "black"].includes(review.color) ||
+        (review.assessmentDepth !== undefined && (!isInteger(review.assessmentDepth, 1) ||
+          review.assessmentDepth > MAX_EXPLORER_DEPTH)) ||
+        (review.assessmentEngine !== undefined && typeof review.assessmentEngine !== "string") ||
+        (review.assessments !== undefined && (!Array.isArray(review.assessments) ||
+          !review.assessments.length || review.assessments.length > 300 ||
+          review.assessments.some((assessment) => !assessment || !isInteger(assessment.ply, 1) ||
+            typeof assessment.fen !== "string" || typeof assessment.uci !== "string" ||
+            !/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(assessment.uci) ||
+            ["played", "best", "line", "bestEvaluation", "playedEvaluation"].some((key) => typeof assessment[key] !== "string") ||
+            !["best", "good", "inaccuracy", "mistake", "blunder", "allowed_mate", "missed_mate", "alternative"].includes(assessment.rating) ||
+            (assessment.loss !== null && !isInteger(assessment.loss))))) ||
         !Array.isArray(review.moves) || review.moves.some((move) =>
           !move || typeof move.fen !== "string" || typeof move.whyPlayed !== "string" ||
           typeof move.whyBetter !== "string" ||
@@ -834,6 +847,96 @@ async function fetchRecentGames(platform, user, progress) {
 function stopGameReplay() {
   gameReplayController?.abort();
   gameReplayController = null;
+  gameVariation?.controller?.abort();
+  gameVariation = null;
+}
+const assessmentLabel = (rating) => ({
+  best: "Best", good: "Good", inaccuracy: "Inaccuracy", mistake: "Mistake", blunder: "Blunder",
+  allowed_mate: "Allowed mate", missed_mate: "Missed mate", alternative: "Alternative",
+})[rating];
+function replayScore(value) {
+  if (/^[+-]?\d+$/.test(value)) {
+    const pawns = Number(value) / 100;
+    return `${pawns >= 0 ? "+" : ""}${pawns.toFixed(2)}`;
+  }
+  return value.replace("#", "M");
+}
+function replayAssessment(move) {
+  return selectedReview().assessments?.find((item) =>
+    item.ply === move.ply && item.fen === move.before && item.uci === move.uci);
+}
+function replayOpeningStatus() {
+  const opening = (state.openings || []).find((item) => item.id === selectedReview().openingLink?.openingId);
+  if (!opening) return "";
+  if (gameReplay.initialFen !== STARTING_FEN) return "Opening matching is unavailable for games with a custom starting position.";
+  if (!gameReplayIndex) return "Select a game move to compare it with your repertoire.";
+  const played = gameReplay.moves.slice(0, gameReplayIndex);
+  const repertoire = opening.lines.filter((line) => line.source !== "game" && line.moves.length);
+  const matches = repertoire.filter((line) =>
+    played.every((move, index) => line.moves[index]?.uci === move.uci));
+  const duplicate = opening.lines.some((line) => line.moves.length === played.length &&
+    played.every((move, index) => line.moves[index].uci === move.uci));
+  if (matches.length) return `Matches ${matches.map((line) => escapeHTML(line.name)).join(", ")}${matches.some((line) => line.moves.length > played.length) ? " so far" : ""}.`;
+  return `${repertoire.length ? "This game differs from your saved repertoire." : "No repertoire lines to compare."} ${
+    duplicate ? "This game line is already saved." : '<button type="button" class="button secondary" data-save-game-line>Save through this move</button>'}`;
+}
+async function loadReplayPosition(history = []) {
+  const previous = gameVariation;
+  previous?.controller?.abort();
+  const rootFen = gameReplayIndex ? gameReplay.moves[gameReplayIndex - 1].fen : gameReplay.initialFen;
+  const current = {rootFen, history, selected: "", position: null, controller: new AbortController()};
+  gameVariation = current;
+  const board = $("#game-replay-board"), status = $("#game-replay-explore-status");
+  board.innerHTML = explorerBoard({fen: history.at(-1)?.fen || history.at(-2)?.fen || rootFen, moves: []}, selectedReview().color, "", "", true);
+  status.textContent = "Loading position…";
+  $("#game-replay-analyse-position").disabled = true;
+  $("#game-replay-variation-controls").hidden = !history.length;
+  $("#game-replay-variation").textContent = history.length ? `Trying: ${history.map((item) => item.san).join(" ")}` : "";
+  try {
+    const response = await request("/api/explore-position", {fen: rootFen, moves: history.map((item) => item.uci)}, current.controller.signal);
+    const position = await response.json();
+    if (gameVariation !== current || current.controller.signal.aborted) return;
+    current.position = position;
+    if (history.length) {
+      if (!history.at(-1).san) history.at(-1).san = position.san;
+      history.at(-1).fen = position.fen;
+    }
+    $("#game-replay-variation").textContent = history.length ? `Trying: ${history.map((item) => item.san).join(" ")}` : "";
+    board.innerHTML = explorerBoard(position, selectedReview().color, "", "");
+    status.textContent = position.result ? `Game over: ${position.result}` : `${position.turn} to move. Select a piece to try a move.`;
+    $("#game-replay-analyse-position").disabled = !!position.result;
+  } catch (error) {
+    if (error.name !== "AbortError" && gameVariation === current) status.textContent = `Could not load position: ${error.message}`;
+  }
+}
+async function analyseReplayPosition() {
+  const current = gameVariation;
+  if (!current?.position || current.position.result) return;
+  current.controller.abort();
+  const controller = new AbortController();
+  current.controller = controller;
+  const status = $("#game-replay-explore-status"), button = $("#game-replay-analyse-position");
+  button.disabled = true;
+  status.textContent = "Stockfish is analysing…";
+  let complete = false, top = null;
+  try {
+    await readEngineStream({fen: current.rootFen, moves: current.history.map((item) => item.uci),
+      depth: state.analysisSettings?.explorerDepth ?? DEFAULT_EXPLORER_DEPTH}, controller.signal, (info) => {
+      if (gameVariation !== current) return false;
+      if (info.complete) { complete = true; return; }
+      if (info.index === 1) {
+        top = info;
+        status.textContent = `${evaluationLabel(info, selectedReview().color)} · ${info.line} (depth ${info.depth})`;
+      }
+    });
+    if (!controller.signal.aborted && (!complete || !top)) throw new Error("Engine analysis ended without a top choice.");
+  } catch (error) {
+    if (error.name !== "AbortError" && gameVariation === current && !controller.signal.aborted) {
+      status.textContent = `Analysis failed: ${error.message}`;
+    }
+  } finally {
+    if (gameVariation === current && current.controller === controller) button.disabled = false;
+  }
 }
 function replayStudyIndexes() {
   if (!gameReplay) return [];
@@ -842,14 +945,17 @@ function replayStudyIndexes() {
 }
 function renderGameReplaySelection() {
   const review = selectedReview(), move = gameReplay.moves[gameReplayIndex - 1];
-  const fen = move ? move.fen : gameReplay.initialFen;
-  $("#game-replay-board").innerHTML = explorerBoard({fen, moves: []}, review.color, "", "", true);
   $("#game-replay-current").textContent = move
     ? `After ${move.moveNumber}${move.color === "black" ? "..." : "."} ${move.san}${gameReplayIndex === gameReplay.moves.length ? ` · ${review.result}` : ""}`
     : "Starting position";
   const studyIndex = replayStudyIndexes().indexOf(gameReplayIndex - 1);
   $("#game-replay-selected-study").innerHTML = move && studyIndex >= 0
     ? `<button type="button" class="button secondary" data-open-study="${studyIndex}">Study this position</button>` : "";
+  const assessment = move && replayAssessment(move);
+  $("#game-replay-assessment").textContent = assessment
+    ? `${assessmentLabel(assessment.rating)} · Played ${assessment.played} (${replayScore(assessment.playedEvaluation)}), engine suggests ${assessment.best} (${replayScore(assessment.bestEvaluation)}). ${assessment.line} Scores are from the moving side's perspective.`
+    : move && review.assessments ? "Assessment unavailable for this move." : "";
+  $("#game-replay-opening").innerHTML = replayOpeningStatus();
   for (const button of $("#game-replay-moves").querySelectorAll("[data-game-index]")) {
     const active = Number(button.dataset.gameIndex) === gameReplayIndex;
     button.classList.toggle("active", active);
@@ -859,6 +965,7 @@ function renderGameReplaySelection() {
   $("#game-replay-previous").disabled = gameReplayIndex === 0;
   $("#game-replay-next").disabled = gameReplayIndex === gameReplay.moves.length;
   $("#game-replay-last").disabled = gameReplayIndex === gameReplay.moves.length;
+  loadReplayPosition();
 }
 function renderGameReplayContent() {
   const review = selectedReview(), indexes = replayStudyIndexes();
@@ -871,8 +978,9 @@ function renderGameReplayContent() {
       rows.push(row);
     }
     const study = flags.get(index);
+    const assessment = replayAssessment(move);
     const label = `${move.moveNumber}${move.color === "black" ? "..." : "."} ${move.san}`;
-    row[move.color] = `<button type="button" class="game-move${study === undefined ? "" : " key-move"}" data-game-index="${index + 1}" aria-label="${escapeHTML(label)}${study === undefined ? "" : `, study position ${study + 1}`}">${escapeHTML(move.san)}${study === undefined ? "" : `<span class="game-move-flag">${study + 1}</span>`}</button>`;
+    row[move.color] = `<button type="button" class="game-move${study === undefined ? "" : " key-move"}" data-game-index="${index + 1}" aria-label="${escapeHTML(label)}${assessment ? `, ${assessmentLabel(assessment.rating)}` : ""}${study === undefined ? "" : `, study position ${study + 1}`}">${escapeHTML(move.san)}${assessment ? `<small class="move-rating rating-${assessment.rating}">${assessmentLabel(assessment.rating)}</small>` : ""}${study === undefined ? "" : `<span class="game-move-flag">${study + 1}</span>`}</button>`;
   }
   const highlights = reviewDraft.map((study, index) =>
     `<button type="button" class="study-position-button" data-open-study="${index}"><span>${index + 1}</span> ${escapeHTML(study.moveNumber)}${review.color === "black" ? "..." : "."} ${escapeHTML(study.played)}</button>`).join("");
@@ -887,12 +995,19 @@ function renderGameReplayContent() {
         <span id="game-replay-current" role="status"></span>
         <button type="button" class="button secondary" id="game-replay-next" data-game-navigation="next" aria-label="Next move">▶</button>
         <button type="button" class="button secondary" id="game-replay-last" data-game-navigation="last" aria-label="Final position">▶|</button>
-      </div><div id="game-replay-selected-study"></div></div>
+      </div><div id="game-replay-selected-study"></div>
+      <p id="game-replay-variation"></p><div id="game-replay-variation-controls" class="explorer-controls" hidden>
+        <button type="button" class="button secondary" data-replay-variation="back">Back in variation</button>
+        <button type="button" class="button secondary" data-replay-variation="reset">Return to game</button></div>
+      <p id="game-replay-explore-status" role="status"></p>
+      <button type="button" class="button secondary" id="game-replay-analyse-position" data-analyse-replay disabled>Analyse position</button></div>
     <div class="game-replay-panel"><div class="game-replay-panel-heading"><h4>Game moves</h4><span class="subtle">${escapeHTML(review.result)}</span></div>
-      <p class="hint">Your selected study positions are marked in the move list.</p>
+      <p class="hint">Ratings are MollyChess engine estimates for both players, not Chess.com classifications.${review.assessments ? ` ${escapeHTML(review.assessmentEngine || review.engine)}, depth ${escapeHTML(review.assessmentDepth ?? review.depth)}.` : ""}</p>
+      ${review.assessments ? '<details><summary>Analysis options</summary><p class="hint">Reanalysis keeps your existing study positions, notes and links.</p><button type="button" class="button secondary" data-assess-game>Reanalyse all moves</button></details>' : '<p class="hint">This older review has no full-game assessments. Your notes and links will be kept.</p><button type="button" class="button secondary" data-assess-game>Analyse all moves</button>'}
       <div class="game-replay-moves" id="game-replay-moves" role="region" aria-label="Game moves" tabindex="0">
         ${rows.map((row) => `<div class="game-move-row"><span>${row.number}.</span><div>${row.white}</div><div>${row.black}</div></div>`).join("")}
       </div>
+      <p id="game-replay-assessment" role="status"></p><p id="game-replay-opening"></p>
       <div class="game-review-highlights"><h4>Study positions</h4>
         ${highlights ? `<p class="hint">Up to three engine-estimated evaluation drops, ranked for review.</p><div class="study-position-list">${highlights}</div>` :
           `<p class="subtle">No significant evaluation drops found at depth ${escapeHTML(review.depth)}. This is an estimate, not proof of perfect play.</p>`}
@@ -1065,19 +1180,24 @@ function renderOpenings() {
   $("#opening-detail-heading").hidden = practising;
   $("#opening-list").innerHTML = openings.map((item) => {
     const reviews = (state.gameReviews || []).filter((review) => review.openingLink?.openingId === item.id);
+    const renderLines = (lines) => lines.map((line) =>
+      `<div class="opening-line-row"><strong>${escapeHTML(line.name)}</strong>
+        <details class="opening-actions"><summary class="button secondary" aria-label="Options for ${escapeHTML(line.name)}">⋯</summary>
+          <div class="opening-actions-panel">
+            <button type="button" data-opening-action="study" data-line-id="${escapeHTML(line.id)}"${line.moves.length ? "" : " disabled"}>Study</button>
+            <button type="button" data-opening-action="practice" data-line-id="${escapeHTML(line.id)}"${line.moves.length ? "" : " disabled"}>Practice</button>
+            <button type="button" data-opening-action="edit" data-line-id="${escapeHTML(line.id)}">Edit</button>
+            <button type="button" data-opening-action="delete" data-line-id="${escapeHTML(line.id)}">Delete</button>
+          </div></details></div>`).join("");
+    const repertoire = item.lines.filter((line) => line.source !== "game");
+    const gameLines = item.lines.filter((line) => line.source === "game");
     return `<article class="card opening-card" data-opening-id="${escapeHTML(item.id)}">
       <div class="card-heading"><div><h3>${escapeHTML(item.name)}</h3><p class="subtle">Play as ${escapeHTML(item.color)}</p></div>
         <details class="opening-actions"><summary class="button secondary" aria-label="Options for ${escapeHTML(item.name)}">⋯</summary>
           <div class="opening-actions-panel"><button type="button" data-opening-action="delete-opening">Delete opening</button></div></details></div>
-      <div class="opening-card-lines">${item.lines.map((line) =>
-        `<div class="opening-line-row"><strong>${escapeHTML(line.name)}</strong>
-          <details class="opening-actions"><summary class="button secondary" aria-label="Options for ${escapeHTML(line.name)}">⋯</summary>
-            <div class="opening-actions-panel">
-              <button type="button" data-opening-action="study" data-line-id="${escapeHTML(line.id)}"${line.moves.length ? "" : " disabled"}>Study</button>
-              <button type="button" data-opening-action="practice" data-line-id="${escapeHTML(line.id)}"${line.moves.length ? "" : " disabled"}>Practice</button>
-              <button type="button" data-opening-action="edit" data-line-id="${escapeHTML(line.id)}">Edit</button>
-              <button type="button" data-opening-action="delete" data-line-id="${escapeHTML(line.id)}">Delete</button>
-            </div></details></div>`).join("") || '<p class="subtle">No lines yet.</p>'}</div>
+      <div class="opening-card-lines">${gameLines.length ? "<h4>Repertoire</h4>" : ""}
+        ${renderLines(repertoire) || '<p class="subtle">No repertoire lines yet.</p>'}
+        ${gameLines.length ? `<h4>From games</h4>${renderLines(gameLines)}` : ""}</div>
       ${reviews.length ? `<details class="opening-linked-reviews"><summary>Linked games (${reviews.length})</summary>
         ${reviews.map((review) => {
           const line = item.lines.find((entry) => entry.id === review.openingLink.lineId);
@@ -1969,17 +2089,19 @@ function exportFilename(kind, extension) {
   return `mollychess-${kind}-${stamp}-${parts.join("-") || "no-scored"}-C${cycleNo}.${extension}`;
 }
 
-async function analyseSelectedGame(pgn, color, button, sourceGame = null) {
+async function analyseSelectedGame(pgn, color, button, sourceGame = null, existingReviewId = "") {
   if (analysing || !canLeaveReview()) return;
   closeExplorer();
+  gameVariation?.controller?.abort();
   analysing = true;
   $("#delete-review").disabled = true;
-  $("#analysis-status").textContent = "Analysing locally. Please keep this page open.";
+  $("#analysis-status").textContent = "Analysing both players locally. This may take several minutes. Please keep this page open.";
   $("#home-workspace-button").disabled = true; $("#analysis-workspace-button").disabled = true; $("#tracker-workspace-button").disabled = true; $("#journal-workspace-button").disabled = true; $("#openings-workspace-button").disabled = true; $("#settings-workspace-button").disabled = true;
   $("#analysis-select").disabled = true;
   $("#recent-games-form").inert = true;
   $("#recent-game-rows").inert = true;
   $("#review-opening-form").inert = true;
+  $("#analysis-review").inert = true;
   const save = $("#save-review"); if (save) save.disabled = true;
   button.dataset.label = button.textContent;
   setBusy(button, true, "Analysing…");
@@ -1988,9 +2110,25 @@ async function analyseSelectedGame(pgn, color, button, sourceGame = null) {
       pgn, color, depth: state.analysisSettings?.explorerDepth ?? DEFAULT_EXPLORER_DEPTH,
     });
     const result = await response.json();
+    if (!Array.isArray(result.assessments) || !result.assessments.length ||
+        (existingReviewId && (!gameReplay || result.assessments.length !== gameReplay.moves.length ||
+          result.assessments.some((assessment, index) => assessment.ply !== gameReplay.moves[index].ply ||
+            assessment.fen !== gameReplay.moves[index].before || assessment.uci !== gameReplay.moves[index].uci)))) {
+      throw new Error("The engine did not return complete game assessments.");
+    }
     const next = clone(state);
-    const review = {...result, id: crypto.randomUUID(), ...(sourceGame ? {sourceGame} : {})};
-    (next.gameReviews ||= []).unshift(review);
+    let review;
+    if (existingReviewId) {
+      review = next.gameReviews.find((item) => item.id === existingReviewId);
+      if (!review) throw new Error("The saved review no longer exists.");
+      review.assessments = result.assessments;
+      review.assessmentDepth = result.depth;
+      review.assessmentEngine = result.engine;
+    } else {
+      review = {...result, id: crypto.randomUUID(), ...(sourceGame ? {sourceGame} : {})};
+      (next.gameReviews ||= []).unshift(review);
+    }
+    validateData(next);
     await persist(next);
     selectedReviewId = review.id; renderReviews(); focusAnalysisReview();
     $("#analysis-status").textContent = "Analysis complete and saved.";
@@ -2003,6 +2141,7 @@ async function analyseSelectedGame(pgn, color, button, sourceGame = null) {
     $("#recent-games-form").inert = false;
     $("#recent-game-rows").inert = false;
     $("#review-opening-form").inert = false;
+    $("#analysis-review").inert = false;
     $("#delete-review").disabled = !selectedReview();
     $("#home-workspace-button").disabled = false; $("#analysis-workspace-button").disabled = false; $("#tracker-workspace-button").disabled = false; $("#journal-workspace-button").disabled = false; $("#openings-workspace-button").disabled = false; $("#settings-workspace-button").disabled = false;
     $("#analysis-select").disabled = false;
@@ -2440,7 +2579,9 @@ function registerEvents() {
       if (reviewOpeningDraft) review.openingLink = clone(reviewOpeningDraft);
       else delete review.openingLink;
       await persist(next);
-      renderReviewOpening(); notify("Opening link saved.");
+      renderReviewOpening();
+      if (gameReplay && $("#game-replay-board")) renderGameReplaySelection();
+      notify("Opening link saved.");
     } catch (error) { notify(error.message, true); }
     finally { analysing = false; form.inert = false; setBusy(button, false); }
   });
@@ -2592,6 +2733,65 @@ function registerEvents() {
   });
   $("#analysis-review").addEventListener("click", async (event) => {
     if (analysing) return;
+    if (event.target.closest("[data-assess-game]")) {
+      const review = selectedReview();
+      await analyseSelectedGame(review.pgn, review.color, event.target.closest("[data-assess-game]"), null, review.id);
+      return;
+    }
+    if (event.target.closest("[data-save-game-line]") && gameReplay) {
+      const opening = (state.openings || []).find((item) => item.id === selectedReview().openingLink?.openingId);
+      if (!opening || gameReplay.initialFen !== STARTING_FEN || !gameReplayIndex) return;
+      const moves = gameReplay.moves.slice(0, gameReplayIndex);
+      if (opening.lines.some((line) => line.moves.length === moves.length &&
+          moves.every((move, index) => line.moves[index].uci === move.uci))) {
+        notify("This game line is already saved.", true); return;
+      }
+      const last = moves.at(-1), label = `${last.moveNumber}${last.color === "black" ? "..." : "."} ${last.san}`;
+      const name = window.prompt(`Name this game line through ${label}:`, `${selectedReview().white} vs ${selectedReview().black}`);
+      if (name === null) return;
+      if (!name.trim() || name.trim().length > 160) { notify("Enter a line name of at most 160 characters.", true); return; }
+      try {
+        analysing = true;
+        const next = clone(state), target = next.openings.find((item) => item.id === opening.id);
+        const lineMoves = moves.map((move) => ({uci: move.uci, san: move.san, marked: false}));
+        target.lines.push({id: crypto.randomUUID(), name: name.trim(), source: "game",
+          text: lineMoves.map((move) => move.san).join(" "), notes: "", moves: lineMoves});
+        await persist(next);
+        renderGameReplaySelection();
+        notify("Game line saved under From games.");
+      } catch (error) { notify(error.message, true); }
+      finally { analysing = false; }
+      return;
+    }
+    if (event.target.closest("[data-analyse-replay]")) {
+      await analyseReplayPosition();
+      return;
+    }
+    const variationAction = event.target.closest("[data-replay-variation]")?.dataset.replayVariation;
+    if (variationAction && gameVariation) {
+      loadReplayPosition(variationAction === "back" ? gameVariation.history.slice(0, -1) : []);
+      return;
+    }
+    const replaySquare = event.target.closest("#game-replay-board [data-square]")?.dataset.square;
+    if (replaySquare && gameVariation?.position) {
+      const current = gameVariation;
+      const candidates = current.position.moves.filter((move) => move.slice(0, 4) === current.selected + replaySquare);
+      if (candidates.length) {
+        let move = candidates[0];
+        if (candidates.length > 1) {
+          const promotion = window.prompt("Promote to queen, rook, bishop, or knight (q, r, b, n):", "q");
+          if (promotion === null) return;
+          move = candidates.find((candidate) => candidate[4] === promotion.trim().toLowerCase());
+          if (!move) { $("#game-replay-explore-status").textContent = "Choose q, r, b, or n for promotion."; return; }
+        }
+        loadReplayPosition([...current.history, {uci: move, san: ""}]);
+      } else {
+        current.selected = current.position.moves.some((move) => move.startsWith(replaySquare)) ? replaySquare : "";
+        $("#game-replay-board").innerHTML = explorerBoard(current.position, selectedReview().color, current.selected, "");
+        $(`#game-replay-board [data-square="${replaySquare}"]`).focus();
+      }
+      return;
+    }
     const gameIndex = event.target.closest("[data-game-index]");
     if (gameIndex && gameReplay) {
       gameReplayIndex = Number(gameIndex.dataset.gameIndex);

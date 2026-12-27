@@ -43,6 +43,19 @@ def review_candidate(best_score, played_score):
     return None
 
 
+def move_assessment(move, best_move, best_score, played_score):
+    if move == best_move:
+        return "best", None if best_score.is_mate() else 0
+    if not best_score.is_mate() and not played_score.is_mate():
+        loss = max(0, best_score.score() - played_score.score())
+        return ("good" if loss < 50 else "inaccuracy" if loss < 100 else
+                "mistake" if loss < 200 else "blunder"), loss
+    candidate = review_candidate(best_score, played_score)
+    if candidate and candidate[2] in ("allowed_mate", "missed_mate"):
+        return candidate[2], None
+    return "alternative", None
+
+
 def has_unrecognised_pgn_text(pgn):
     text = re.sub(r"(?m)^\s*\[[^\n]*\]\s*$|^\s*%[^\n]*|;[^\n]*|\{[^}]*\}", " ", pgn)
     text = re.sub(r"\d+\.(?:\.\.)?|\.\.\.|e\.p\.", " ", text)
@@ -84,6 +97,7 @@ def analyse_game(pgn, color, engine_path, depth=EXPLORER_DEPTH):
     if not engine_path:
         raise ValueError("Stockfish was not found. Install Stockfish and add it to PATH, or start the app with --engine PATH.")
     candidates = []
+    assessments = []
     player_moves = 0
     try:
         engine = chess.engine.SimpleEngine.popen_uci(engine_path, timeout=15)
@@ -93,19 +107,28 @@ def analyse_game(pgn, color, engine_path, depth=EXPLORER_DEPTH):
         engine_name = engine.id.get("name", "UCI engine")
         board = game.board()
         for move in moves:
-            if board.turn == (color == "white"):
+            is_player = board.turn == (color == "white")
+            if is_player:
                 player_moves += 1
-                best = engine.analyse(board, chess.engine.Limit(depth=ANALYSIS_DEPTH))
+            best = engine.analyse(board, chess.engine.Limit(depth=ANALYSIS_DEPTH))
+            best_move = best["pv"][0]
+            played = best if move == best_move else engine.analyse(
+                board, chess.engine.Limit(depth=ANALYSIS_DEPTH), root_moves=[move])
+            if depth != ANALYSIS_DEPTH:
+                best = engine.analyse(board, chess.engine.Limit(depth=depth))
                 best_move = best["pv"][0]
                 played = best if move == best_move else engine.analyse(
-                    board, chess.engine.Limit(depth=ANALYSIS_DEPTH), root_moves=[move])
-                if depth != ANALYSIS_DEPTH:
-                    best = engine.analyse(board, chess.engine.Limit(depth=depth))
-                    best_move = best["pv"][0]
-                    played = best if move == best_move else engine.analyse(
-                        board, chess.engine.Limit(depth=depth), root_moves=[move])
-                best_score = best["score"].pov(board.turn)
-                played_score = played["score"].pov(board.turn)
+                    board, chess.engine.Limit(depth=depth), root_moves=[move])
+            best_score = best["score"].pov(board.turn)
+            played_score = played["score"].pov(board.turn)
+            rating, loss = move_assessment(move, best_move, best_score, played_score)
+            assessments.append({
+                "ply": board.ply() + 1, "fen": board.fen(), "uci": move.uci(),
+                "played": board.san(move), "best": board.san(best_move),
+                "line": board.variation_san(best["pv"]), "rating": rating, "loss": loss,
+                "bestEvaluation": str(best_score), "playedEvaluation": str(played_score),
+            })
+            if is_player:
                 candidate = review_candidate(best_score, played_score)
                 if candidate:
                     priority, loss, reason = candidate
@@ -125,7 +148,7 @@ def analyse_game(pgn, color, engine_path, depth=EXPLORER_DEPTH):
         "pgn": pgn, "color": color, "white": game.headers.get("White", "?"),
         "black": game.headers.get("Black", "?"), "result": game.headers["Result"],
         "engine": engine_name, "depth": depth, "scanDepth": ANALYSIS_DEPTH,
-        "moves": [item[2] for item in candidates[:3]],
+        "moves": [item[2] for item in candidates[:3]], "assessments": assessments,
     }
 
 
@@ -136,7 +159,7 @@ def game_replay(pgn):
     positions = []
     for move in moves:
         entry = {"ply": board.ply() + 1, "moveNumber": board.fullmove_number,
-                 "color": "white" if board.turn else "black",
+                 "color": "white" if board.turn else "black", "uci": move.uci(),
                  "before": board.fen(), "san": board.san(move)}
         board.push(move)
         positions.append({**entry, "fen": board.fen()})

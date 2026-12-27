@@ -246,15 +246,34 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.get_by_text("Control the centre", exact=True).wait_for()
         self.opening_action("practice")
         self.page.locator("#opening-board-status").get_by_text("Your move.").wait_for()
+        self.assertTrue(self.page.locator("#opening-heading").is_hidden())
+        self.assertTrue(self.page.locator("#opening-list").is_hidden())
+        self.assertTrue(self.page.locator("#opening-detail-heading").is_hidden())
+        self.assertEqual(self.page.locator("#opening-board-history").inner_text(), "Starting position")
+        self.assertEqual(self.page.locator("#opening-board-close").inner_text(), "Back to openings")
         for square in ("e2", "e4"):
             self.page.locator(f'#opening-board [data-square="{square}"]').click()
         self.page.get_by_text("That move is not in this saved line. Try again.").wait_for()
+        self.assertEqual(self.page.locator("#opening-board-history").inner_text(), "Starting position")
+        for square in ("d2", "d4"):
+            self.page.locator(f'#opening-board [data-square="{square}"]').click()
+        self.page.get_by_text("2 of 3 half-moves").wait_for()
+        self.assertEqual(self.page.locator("#opening-board-history").inner_text(), "1. d4 d5")
+        self.page.locator("#opening-board-reset").click()
+        self.page.get_by_text("0 of 3 half-moves").wait_for()
+        self.assertEqual(self.page.locator("#opening-board-history").inner_text(), "Starting position")
         for square in ("d2", "d4"):
             self.page.locator(f'#opening-board [data-square="{square}"]').click()
         self.page.get_by_text("2 of 3 half-moves").wait_for()
         for square in ("g1", "f3"):
             self.page.locator(f'#opening-board [data-square="{square}"]').click()
         self.page.get_by_text("End of line.").wait_for()
+        self.assertEqual(self.page.locator("#opening-board-history").inner_text(), "1. d4 d5 2. Nf3")
+        self.page.locator("#opening-board-close").click()
+        self.assertTrue(self.page.locator("#opening-heading").is_visible())
+        self.assertTrue(self.page.locator("#opening-list").is_visible())
+        self.assertTrue(self.page.locator("#opening-board-section").is_hidden())
+        self.assertTrue(self.page.get_by_label("Options for Main line").evaluate("(el) => document.activeElement === el"))
         self.page.reload()
         self.page.wait_for_selector("#set-select option", state="attached")
         self.assertEqual(self.saved_data()["openings"][0]["lines"][0]["notes"], "Control the centre\n\nDevelop")
@@ -281,6 +300,10 @@ class TrackerBrowserTests(unittest.TestCase):
         for square in ("e7", "e5"):
             self.page.locator(f'#opening-board [data-square="{square}"]').click()
         self.page.get_by_text("End of line.").wait_for()
+        self.page.locator("#home-workspace-button").click()
+        self.page.locator("#openings-workspace-button").click()
+        self.assertTrue(self.page.locator("#opening-list").is_visible())
+        self.assertTrue(self.page.locator("#opening-board-section").is_hidden())
 
     def test_create_and_edit_opening_line_on_board(self):
         self.page.locator("#openings-workspace-button").click()
@@ -439,6 +462,22 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.get_by_text("Opening line deleted.", exact=True).wait_for()
         self.assertEqual(self.saved_data()["openings"][0]["lines"], [])
         self.assertTrue(self.page.locator("#opening-board-section").is_hidden())
+
+    def test_opening_card_stays_compact_with_one_opening(self):
+        self.data["openings"] = [{"id": "white", "name": "Colle", "color": "white", "lines": [
+            {"id": "main", "name": "A long variation name that should wrap without hiding its menu",
+             "text": "", "notes": "", "moves": []}]}]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.locator("#openings-workspace-button").click()
+        card = self.page.locator(".opening-card")
+        self.assertLess(card.bounding_box()["width"], 360)
+        self.page.set_viewport_size({"width": 320, "height": 800})
+        self.assertLessEqual(card.bounding_box()["width"], 320)
+        self.page.get_by_label("Options for A long variation name that should wrap without hiding its menu").click()
+        self.assertTrue(self.page.locator('[data-opening-action="edit"]').is_visible())
+        self.assertEqual(self.page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), True)
 
     def test_puzzle_analysis_stops_timer_and_follows_engine_lines(self):
         fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"

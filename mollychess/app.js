@@ -1025,15 +1025,19 @@ function resetOpeningLineForm() {
 function renderOpenings() {
   const openings = state.openings || [];
   const opening = openings.find((item) => item.id === openingId);
+  const practising = openingBoard?.mode === "practice";
   if (!opening) openingId = "";
+  $("#opening-heading").hidden = practising;
+  $("#opening-list").hidden = practising;
+  $("#opening-detail-heading").hidden = practising;
   $("#opening-list").innerHTML = openings.map((item) =>
     `<article class="card opening-card" data-opening-id="${escapeHTML(item.id)}">
       <div class="card-heading"><div><h3>${escapeHTML(item.name)}</h3><p class="subtle">Play as ${escapeHTML(item.color)}</p></div>
-        <details class="opening-actions"><summary class="button secondary" aria-label="Options for ${escapeHTML(item.name)}">Options</summary>
+        <details class="opening-actions"><summary class="button secondary" aria-label="Options for ${escapeHTML(item.name)}">⋯</summary>
           <div class="opening-actions-panel"><button type="button" data-opening-action="delete-opening">Delete opening</button></div></details></div>
       <div class="opening-card-lines">${item.lines.map((line) =>
         `<div class="opening-line-row"><strong>${escapeHTML(line.name)}</strong>
-          <details class="opening-actions"><summary class="button secondary" aria-label="Options for ${escapeHTML(line.name)}">Options</summary>
+          <details class="opening-actions"><summary class="button secondary" aria-label="Options for ${escapeHTML(line.name)}">⋯</summary>
             <div class="opening-actions-panel">
               <button type="button" data-opening-action="study" data-line-id="${escapeHTML(line.id)}"${line.moves.length ? "" : " disabled"}>Study</button>
               <button type="button" data-opening-action="practice" data-line-id="${escapeHTML(line.id)}"${line.moves.length ? "" : " disabled"}>Practice</button>
@@ -1052,10 +1056,10 @@ function renderOpeningBoard() {
   const current = openingBoard, index = current.index;
   $("#opening-board").innerHTML = explorerBoard(current.position, current.color, current.selected, "");
   $("#opening-board-title").textContent = `${current.line.name} · ${{study: "Study", practice: "Practice", edit: "Edit"}[current.mode]}`;
-  $("#opening-board-history").textContent = current.mode !== "practice"
-    ? current.line.moves.slice(0, index).map((move, ply) =>
-      `${ply % 2 === 0 ? `${Math.floor(ply / 2) + 1}. ` : ""}${move.san}`).join(" ") || "Starting position"
-    : `${index} of ${current.line.moves.length} half-moves`;
+  $("#opening-board-progress").hidden = current.mode !== "practice";
+  $("#opening-board-progress").textContent = `${index} of ${current.line.moves.length} half-moves`;
+  $("#opening-board-history").textContent = current.line.moves.slice(0, index).map((move, ply) =>
+    `${ply % 2 === 0 ? `${Math.floor(ply / 2) + 1}. ` : ""}${move.san}`).join(" ") || "Starting position";
   $("#opening-board-note").textContent = current.mode === "study" && index
     ? (openingNotes(current.line)[index - 1] || "") : "";
   $("#opening-board-back").hidden = current.mode === "practice";
@@ -1112,14 +1116,19 @@ function startOpeningBoard(line, mode, color) {
   openingBoard = {line, mode, color, index: 0, selected: "", position: null, loading: false};
   $("#opening-detail").hidden = false;
   $("#opening-board-section").hidden = false;
+  $("#opening-board-title").textContent = `${line.name} · ${{study: "Study", practice: "Practice", edit: "Edit"}[mode]}`;
+  $("#opening-board-close").textContent = mode === "practice" ? "Back to openings" : "Close board";
   $("#opening-board").replaceChildren();
+  $("#opening-board-progress").hidden = mode !== "practice";
+  $("#opening-board-progress").textContent = "";
+  $("#opening-board-history").textContent = "";
+  $("#opening-board-note").textContent = "";
   $("#opening-board-status").classList.remove("error-text");
   $("#opening-board-name").value = line.name;
   $("#opening-move-note").value = "";
   $("#opening-note-status").textContent = "";
   $("#opening-note-retry").hidden = true;
   void loadOpeningBoard(mode === "edit" ? line.moves.length : 0);
-  $("#opening-board-section").scrollIntoView({behavior: "smooth", block: "start"});
 }
 async function saveOpeningNote() {
   const current = openingBoard;
@@ -2009,6 +2018,7 @@ function registerEvents() {
       resetOpeningLineForm(); $("#opening-line-form").hidden = true;
       startOpeningBoard(line, "edit", opening.color);
       renderOpenings();
+      $("#opening-board-section").scrollIntoView({behavior: "smooth", block: "start"});
       notify("Line created. Play moves on the board; each move saves automatically.");
     } catch (error) { notify(error.message, true); }
     finally { analysing = false; setBusy(button, false); }
@@ -2058,13 +2068,24 @@ function registerEvents() {
     if (["study", "practice", "edit"].includes(action)) startOpeningBoard(line, action, opening.color);
     renderOpenings();
     if (action === "add-line") $("#opening-line-name").focus();
+    else {
+      $("#opening-board-section").scrollIntoView({behavior: "smooth", block: "start"});
+      if (action === "practice") $("#opening-board-close").focus({preventScroll: true});
+    }
   });
   $("#opening-board-close").addEventListener("click", async () => {
     if (analysing || !(await saveOpeningNote())) return;
     if (openingBoard?.mode === "edit" && $("#opening-board-name").value !== openingBoard.line.name &&
         !window.confirm("Discard the unsaved line name?")) return;
+    const previous = openingBoard;
     openingBoard = null; $("#opening-board-section").hidden = true;
     renderOpenings();
+    if (previous?.mode === "practice") {
+      const action = [...$("#opening-list").querySelectorAll('[data-opening-action="practice"]')]
+        .find((button) => button.dataset.lineId === previous.line.id &&
+          button.closest("[data-opening-id]").dataset.openingId === openingId);
+      action?.closest("details").querySelector("summary").focus();
+    }
   });
   $("#opening-board-back").addEventListener("click", async () => {
     const current = openingBoard;

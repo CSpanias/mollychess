@@ -317,7 +317,7 @@
       </div>
     </section>
     <section id="openings-workspace" hidden>
-      <div class="section-title"><div><p class="eyebrow">YOUR REPERTOIRE</p><h2>Openings</h2><p class="subtle">Keep your own lines and practise them on the board.</p></div>
+      <div id="opening-heading" class="section-title"><div><p class="eyebrow">YOUR REPERTOIRE</p><h2>Openings</h2><p class="subtle">Keep your own lines and practise them on the board.</p></div>
         <details id="opening-create-menu" class="opening-create-menu">
           <summary class="button primary">Add opening</summary>
           <form id="opening-create-form" class="opening-create-panel stack">
@@ -329,7 +329,7 @@
       </div>
       <div id="opening-list" class="opening-list"></div>
       <section id="opening-detail" class="card" hidden>
-        <div class="card-heading"><h3 id="opening-title"></h3></div>
+        <div id="opening-detail-heading" class="card-heading"><h3 id="opening-title"></h3></div>
         <form id="opening-line-form" class="stack" hidden>
           <h3>Add a line</h3>
           <label>Line name<input id="opening-line-name" maxlength="160" required></label>
@@ -339,7 +339,7 @@
           <div class="card-heading"><h4 id="opening-board-title"></h4><button type="button" id="opening-board-close" class="button secondary">Close board</button></div>
           <p id="opening-board-status" role="status"></p>
           <div class="opening-board-layout"><div id="opening-board"></div><div>
-            <p id="opening-board-history"></p><p id="opening-board-note"></p>
+            <p id="opening-board-progress" hidden></p><p id="opening-board-history"></p><p id="opening-board-note"></p>
             <div class="explorer-controls"><button type="button" id="opening-board-back" class="button secondary">Back</button><button type="button" id="opening-board-next" class="button secondary">Next move</button><button type="button" id="opening-board-reset" class="button secondary">Restart</button></div>
             <div id="opening-board-editor" class="stack" hidden>
               <label>Line name<input id="opening-board-name" maxlength="160"></label>

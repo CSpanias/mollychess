@@ -1,8 +1,6 @@
 # Training
 
-## Weekly plan
-
-On Home, set this week's targets for game reviews and study sessions, optionally add stretch targets, and enter how many you have completed. Save the plan after making changes; the counts are manual and do not depend on creating a journal note or saving a game review. Each Monday-to-Sunday week has its own plan, using UTC dates. The training summary counts exercises in the selected set and cycle whose planned or actual dates fall within the week.
+The weekly plan is currently hidden. Previously saved plans remain in your data and backups.
 
 ## Sets and cycles
 
@@ -60,7 +58,7 @@ Positions belong to the exercise in that set, so they are available in all seven
 
 Motifs belong to a puzzle within a set and are shared across its cycles. M1 through M5 mean mate in one through five. Existing note text is preserved per cycle. For puzzles without an explicitly saved motif selection, the earliest non-empty cycle note is treated as one legacy motif, without splitting or changing the text. Show the motifs to review and replace it with standard selections if appropriate; clearing the selection prevents the legacy text from reappearing as a motif.
 
-Open **Motif analysis** when you want to review the selected set. It groups scored attempts by motif and cycle, with points and percentage where every attempt has a maximum. An attempt with multiple motifs contributes its full score to each motif, so rows overlap. An unscored puzzle does not count as an attempt. Missing maxima hide the percentage rather than implying a result. Small samples and repeated puzzles may not represent general strengths or weaknesses. Analysis uses saved data and is hidden until opened.
+Open **Motif analysis** when you want to review the selected set. It groups scored attempts by motif and cycle, with points and percentage where every attempt has a maximum. Search motifs, filter by cycle, and sort by name, score or attempts. An attempt with multiple motifs contributes its full score to each motif, so rows overlap. An unscored puzzle does not count as an attempt. Missing maxima hide the percentage rather than implying a result and appear last when sorting by score. Small samples and repeated puzzles may not represent general strengths or weaknesses. Analysis uses saved data and is hidden until opened.
 
 **Start** begins a countdown for that puzzle, either from the exercise log or from its pop-up. Only one timer can run at a time. Making a legal move stops it; you can also stop it manually when you settle on an answer or give up, before consulting the solution. At the limit, an alarm sounds, the timer stops automatically, records the limit in solve seconds, and displays a time-up message. It does not enter or change your score or save automatically; check the solution, enter your score, and select **Save exercises**.
 
@@ -73,8 +71,6 @@ The alarm is scheduled when you select **Start**, so you can switch to another b
 ## Scores and totals
 
 Zero is a valid score and counts as an attempted exercise. Leave the score blank for unattempted exercises. Maximum points can differ between exercises; enter the maximum from your training material. The score percentage is hidden until a maximum is entered for every scored exercise.
-
-The daily table on **Session totals** groups exercises by their entered dates. Unscored exercises with future dates are scheduled, not completed.
 
 ## Game Analysis
 

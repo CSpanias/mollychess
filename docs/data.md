@@ -10,6 +10,8 @@ Records are local and unencrypted. Anyone who can access that directory or the l
 
 ## Backups and exports
 
+Both backup buttons are at the top of the Woodpecker workspace.
+
 - **Export backup** downloads a JSON copy suitable for restoring the app state.
 - **Restore backup** replaces current app data after confirmation. It accepts a JSON backup.
 

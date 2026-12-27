@@ -918,16 +918,16 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator("#home-workspace-button").click()
         self.assertTrue(self.page.locator("#home-workspace").is_visible())
         self.assertEqual(self.page.title(), "MollyChess")
-        self.assertEqual(self.page.locator(".brand h1").inner_text(), "MollyChess")
+        self.assertEqual(self.page.locator(".brand-title").inner_text(), "MollyChess")
         self.assertTrue(self.page.locator(".brand-mark").evaluate("(image) => image.complete && image.naturalWidth > 0"))
         self.assertTrue(self.page.locator(".home-board").evaluate("(image) => image.complete && image.naturalWidth > 0"))
         self.assertEqual(self.page.locator('link[rel="icon"]').get_attribute("href"), "/favicon.ico")
-        self.assertFalse(self.page.locator(".intro").is_visible())
+        self.assertEqual(self.page.locator("#setup .intro").count(), 0)
         self.assertFalse(self.page.locator("#backup-button").is_visible())
         self.assertIn("0 / 1 scored", self.page.locator("#home-training-status").inner_text())
         self.page.locator('[data-open-workspace="tracker"]').first.click()
         self.assertTrue(self.page.locator("#cycle-stats").is_visible())
-        self.assertFalse(self.page.locator(".intro").is_visible())
+        self.assertEqual(self.page.locator("#setup .intro").count(), 0)
         self.assertTrue(self.page.locator("#backup-button").is_visible())
         self.page.locator("#puzzle-close").click()
         self.page.locator(".timer-button").click()
@@ -947,7 +947,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertIn("How To Analyze Your Chess Games (the simple way)", resource.inner_text())
         self.assertEqual(resource.locator("a").get_attribute("href"), "https://www.youtube.com/watch?v=shma5hsckww")
         self.assertEqual(resource.locator("a").get_attribute("rel"), "noopener noreferrer")
-        self.assertFalse(self.page.locator(".intro").is_visible())
+        self.assertEqual(self.page.locator("#setup .intro").count(), 0)
         self.assertEqual(self.page.locator("#export-button").count(), 0)
         self.assertTrue(self.page.locator(".tracker-subnav").is_hidden())
         self.page.reload()
@@ -977,8 +977,9 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.wait_for_function("document.querySelector('#cycle-stats .stat strong').textContent === '0 / 1' && document.querySelector('#cycle-select').value === '1'")
         self.page.select_option("#cycle-select", "1")
         self.assertTrue(self.page.locator("#exercise-rows").is_visible())
-        for section in ("setup", "motifs", "sessions"):
+        for section in ("setup", "motifs"):
             self.assertFalse(self.page.locator(f"#{section}").is_visible())
+        self.assertEqual(self.page.locator('[data-tab="sessions"], [data-tab="data"]').count(), 0)
 
         self.page.locator('[data-tab="setup"]').click()
         self.assertTrue(self.page.locator("#set-form").is_visible())
@@ -997,8 +998,9 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator('[data-tab="motifs"]').click()
         self.assertTrue(self.page.locator("#motif-analysis-rows").is_visible())
         self.assertTrue(self.page.locator("#cycle-select").is_visible())
-        self.page.locator('[data-tab="sessions"]').click()
-        self.assertTrue(self.page.locator("#session-rows").is_visible())
+        self.page.locator('[data-tab="chess"]').click()
+        self.assertTrue(self.page.locator("#comparison").is_visible())
+        self.assertEqual(self.page.locator("#monthly-stats, #game-rows").count(), 0)
         self.assertFalse(self.page.locator("#motifs").is_visible())
 
     def test_training_overview_is_compact_and_responsive(self):
@@ -1017,29 +1019,53 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"),
                              self.page.evaluate("document.documentElement.clientWidth"))
 
-    def test_weekly_plan_saves_and_protects_unsaved_edits(self):
-        self.page.locator("#home-workspace-button").click()
-        week = self.page.locator("#weekly-plan-form").get_attribute("data-week")
-        self.page.locator("#weekly-reviews-target").fill("3")
-        self.page.locator("#weekly-reviews-done").fill("2")
-        self.page.locator("#weekly-study-target").fill("5")
-        self.page.locator("#weekly-study-done").fill("1")
-        self.page.locator("#weekly-reviews-stretch").fill("5")
-        self.page.locator("#weekly-plan-form button").click()
-        self.page.get_by_text("Weekly plan saved.").wait_for()
-        self.assertEqual(self.saved_data()["weeklyPlans"][week], {
+    def test_hidden_weekly_plan_preserves_saved_data(self):
+        self.data["weeklyPlans"] = {"2026-12-07": {
             "reviewsDone": 2, "reviewsTarget": 3, "reviewsStretch": 5,
-            "studyDone": 1, "studyTarget": 5, "studyStretch": None,
-        })
+            "studyDone": 1, "studyTarget": 5, "studyStretch": None}}
+        write_json(Handler.data_path, self.data)
         self.page.reload()
-        self.assertEqual(self.page.locator("#weekly-reviews-done").input_value(), "2")
-        self.assertEqual(self.page.locator("#weekly-study-target").input_value(), "5")
-        self.assertEqual(self.page.locator("#weekly-reviews-stretch").input_value(), "5")
-        self.page.locator("#weekly-study-done").fill("2")
-        self.page.once("dialog", lambda dialog: dialog.dismiss())
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.locator("#home-workspace-button").click()
+        self.assertTrue(self.page.locator(".weekly-plan").is_hidden())
         self.page.locator("#tracker-workspace-button").click()
+        with self.page.expect_download() as backup_event:
+            self.page.locator("#backup-button").click()
+        with open(backup_event.value.path(), encoding="utf-8") as file:
+            self.assertEqual(json.load(file)["weeklyPlans"], self.data["weeklyPlans"])
+
+    def test_navigation_order_and_brand_home_guard(self):
+        nav = self.page.locator(".workspace-nav")
+        self.assertEqual(nav.locator(".workspace-link:not(.settings-link)").all_inner_texts(),
+                         ["Home", "Woodpecker", "Journal", "Openings", "Analysis"])
+        self.page.locator('[aria-label="Exercise 1 score"]').fill("1")
+        self.page.once("dialog", lambda dialog: dialog.dismiss())
+        self.page.locator("#home-brand").click()
+        self.assertTrue(self.page.locator("#tracker-workspace").is_visible())
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        self.page.locator("#home-brand").click()
         self.assertTrue(self.page.locator("#home-workspace").is_visible())
-        self.assertEqual(self.saved_data()["weeklyPlans"][week]["studyDone"], 1)
+        self.page.get_by_role("button", name="Settings", exact=True).click()
+        self.assertTrue(self.page.locator("#settings-workspace").is_visible())
+
+    def test_restore_button_confirms_and_allows_retrying_the_same_file(self):
+        with self.page.expect_download() as backup_event:
+            self.page.locator("#backup-button").click()
+        backup = backup_event.value.path()
+        self.page.locator('[aria-label="Exercise 1 score"]').fill("1")
+        self.page.locator("#save-exercises").click()
+        self.page.get_by_text("Exercises saved locally.", exact=True).wait_for()
+        with self.page.expect_file_chooser() as chooser:
+            self.page.locator("#restore-button").click()
+        self.page.once("dialog", lambda dialog: dialog.dismiss())
+        chooser.value.set_files(backup)
+        self.assertEqual(self.saved_data()["sets"][0]["exercises"][0]["score"], 1)
+        with self.page.expect_file_chooser() as chooser:
+            self.page.locator("#restore-button").click()
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        chooser.value.set_files(backup)
+        self.page.get_by_text("Backup restored.", exact=True).wait_for()
+        self.assertIsNone(self.saved_data()["sets"][0]["exercises"][0]["score"])
 
     def test_home_banner_is_compact_on_desktop_and_mobile(self):
         self.page.locator("#home-workspace-button").click()
@@ -1194,6 +1220,44 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertFalse(self.page.locator(".motif-picker").evaluate("(el) => el.open"))
         self.assertFalse(self.page.locator("#motifs").is_visible())
 
+    def test_motif_filters_and_score_sorting(self):
+        selected = self.data["sets"][0]
+        selected["last"] = 4
+        selected["motifs"] = {"1": ["Fork"], "2": ["Pin"], "3": ["Sacrifice"], "4": ["Pin"]}
+        selected["exercises"][0].update(score=1, maximum=2)
+        selected["exercises"][1].update(score=2, maximum=2)
+        for position, score, maximum in ((2, 0, 2), (3, 1, None), (4, 0, 2)):
+            selected["exercises"].append({**selected["exercises"][0], "position": position,
+                                          "score": score, "maximum": maximum})
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.locator('[data-tab="motifs"]').click()
+        rows = self.page.locator("#motif-analysis-rows tr")
+        self.page.locator("#motif-search").fill("fork")
+        self.assertEqual(rows.count(), 2)
+        self.page.locator("#motif-cycle").select_option("2")
+        self.assertEqual(rows.count(), 1)
+        self.assertIn("100.0%", rows.first.inner_text())
+        self.assertEqual(rows.locator("progress").get_attribute("value"), "100")
+        self.page.locator("#motif-search").fill("nothing")
+        self.assertIn("No motifs match", rows.first.inner_text())
+        self.page.locator("#motif-search").fill("")
+        self.page.locator("#motif-cycle").select_option("all")
+        self.page.locator("#motif-sort").select_option("score-low")
+        self.assertIn("Pin", rows.first.inner_text())
+        self.assertIn("missing maximum", rows.last.inner_text())
+        self.assertEqual(rows.last.locator("progress").count(), 0)
+        self.page.locator("#motif-sort").select_option("score-high")
+        self.assertIn("Fork", rows.first.inner_text())
+        self.assertIn("100.0%", rows.first.inner_text())
+        self.assertIn("missing maximum", rows.last.inner_text())
+        self.page.locator("#motif-sort").select_option("attempts")
+        self.assertIn("Pin", rows.first.inner_text())
+        self.assertIn("2", rows.first.locator("td").nth(2).inner_text())
+        self.page.set_viewport_size({"width": 320, "height": 800})
+        self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"), 320)
+
     def test_delete_review_requires_confirmation_and_preserves_other_data(self):
         reviews = [game_review("first", "Alice"), game_review("second", "Carol")]
         self.data["gameReviews"] = reviews
@@ -1330,10 +1394,8 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(reviews[0]["moves"][0]["whyPlayed"], "Unsaved observation")
         self.assertEqual(reviews[1], self.data["gameReviews"][1])
         self.page.locator("#tracker-workspace-button").click()
-        self.page.locator('[data-tab="data"]').click()
-        self.page.locator("#backup-file").set_input_files(backup_event.value.path())
         self.page.once("dialog", lambda dialog: dialog.accept())
-        self.page.locator("#restore-form button").click()
+        self.page.locator("#backup-file").set_input_files(backup_event.value.path())
         self.page.get_by_text("Backup restored.", exact=True).wait_for()
         self.assertEqual(self.saved_data()["gameReviews"][0]["openingLink"], {"openingId": "colle", "lineId": "main"})
         self.page.locator("#openings-workspace-button").click()
@@ -1485,10 +1547,8 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.saved_data()["gameReviews"][0]["moves"][1]["studyLinks"], [])
         self.assertEqual(self.saved_data()["sets"], self.data["sets"])
         self.page.locator("#tracker-workspace-button").click()
-        self.page.locator('[data-tab="data"]').click()
-        self.page.locator("#backup-file").set_input_files(backup_event.value.path())
         self.page.once("dialog", lambda dialog: dialog.accept())
-        self.page.locator("#restore-form button").click()
+        self.page.locator("#backup-file").set_input_files(backup_event.value.path())
         self.page.wait_for_function("document.querySelector('#notice').textContent === 'Backup restored.'")
         self.page.locator("#journal-workspace-button").click()
         self.page.locator("[data-journal-id]").click()
@@ -1970,10 +2030,8 @@ class TrackerBrowserTests(unittest.TestCase):
         card.locator('[data-opening-action="delete-opening"]').click()
         self.page.get_by_text("Opening deleted.", exact=True).wait_for()
         self.page.locator("#tracker-workspace-button").click()
-        self.page.locator('[data-tab="data"]').click()
-        self.page.locator("#backup-file").set_input_files(backup_event.value.path())
         self.page.once("dialog", lambda dialog: dialog.accept())
-        self.page.locator("#restore-form button").click()
+        self.page.locator("#backup-file").set_input_files(backup_event.value.path())
         self.page.get_by_text("Backup restored.", exact=True).wait_for()
         restored = self.saved_data()
         self.assertEqual(restored["openings"][0]["lines"][1]["source"], "game")
@@ -3152,8 +3210,6 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.reload()
         self.page.wait_for_selector("#set-select option", state="attached")
         self.page.select_option("#cycle-select", "1")
-        self.page.locator('[data-tab="data"]').click()
-
         with self.page.expect_download() as backup_event:
             self.page.locator("#backup-button").click()
         backup = backup_event.value
@@ -3174,7 +3230,6 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.reload()
         self.page.wait_for_selector("#set-select option", state="attached")
         self.page.select_option("#cycle-select", "2")
-        self.page.locator('[data-tab="data"]').click()
         with self.page.expect_download() as event:
             self.page.locator("#backup-button").click()
         self.assertEqual(
@@ -3184,7 +3239,6 @@ class TrackerBrowserTests(unittest.TestCase):
 
     def test_export_names_handle_empty_and_long_range_lists(self):
         self.page.clock.install(time="2026-12-06T12:00:00Z")
-        self.page.locator('[data-tab="data"]').click()
         with self.page.expect_download() as event:
             self.page.locator("#backup-button").click()
         self.assertEqual(event.value.suggested_filename, "mollychess-backup-061226-no-scored-C1.json")
@@ -3199,7 +3253,6 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.reload()
         self.page.wait_for_selector("#set-select option", state="attached")
         self.page.select_option("#cycle-select", "1")
-        self.page.locator('[data-tab="data"]').click()
         with self.page.expect_download() as event:
             self.page.locator("#backup-button").click()
         name = event.value.suggested_filename

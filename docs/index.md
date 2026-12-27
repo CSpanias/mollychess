@@ -1,6 +1,6 @@
 # MollyChess
 
-MollyChess is a local-first tool for recording repeated chess exercise cycles, exploring public Chess.com Rapid results, reviewing completed games, and keeping study notes. Use the top navigation to open Woodpecker Tracker, Game Analysis or Chess Journal. Record training directly in the browser, then export a backup from the Woodpecker Tracker workspace when needed.
+MollyChess is a local-first tool for recording repeated chess exercise cycles, exploring public Chess.com Rapid results, reviewing completed games, and keeping study notes. Use the top navigation to open Woodpecker, Journal, Openings or Analysis. Record training directly in the browser, then export a backup from the Woodpecker workspace when needed.
 
 No chess exercises are included. Add positions from your own legally obtained training material, such as [The Woodpecker Method](https://www.newinchess.com/the-woodpecker-method) by Axel Smith and Hans Tikkanen.
 
@@ -9,9 +9,9 @@ No chess exercises are included. Add positions from your own legally obtained tr
 - Multiple exercise sets, each with seven cycles and a configurable start date, target, and actual finish
 - An Easy 1–222 template, custom inclusive ranges up to 1,128, and an initial 28-day plan
 - Exercise-by-exercise dates, solve times, scores, maximum points, and spoiler-hidden motifs, with motif analysis by cycle
-- Optional per-exercise timer and daily solve-time totals
+- Optional per-exercise timer and cycle solve-time totals
 - Public Chess.com Rapid game and rating refresh by username
-- Monthly results, rating history, and before/during/after cycle comparisons
+- Rating history and before/during/after cycle comparisons
 - JSON backup and restore
 
 ## Getting started

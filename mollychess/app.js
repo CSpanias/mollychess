@@ -1482,10 +1482,27 @@ function renderMotifAnalysis() {
       if (item.maximum === null) row.missing++; else row.maximum += item.maximum;
     }
   }
-  $("#motif-analysis-rows").innerHTML = [...rows.values()]
-    .sort((a, b) => a.motif.localeCompare(b.motif) || a.cycle - b.cycle)
-    .map((row) => `<tr><td>${escapeHTML(row.motif)}</td><td>${row.cycle}</td><td>${row.attempts}</td><td>${row.missing ? "—" : `${row.points} / ${row.maximum}`}</td><td>${row.missing ? `— (${row.missing} missing maximum)` : `${(100 * row.points / row.maximum).toFixed(1)}%`}</td></tr>`)
-    .join("") || '<tr><td colspan="5" class="muted">No scored exercises with motifs yet.</td></tr>';
+  const search = $("#motif-search").value.trim().toLowerCase(), cycle = $("#motif-cycle").value;
+  const sort = $("#motif-sort").value;
+  const visible = [...rows.values()].filter((row) =>
+    row.motif.toLowerCase().includes(search) && (cycle === "all" || row.cycle === Number(cycle)));
+  visible.sort((a, b) => {
+    if (sort === "attempts" && a.attempts !== b.attempts) return b.attempts - a.attempts;
+    if (sort === "score-low" || sort === "score-high") {
+      if (!!a.missing !== !!b.missing) return a.missing ? 1 : -1;
+      if (!a.missing) {
+        const difference = a.points / a.maximum - b.points / b.maximum;
+        if (difference) return sort === "score-low" ? difference : -difference;
+      }
+    }
+    return a.motif.localeCompare(b.motif) || a.cycle - b.cycle;
+  });
+  $("#motif-analysis-rows").innerHTML = visible.map((row) => {
+    const percentage = row.missing ? null : 100 * row.points / row.maximum;
+    const score = percentage === null ? `— (${row.missing} missing maximum)` :
+      `<div class="motif-score"><progress max="100" value="${percentage}" aria-label="${escapeHTML(row.motif)} cycle ${row.cycle} score"></progress><span>${percentage.toFixed(1)}%</span></div>`;
+    return `<tr><td>${escapeHTML(row.motif)}</td><td>${row.cycle}</td><td>${row.attempts}</td><td>${row.missing ? "—" : `${row.points} / ${row.maximum}`}</td><td>${score}</td></tr>`;
+  }).join("") || `<tr><td colspan="5" class="muted">${rows.size ? "No motifs match these filters." : "No scored exercises with motifs yet."}</td></tr>`;
 }
 function elapsedDays(c) {
   if (!c.start || !c.finish) return null;
@@ -1542,15 +1559,6 @@ function renderTraining() {
   $("#cycle-target").placeholder = targetFor(cycle) ? `Suggested: ${targetFor(cycle)}` : "Set a target";
   $("#cycle-finish").value = cycle.finish;
   $("#planned-finish").textContent = displayDate(plannedFinish(cycle));
-  const days = {};
-  for (const item of items) {
-    if (item.date) (days[item.date] ||= []).push(item);
-  }
-  $("#session-rows").innerHTML = Object.entries(days).sort(([a], [b]) => a.localeCompare(b)).map(([date, daily]) => {
-    const data = trainingStats(daily);
-    const points = data.scored.length ? `${data.points} / ${data.missing ? "?" : data.maximum}` : "—";
-    return `<tr><td>${escapeHTML(date)}</td><td>${daily.length}</td><td>${data.scored.length}</td><td>${(data.seconds / 60).toFixed(1)} min</td><td>${points}</td></tr>`;
-  }).join("") || '<tr><td colspan="5" class="muted">No exercise dates set for this cycle.</td></tr>';
   renderExercises(items);
   renderMotifAnalysis();
 }
@@ -1904,12 +1912,6 @@ function gameScore(games) {
 function results(games) {
   return ["Win", "Draw", "Loss"].map((r) => games.filter((g) => g.result === r).length);
 }
-function safeGameUrl(url) {
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === "https:" && (parsed.hostname === "chess.com" || parsed.hostname.endsWith(".chess.com")) ? parsed.href : "";
-  } catch { return ""; }
-}
 function renderChess() {
   const profile = profileFor(activeUser);
   const games = profile?.games || [];
@@ -1923,19 +1925,8 @@ function renderChess() {
   $("#refresh-status").textContent = profile?.refreshedAt
     ? `Last refreshed: ${profile.refreshedAt}. ${profile.allHistory ? "All available history" : `Continuous coverage from ${profile.coverageFrom}`} through ${profile.coverageThrough} (UTC).`
     : "Connect a username to see games.";
-  const months = {};
-  for (const game of games) (months[game.date.slice(0, 7)] ||= []).push(game);
-  $("#monthly-stats").innerHTML = Object.entries(months).sort(([a], [b]) => b.localeCompare(a)).map(([month, list]) => {
-    const counts = results(list);
-    const segments = counts.map((n) => `<span style="width:${100 * n / list.length}%"></span>`).join("");
-    return `<div class="month-row"><strong>${escapeHTML(month)}</strong><div class="result-bar">${segments}</div><span class="result-text">${counts.join(" / ")} · ${list.length}</span></div>`;
-  }).join("") || '<p class="subtle">No Rapid games loaded for this username.</p>';
   renderComparison(profile);
   renderRatingHistory(profile);
-  $("#game-rows").innerHTML = [...games].sort((a, b) => (b.endTime || b.date).localeCompare(a.endTime || a.date)).slice(0, 50).map((g) => {
-    const url = safeGameUrl(g.url);
-    return `<tr><td>${escapeHTML(g.date)}</td><td class="result-${escapeHTML(g.result.toLowerCase())}">${escapeHTML(g.result)}</td><td>${escapeHTML(g.color)}</td><td>${escapeHTML(g.rating ?? "—")}</td><td>${escapeHTML(g.opponentRating ?? "—")}</td><td>${escapeHTML(g.control || "—")}</td><td>${url ? `<a href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer">Open ↗</a>` : "—"}</td></tr>`;
-  }).join("");
 }
 function renderRatingHistory(profile) {
   const games = [...(profile?.games || [])].filter((g) => Number.isFinite(g.rating))
@@ -2525,6 +2516,9 @@ function registerEvents() {
   for (const id of ["home", "tracker", "analysis", "journal", "openings", "settings"]) {
     $(`#${id}-workspace-button`).addEventListener("click", () => openWorkspace(id));
   }
+  $("#home-brand").addEventListener("click", () => openWorkspace("home"));
+  $("#motif-search").addEventListener("input", renderMotifAnalysis);
+  for (const id of ["motif-cycle", "motif-sort"]) $(`#${id}`).addEventListener("change", renderMotifAnalysis);
   for (const button of document.querySelectorAll("[data-open-workspace]")) {
     button.addEventListener("click", () => {
       if (!openWorkspace(button.dataset.openWorkspace) || !button.classList.contains("home-cta")) return;
@@ -3570,15 +3564,16 @@ function registerEvents() {
     if (timer || analysing || dirtyReview() || dirtyJournal() || dirtyExerciseRows() || dirtyCycle() || dirtyPuzzleInput() || dirtySolutionInput() || dirtyPuzzleScore() || dirtyOpening()) { notify("Save your changes and stop any timer before exporting.", true); return; }
     download(new Blob([JSON.stringify(state, null, 2)], {type: "application/json"}), exportFilename("backup", "json"));
   });
-  $("#restore-form").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    if (loading) { notify("Wait for the Chess.com refresh before restoring.", true); return; }
-    if (!canLeaveGroup() || !canLeaveCycle() || !canLeaveReview() || !canLeaveJournal() || !canLeaveOpening()) return;
-    if (!window.confirm("Restoring replaces all current app data. Continue?")) return;
-    const button = event.submitter;
+  $("#restore-button").addEventListener("click", () => $("#backup-file").click());
+  $("#backup-file").addEventListener("change", async (event) => {
+    const input = event.currentTarget, file = input.files[0], button = $("#restore-button");
+    if (!file) return;
     try {
+      if (loading) { notify("Wait for the Chess.com refresh before restoring.", true); return; }
+      if (!canLeaveGroup() || !canLeaveCycle() || !canLeaveReview() || !canLeaveJournal() || !canLeaveOpening()) return;
+      if (!window.confirm("Restoring replaces all current app data. Continue?")) return;
       setBusy(button, true, "Restoring…");
-      const next = migrateData(JSON.parse(await $("#backup-file").files[0].text()));
+      const next = migrateData(JSON.parse(await file.text()));
       validateData(next); await persist(next); cycleNo = 1; groupNo = 0; $("#cycle-select").value = "1";
       activeUser = state.activeUser || Object.keys(state.profiles)[0] || ""; $("#username").value = activeUser;
       $("#recent-username").value = state.recentGames?.[$("#recent-platform").value]?.username || activeUser;
@@ -3587,7 +3582,7 @@ function registerEvents() {
       $("#opening-name").value = ""; resetOpeningLineForm(); renderOpenings();
       renderJournal(); renderReviews(); renderTraining(); renderChess(); notify("Backup restored.");
       autoRefreshFailure = ""; void automaticChessRefresh();
-    } catch (error) { notify(error.message, true); } finally { setBusy(button, false); }
+    } catch (error) { notify(error.message, true); } finally { input.value = ""; setBusy(button, false); }
   });
 }
 

@@ -10,23 +10,21 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="brand"><img class="brand-mark" src="/molly-logo.webp" alt="" width="42" height="42"><div><h1>MollyChess</h1><p>Your training space</p></div></div>
+    <button class="brand" id="home-brand" type="button" aria-label="MollyChess home"><img class="brand-mark" src="/molly-logo.webp" alt="" width="42" height="42"><span><span class="brand-title">MollyChess</span><span class="brand-tagline">Your training space</span></span></button>
     <nav class="workspace-nav" aria-label="Workspaces">
       <button id="home-workspace-button" class="workspace-link active" type="button" aria-current="page">Home</button>
-      <button id="tracker-workspace-button" class="workspace-link" type="button">Woodpecker Tracker</button>
-      <button id="analysis-workspace-button" class="workspace-link" type="button">Game Analysis</button>
-      <button id="journal-workspace-button" class="workspace-link" type="button">Chess Journal</button>
+      <button id="tracker-workspace-button" class="workspace-link" type="button">Woodpecker</button>
+      <button id="journal-workspace-button" class="workspace-link" type="button">Journal</button>
       <button id="openings-workspace-button" class="workspace-link" type="button">Openings</button>
-      <button id="settings-workspace-button" class="workspace-link" type="button">Settings</button>
+      <button id="analysis-workspace-button" class="workspace-link" type="button">Analysis</button>
+      <button id="settings-workspace-button" class="workspace-link settings-link" type="button" aria-label="Settings" title="Settings">⚙</button>
     </nav>
   </header>
   <nav class="tabs tracker-subnav" aria-label="App sections" hidden>
     <button class="tab active" data-tab="training" aria-selected="true">Training</button>
     <button class="tab" data-tab="setup" aria-selected="false">Sets &amp; cycles</button>
     <button class="tab" data-tab="motifs" aria-selected="false">Motif analysis</button>
-    <button class="tab" data-tab="sessions" aria-selected="false">Session totals</button>
-    <button class="tab" data-tab="chess" aria-selected="false">Chess.com Rapid</button>
-    <button class="tab" data-tab="data" aria-selected="false">Data &amp; settings</button>
+    <button class="tab" data-tab="chess" aria-selected="false">Chess.com progress</button>
   </nav>
   <main>
     <div id="notice" role="status" aria-live="polite" hidden></div>
@@ -61,7 +59,7 @@
           <button type="button" class="home-card-link" data-open-workspace="journal">Open journal <span aria-hidden="true">→</span></button>
         </section>
       </div>
-      <section class="card weekly-plan" aria-labelledby="weekly-plan-heading">
+      <section class="card weekly-plan" aria-labelledby="weekly-plan-heading" hidden>
         <div class="card-heading"><div><p class="eyebrow">YOUR WEEK</p><h3 id="weekly-plan-heading">Weekly plan</h3></div><span id="weekly-plan-dates" class="subtle"></span></div>
         <p id="weekly-training" class="subtle"></p>
         <form id="weekly-plan-form" class="weekly-plan-form">
@@ -78,20 +76,12 @@
       <p class="home-footnote"><span aria-hidden="true">●</span> Your training, reviews and journal stay on this computer.</p>
     </section>
     <div id="tracker-workspace" hidden>
-    <div class="workspace-heading"><div><p class="eyebrow">TACTICAL TRAINING</p><h2>Woodpecker Tracker</h2></div><div class="workspace-actions"><button id="backup-button" class="button secondary">Export backup</button></div></div>
+    <div class="workspace-heading"><div><p class="eyebrow">TACTICAL TRAINING</p><h2>Woodpecker Tracker</h2></div><div class="workspace-actions"><button id="backup-button" class="button secondary">Export backup</button><button id="restore-button" type="button" class="button secondary">Restore backup</button><input type="file" id="backup-file" accept=".json,application/json" hidden></div></div>
     <div class="training-selectors tracker-selectors"><label class="inline-label">Set <select id="set-select" aria-label="Select set"></select></label>
       <label class="inline-label">Cycle <select id="cycle-select" aria-label="Select cycle"></select></label></div>
 
     <section id="setup" class="page" hidden>
       <div class="section-title"><div><p class="eyebrow">YOUR PLAN</p><h2>Sets &amp; cycles</h2></div></div>
-      <section class="intro">
-        <div>
-          <p class="eyebrow">YOUR CHESS TRAINING, IN ONE PLACE</p>
-          <h2>Make the repetitions count.</h2>
-          <p>Track every solve, follow your cycles, and see how your Rapid games change over time.</p>
-        </div>
-        <div class="intro-badge"><strong>01—07</strong><span>cycles, one position at a time</span></div>
-      </section>
       <section class="card">
         <div class="card-heading"><div><p class="eyebrow">THE WOODPECKER METHOD</p><h3>Your exercise sets</h3></div>
           <a href="https://www.newinchess.com/the-woodpecker-method" target="_blank" rel="noopener noreferrer">About the book ↗</a></div>
@@ -193,19 +183,17 @@
       <div class="section-title"><div><p class="eyebrow">YOUR PATTERNS</p><h2>Motif analysis</h2></div></div>
       <section class="card" id="motif-analysis">
         <p class="hint">Scored attempts in the selected set, grouped by motif and cycle. Each selected motif receives the puzzle's full score. Percentages are hidden when a maximum is missing. Small samples and repeated puzzles do not establish a general weakness.</p>
+        <div class="motif-filters">
+          <label>Search motifs<input id="motif-search" type="search" placeholder="Search motifs"></label>
+          <label>Cycle<select id="motif-cycle"><option value="all">All cycles</option><option value="1">Cycle 1</option><option value="2">Cycle 2</option><option value="3">Cycle 3</option><option value="4">Cycle 4</option><option value="5">Cycle 5</option><option value="6">Cycle 6</option><option value="7">Cycle 7</option></select></label>
+          <label>Sort by<select id="motif-sort"><option value="name">Motif name</option><option value="score-low">Lowest score</option><option value="score-high">Highest score</option><option value="attempts">Most attempts</option></select></label>
+        </div>
         <div class="table-wrap"><table><thead><tr><th>Motif</th><th>Cycle</th><th>Scored attempts</th><th>Points</th><th>Score</th></tr></thead><tbody id="motif-analysis-rows"></tbody></table></div>
-      </section>
-    </section>
-    <section id="sessions" class="page" hidden>
-      <div class="section-title"><div><p class="eyebrow">YOUR DAYS</p><h2>Session totals</h2></div></div>
-      <section class="card">
-        <p class="subtle">Planned dates include unscored exercises. Times are the sum of individual solves.</p>
-        <div class="table-wrap"><table><thead><tr><th>Date</th><th>Scheduled / dated</th><th>Scored</th><th>Solve time</th><th>Points</th></tr></thead><tbody id="session-rows"></tbody></table></div>
       </section>
     </section>
 
     <section id="chess" class="page" hidden>
-      <div class="section-title"><div><p class="eyebrow">THE GAMES</p><h2>Chess.com Rapid</h2><p class="subtle">Public standard Rapid games, kept separate for each username.</p></div></div>
+      <div class="section-title"><div><p class="eyebrow">THE GAMES</p><h2>Chess.com progress</h2><p class="subtle">Public standard Rapid games, kept separate for each username.</p></div></div>
       <section class="card">
         <form id="chess-connect-form" class="chess-form">
           <label>Chess.com username<input id="username" autocomplete="off" placeholder="Your username" required pattern="[A-Za-z0-9_\-]{1,50}"></label>
@@ -217,28 +205,8 @@
         <button type="button" class="button secondary" id="retry-refresh" hidden>Retry refresh</button>
       </section>
       <div id="chess-stats" class="stats-grid"></div>
-      <div class="layout">
-        <section class="card"><div class="card-heading"><div><p class="eyebrow">MONTH BY MONTH</p><h3>Rapid results</h3></div></div><div id="monthly-stats"></div></section>
-        <section class="card"><div class="card-heading"><div><p class="eyebrow">BEFORE, DURING &amp; AFTER</p><h3>Cycle comparison</h3></div></div><div id="comparison"></div><p class="hint">Uses the selected set and cycle, with all cached Rapid games before its start and after its actual finish, including games during other cycles. Dates use UTC. Comparisons are descriptive, not proof of cause.</p></section>
-      </div>
+      <section class="card"><div class="card-heading"><div><p class="eyebrow">BEFORE, DURING &amp; AFTER</p><h3>Cycle comparison</h3></div></div><div id="comparison"></div><p class="hint">Uses the selected set and cycle, with all cached Rapid games before its start and after its actual finish, including games during other cycles. Dates use UTC. Comparisons are descriptive, not proof of cause.</p></section>
       <section class="card"><div class="card-heading"><div><p class="eyebrow">THE BIGGER PICTURE</p><h3>Rapid rating history</h3></div></div><div id="rating-history"></div><p class="hint">The line uses the rating reported for each archived game. Saved refresh snapshots are listed separately.</p></section>
-      <section class="card"><div class="card-heading"><div><p class="eyebrow">RECENT ACTIVITY</p><h3>Rapid games</h3></div></div>
-        <div class="table-wrap"><table><thead><tr><th>Ended (UTC)</th><th>Result</th><th>Colour</th><th>Rating</th><th>Opponent rating</th><th>Time control</th><th>Game</th></tr></thead><tbody id="game-rows"></tbody></table></div>
-        <p class="hint">Game ratings are reported by Chess.com in its archive; they are not labelled as pre-game ratings. Results alone cannot establish that training caused a change.</p>
-      </section>
-    </section>
-
-    <section id="data" class="page" hidden>
-      <div class="section-title"><div><p class="eyebrow">YOUR RECORDS</p><h2>Data &amp; settings</h2></div></div>
-      <div class="layout">
-        <section class="card"><h3>Record directly in the app</h3><p class="subtle">Your exercises, cycle dates, and scores are entered here. There is no spreadsheet to maintain.</p>
-          <p class="hint">Export a JSON backup to restore the full app state.</p>
-        </section>
-        <section class="card"><h3>Back up your data</h3><p class="subtle">Training records and downloaded public game data are stored on this computer, outside the code repository. Back up regularly.</p>
-          <form id="restore-form" class="stack"><label>Restore backup (.json)<input type="file" id="backup-file" accept=".json,application/json" required></label><button class="button secondary" type="submit">Restore backup</button></form>
-          <p class="hint">Restoring replaces all current app data. Export a backup at the top of the Woodpecker Tracker.</p>
-        </section>
-      </div>
     </section>
     </div>
     <section id="game-analysis" hidden>

@@ -332,9 +332,14 @@
         <form id="opening-line-form" class="stack">
           <h3 id="opening-line-heading">Add a line</h3>
           <label>Line name<input id="opening-line-name" maxlength="160" required></label>
-          <label>Moves<textarea id="opening-line-moves" rows="3" maxlength="30000" required placeholder="1. d4 d5 2. Nf3 Nf6"></textarea></label>
-          <label>Move notes<textarea id="opening-line-notes" rows="4" maxlength="30000" placeholder="One note per half-move; leave a blank row to skip a move"></textarea></label>
-          <div class="explorer-controls"><button type="submit" class="button secondary">Save line</button><button type="button" id="opening-line-cancel" class="button secondary" hidden>Cancel editing</button></div>
+          <div><button type="button" id="opening-line-start" class="button primary">Start on board</button></div>
+          <details id="opening-text-import">
+            <summary>Import moves as text instead</summary>
+            <label>Moves<textarea id="opening-line-moves" rows="3" maxlength="30000" placeholder="1. d4 d5 2. Nf3 Nf6"></textarea></label>
+            <label>Move notes<textarea id="opening-line-notes" rows="4" maxlength="30000" placeholder="One note per half-move; leave a blank row to skip a move"></textarea></label>
+            <button type="submit" class="button secondary">Import line</button>
+          </details>
+          <button type="button" id="opening-line-cancel" class="button secondary" hidden>Cancel editing</button>
         </form>
         <section id="opening-board-section" class="position-explorer" hidden>
           <div class="card-heading"><h4 id="opening-board-title"></h4><button type="button" id="opening-board-close" class="button secondary">Close board</button></div>
@@ -342,6 +347,14 @@
           <div class="opening-board-layout"><div id="opening-board"></div><div>
             <p id="opening-board-history"></p><p id="opening-board-note"></p>
             <div class="explorer-controls"><button type="button" id="opening-board-back" class="button secondary">Back</button><button type="button" id="opening-board-next" class="button secondary">Next move</button><button type="button" id="opening-board-reset" class="button secondary">Restart</button></div>
+            <div id="opening-board-editor" class="stack" hidden>
+              <label>Line name<input id="opening-board-name" maxlength="160"></label>
+              <button type="button" id="opening-board-rename" class="button secondary">Rename line</button>
+              <label>Note for this move<textarea id="opening-move-note" rows="3" maxlength="5000"></textarea></label>
+              <p id="opening-note-status" class="hint" role="status"></p>
+              <button type="button" id="opening-note-retry" class="button secondary" hidden>Retry saving note</button>
+              <button type="button" id="opening-board-remove" class="button secondary">Remove this move and following moves</button>
+            </div>
           </div></div>
         </section>
       </section>

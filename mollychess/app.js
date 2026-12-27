@@ -37,6 +37,7 @@ let openingId = "";
 let openingLineId = "";
 let openingDraft = "";
 let openingBoard = null;
+let openingNoteTimer = null;
 const legacyMotifCache = new WeakMap();
 const markdownRequests = new WeakMap();
 
@@ -192,8 +193,13 @@ function validateData(data) {
         !["white", "black"].includes(opening.color) || !Array.isArray(opening.lines) ||
         opening.lines.some((line) => !line || typeof line.id !== "string" || !line.id ||
           typeof line.name !== "string" || !line.name.trim() || line.name.length > 160 ||
-          typeof line.text !== "string" || !line.text.trim() || line.text.length > 30000 ||
-          typeof line.notes !== "string" || line.notes.length > 30000 || !validStudyLines([line.moves]))))) {
+          typeof line.text !== "string" || line.text.length > 30000 ||
+          typeof line.notes !== "string" || line.notes.length > 30000 ||
+          !Array.isArray(line.moves) || (line.moves.length > 0 && (!line.text.trim() || !validStudyLines([line.moves]))) ||
+          (line.moves.length === 0 && line.text.trim()) ||
+          (line.moveNotes !== undefined && (!Array.isArray(line.moveNotes) ||
+            line.moveNotes.length > line.moves.length || line.moveNotes.some((note) => typeof note !== "string") ||
+            line.moveNotes.reduce((sum, note) => sum + note.length, 0) > 30000)))))) {
     throw new Error("Backup contains invalid openings.");
   }
   for (const [user, profile] of Object.entries(data.profiles)) {
@@ -293,10 +299,24 @@ function canLeaveJournal() {
 function openingFormValues() {
   return JSON.stringify([$("#opening-line-name").value, $("#opening-line-moves").value, $("#opening-line-notes").value]);
 }
+function openingNotes(line) {
+  return line.moveNotes || line.notes.split("\n");
+}
+function dirtyOpeningNote() {
+  return !!openingBoard && openingBoard.mode === "edit" && openingBoard.index > 0 &&
+    $("#opening-move-note").value !== (openingNotes(openingBoard.line)[openingBoard.index - 1] || "");
+}
 function dirtyOpening() {
-  return !!$("#opening-name").value.trim() || (!!openingId && openingDraft !== openingFormValues());
+  return !!$("#opening-name").value.trim() || (!!openingId && openingDraft !== openingFormValues()) ||
+    dirtyOpeningNote() || (!!openingBoard && openingBoard.mode === "edit" &&
+      $("#opening-board-name").value !== openingBoard.line.name);
 }
 function canLeaveOpening() {
+  if (dirtyOpeningNote()) {
+    void saveOpeningNote();
+    notify("Saving the move note. Try again when it has saved.");
+    return false;
+  }
   return !dirtyOpening() || window.confirm("Discard unsaved opening changes?");
 }
 function dirtyWeeklyPlan() {
@@ -1025,8 +1045,8 @@ function renderOpenings() {
   $("#opening-title").textContent = `${opening.name} · ${opening.color}`;
   $("#opening-lines-list").innerHTML = opening.lines.map((line) =>
     `<div class="opening-line-row"><strong>${escapeHTML(line.name)}</strong>
-      <button type="button" class="button secondary" data-opening-action="study" data-line-id="${escapeHTML(line.id)}">Study</button>
-      <button type="button" class="button secondary" data-opening-action="practice" data-line-id="${escapeHTML(line.id)}">Practice</button>
+      <button type="button" class="button secondary" data-opening-action="study" data-line-id="${escapeHTML(line.id)}"${line.moves.length ? "" : " disabled"}>Study</button>
+      <button type="button" class="button secondary" data-opening-action="practice" data-line-id="${escapeHTML(line.id)}"${line.moves.length ? "" : " disabled"}>Practice</button>
       <button type="button" class="button secondary" data-opening-action="edit" data-line-id="${escapeHTML(line.id)}">Edit</button>
       <button type="button" class="button secondary" data-opening-action="delete" data-line-id="${escapeHTML(line.id)}">Delete</button></div>`).join("") ||
     '<p class="subtle">Add a line to study or practise.</p>';
@@ -1035,17 +1055,23 @@ function renderOpeningBoard() {
   if (!openingBoard?.position) return;
   const current = openingBoard, index = current.index;
   $("#opening-board").innerHTML = explorerBoard(current.position, current.color, current.selected, "");
-  $("#opening-board-title").textContent = `${current.line.name} · ${current.mode === "study" ? "Study" : "Practice"}`;
-  $("#opening-board-history").textContent = current.mode === "study"
+  $("#opening-board-title").textContent = `${current.line.name} · ${{study: "Study", practice: "Practice", edit: "Edit"}[current.mode]}`;
+  $("#opening-board-history").textContent = current.mode !== "practice"
     ? current.line.moves.slice(0, index).map((move) => move.san).join(" ") || "Starting position"
     : `${index} of ${current.line.moves.length} half-moves`;
   $("#opening-board-note").textContent = current.mode === "study" && index
-    ? (current.line.notes.split("\n")[index - 1] || "") : "";
-  $("#opening-board-back").hidden = current.mode !== "study";
-  $("#opening-board-next").hidden = current.mode !== "study";
+    ? (openingNotes(current.line)[index - 1] || "") : "";
+  $("#opening-board-back").hidden = current.mode === "practice";
+  $("#opening-board-next").hidden = current.mode === "practice";
   $("#opening-board-back").disabled = current.loading || index === 0;
   $("#opening-board-next").disabled = current.loading || index === current.line.moves.length;
   $("#opening-board-reset").disabled = current.loading;
+  $("#opening-board-reset").textContent = current.mode === "edit" ? "Start of line" : "Restart";
+  $("#opening-board-editor").hidden = current.mode !== "edit";
+  $("#opening-board-name").disabled = current.mode !== "edit" || current.loading;
+  $("#opening-board-rename").disabled = current.mode !== "edit" || current.loading;
+  $("#opening-move-note").disabled = current.mode !== "edit" || !index || current.loading;
+  $("#opening-board-remove").disabled = !index || current.loading;
 }
 async function loadOpeningBoard(index) {
   const current = openingBoard;
@@ -1060,9 +1086,14 @@ async function loadOpeningBoard(index) {
     const position = await response.json();
     if (openingBoard !== current) return;
     current.position = position; current.index = index; current.selected = "";
+    if (current.mode === "edit") {
+      $("#opening-move-note").value = index ? (openingNotes(current.line)[index - 1] || "") : "";
+      $("#opening-note-status").textContent = "";
+      $("#opening-note-retry").hidden = true;
+    }
     $("#opening-board-status").classList.remove("error-text");
-    $("#opening-board-status").textContent = index === current.line.moves.length
-      ? "End of line." : current.mode === "practice" ? "Your move." : `${position.turn} to move.`;
+    $("#opening-board-status").textContent = current.mode === "edit" ? (position.result ? `Game over: ${position.result}` : `${position.turn} to move. Moves save automatically.`) :
+      index === current.line.moves.length ? "End of line." : current.mode === "practice" ? "Your move." : `${position.turn} to move.`;
   } catch (error) {
     if (openingBoard === current) {
       $("#opening-board-status").textContent = `Unable to load position: ${error.message}`;
@@ -1080,11 +1111,56 @@ async function loadOpeningBoard(index) {
   }
 }
 function startOpeningBoard(line, mode, color) {
+  clearTimeout(openingNoteTimer);
   openingBoard = {line, mode, color, index: 0, selected: "", position: null, loading: false};
   $("#opening-board-section").hidden = false;
   $("#opening-board").replaceChildren();
   $("#opening-board-status").classList.remove("error-text");
-  void loadOpeningBoard(0);
+  $("#opening-board-name").value = line.name;
+  $("#opening-move-note").value = "";
+  $("#opening-note-status").textContent = "";
+  $("#opening-note-retry").hidden = true;
+  void loadOpeningBoard(mode === "edit" ? line.moves.length : 0);
+  if (mode === "edit") $("#opening-board-section").scrollIntoView({behavior: "smooth", block: "start"});
+}
+async function saveOpeningNote() {
+  const current = openingBoard;
+  clearTimeout(openingNoteTimer);
+  if (!current || !dirtyOpeningNote()) return true;
+  if (current.loading || analysing) {
+    $("#opening-note-status").textContent = "Wait for the current operation to finish, then retry saving the note.";
+    $("#opening-note-retry").hidden = false;
+    return false;
+  }
+  const value = $("#opening-move-note").value, index = current.index - 1;
+  const notes = Array.from({length: current.line.moves.length}, (_, i) => openingNotes(current.line)[i] || "");
+  notes[index] = value;
+  if (notes.reduce((sum, note) => sum + note.length, 0) > 30000) {
+    $("#opening-note-status").textContent = "Notes in a line cannot exceed 30,000 characters in total.";
+    $("#opening-note-retry").hidden = false;
+    return false;
+  }
+  current.loading = true; analysing = true;
+  $("#opening-move-note").readOnly = true;
+  $("#opening-note-status").textContent = "Saving note…";
+  $("#opening-note-retry").hidden = true;
+  try {
+    const next = clone(state), line = next.openings.find((item) => item.id === openingId).lines.find((item) => item.id === current.line.id);
+    line.moveNotes = notes;
+    line.notes = notes.map((note) => note.replace(/[\r\n]+/g, " ")).join("\n");
+    if (line.notes.length > 30000) throw new Error("Notes in a line cannot exceed 30,000 characters in total.");
+    await persist(next);
+    current.line = line;
+    $("#opening-note-status").textContent = "Note saved.";
+    return true;
+  } catch (error) {
+    $("#opening-note-status").textContent = `Could not save note: ${error.message}`;
+    $("#opening-note-retry").hidden = false;
+    return false;
+  } finally {
+    current.loading = false; analysing = false;
+    $("#opening-move-note").readOnly = false;
+  }
 }
 function openWorkspace(id, position = null) {
   if (analysing || $(`#${id}-workspace-button`).getAttribute("aria-current") === "page") return false;
@@ -1889,6 +1965,9 @@ function registerEvents() {
     event.preventDefault();
     if (analysing) return;
     if (openingId && openingDraft !== openingFormValues() && !window.confirm("Discard unsaved line edits?")) return;
+    if (dirtyOpeningNote() && !(await saveOpeningNote())) return;
+    if (openingBoard?.mode === "edit" && $("#opening-board-name").value !== openingBoard.line.name &&
+        !window.confirm("Discard the unsaved line name?")) return;
     const button = event.submitter, name = $("#opening-name").value.trim();
     if (!name) { notify("Enter an opening name.", true); return; }
     try {
@@ -1921,9 +2000,34 @@ function registerEvents() {
     } catch (error) { notify(error.message, true); }
     finally { analysing = false; setBusy(button, false); }
   });
+  $("#opening-line-start").addEventListener("click", async (event) => {
+    if (analysing || !openingId) return;
+    const name = $("#opening-line-name").value.trim(), button = event.currentTarget;
+    if (!name) { notify("Enter a line name before starting.", true); return; }
+    if ($("#opening-line-moves").value.trim() || $("#opening-line-notes").value.trim()) {
+      if (!window.confirm("Discard the unsaved text import and start on the board?")) return;
+    }
+    if (dirtyOpeningNote() && !(await saveOpeningNote())) return;
+    if (openingBoard?.mode === "edit" && $("#opening-board-name").value !== openingBoard.line.name &&
+        !window.confirm("Discard the unsaved line name?")) return;
+    try {
+      analysing = true; setBusy(button, true, "Creating…");
+      const next = clone(state), opening = next.openings.find((item) => item.id === openingId);
+      const line = {id: crypto.randomUUID(), name, text: "", notes: "", moves: []};
+      opening.lines.push(line);
+      await persist(next);
+      resetOpeningLineForm(); renderOpenings();
+      startOpeningBoard(line, "edit", opening.color);
+      notify("Line created. Play moves on the board; each move saves automatically.");
+    } catch (error) { notify(error.message, true); }
+    finally { analysing = false; setBusy(button, false); }
+  });
   $("#opening-line-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     if (analysing || !openingId) return;
+    if (dirtyOpeningNote() && !(await saveOpeningNote())) return;
+    if (openingBoard?.mode === "edit" && $("#opening-board-name").value !== openingBoard.line.name &&
+        !window.confirm("Discard the unsaved line name?")) return;
     const button = event.submitter, name = $("#opening-line-name").value.trim();
     const text = $("#opening-line-moves").value.trim(), notes = $("#opening-line-notes").value;
     if (!name) { notify("Enter a line name.", true); return; }
@@ -1957,14 +2061,9 @@ function registerEvents() {
     const line = opening?.lines.find((item) => item.id === button.dataset.lineId);
     if (!line) return;
     const action = button.dataset.openingAction;
-    if (action === "study" || action === "practice") { startOpeningBoard(line, action, opening.color); return; }
     if (!canLeaveOpening()) return;
-    if (action === "edit") {
-      openingLineId = line.id;
-      $("#opening-line-name").value = line.name; $("#opening-line-moves").value = line.text;
-      $("#opening-line-notes").value = line.notes; $("#opening-line-heading").textContent = "Edit line";
-      $("#opening-line-cancel").hidden = false; openingDraft = openingFormValues();
-      $("#opening-line-name").focus();
+    if (["study", "practice", "edit"].includes(action)) {
+      startOpeningBoard(line, action, opening.color);
     } else if (action === "delete" && window.confirm(`Delete "${line.name}" and its move notes?`)) {
       try {
         analysing = true; button.disabled = true;
@@ -1977,20 +2076,85 @@ function registerEvents() {
       finally { analysing = false; button.disabled = false; }
     }
   });
-  $("#opening-board-close").addEventListener("click", () => {
+  $("#opening-board-close").addEventListener("click", async () => {
+    if (analysing || !(await saveOpeningNote())) return;
+    if (openingBoard?.mode === "edit" && $("#opening-board-name").value !== openingBoard.line.name &&
+        !window.confirm("Discard the unsaved line name?")) return;
     openingBoard = null; $("#opening-board-section").hidden = true;
   });
-  $("#opening-board-back").addEventListener("click", () => {
-    if (openingBoard?.mode === "study" && openingBoard.index > 0) void loadOpeningBoard(openingBoard.index - 1);
+  $("#opening-board-back").addEventListener("click", async () => {
+    const current = openingBoard;
+    if (current && current.mode !== "practice" && current.index > 0 && await saveOpeningNote() && openingBoard === current) {
+      void loadOpeningBoard(current.index - 1);
+    }
   });
-  $("#opening-board-next").addEventListener("click", () => {
-    if (openingBoard?.mode === "study" && openingBoard.index < openingBoard.line.moves.length) void loadOpeningBoard(openingBoard.index + 1);
+  $("#opening-board-next").addEventListener("click", async () => {
+    const current = openingBoard;
+    if (current && current.mode !== "practice" && current.index < current.line.moves.length && await saveOpeningNote() && openingBoard === current) {
+      void loadOpeningBoard(current.index + 1);
+    }
   });
-  $("#opening-board-reset").addEventListener("click", () => { if (openingBoard) void loadOpeningBoard(0); });
-  $("#opening-board").addEventListener("click", (event) => {
+  $("#opening-board-reset").addEventListener("click", async () => {
+    const current = openingBoard;
+    if (current && await saveOpeningNote() && openingBoard === current) void loadOpeningBoard(0);
+  });
+  $("#opening-move-note").addEventListener("input", () => {
+    clearTimeout(openingNoteTimer);
+    $("#opening-note-status").textContent = "Unsaved note…";
+    openingNoteTimer = setTimeout(() => { void saveOpeningNote(); }, 500);
+  });
+  $("#opening-note-retry").addEventListener("click", () => { void saveOpeningNote(); });
+  $("#opening-board-remove").addEventListener("click", async (event) => {
+    const current = openingBoard, button = event.currentTarget;
+    if (!current || current.mode !== "edit" || !current.index || analysing || current.loading) return;
+    if (!(await saveOpeningNote())) return;
+    if (!window.confirm("Remove this move and all following moves and their notes?")) return;
+    const index = current.index - 1;
+    try {
+      current.loading = true; analysing = true; setBusy(button, true, "Removing…");
+      renderOpeningBoard();
+      const moves = current.line.moves.slice(0, index);
+      const response = await request("/api/explore-position", {fen: STARTING_FEN, moves: moves.map((item) => item.uci)});
+      const position = await response.json();
+      const next = clone(state), line = next.openings.find((item) => item.id === openingId).lines.find((item) => item.id === current.line.id);
+      line.moveNotes = openingNotes(line).slice(0, index);
+      line.notes = line.moveNotes.map((note) => note.replace(/[\r\n]+/g, " ")).join("\n");
+      line.moves = moves;
+      line.text = moves.map((item) => item.san).join(" ");
+      await persist(next);
+      current.line = line; current.position = position; current.index = index; current.selected = "";
+      $("#opening-move-note").value = index ? (openingNotes(line)[index - 1] || "") : "";
+      $("#opening-note-status").textContent = "";
+      $("#opening-board-status").classList.remove("error-text");
+      $("#opening-board-status").textContent = "Move removed and saved.";
+      renderOpenings();
+    } catch (error) {
+      $("#opening-board-status").textContent = `Could not remove move: ${error.message}`;
+      $("#opening-board-status").classList.add("error-text");
+    } finally {
+      current.loading = false; analysing = false; setBusy(button, false); renderOpeningBoard();
+    }
+  });
+  $("#opening-board-rename").addEventListener("click", async (event) => {
+    const current = openingBoard, name = $("#opening-board-name").value.trim(), button = event.currentTarget;
+    if (!current || current.mode !== "edit" || analysing) return;
+    if (!name) { notify("Enter a line name.", true); return; }
+    if (!(await saveOpeningNote())) return;
+    try {
+      current.loading = true; analysing = true; setBusy(button, true, "Saving…");
+      renderOpeningBoard();
+      const next = clone(state), line = next.openings.find((item) => item.id === openingId).lines.find((item) => item.id === current.line.id);
+      line.name = name;
+      await persist(next);
+      current.line = line; $("#opening-board-name").value = name;
+      renderOpenings(); renderOpeningBoard(); notify("Line renamed.");
+    } catch (error) { notify(error.message, true); }
+    finally { current.loading = false; analysing = false; setBusy(button, false); renderOpeningBoard(); }
+  });
+  $("#opening-board").addEventListener("click", async (event) => {
     const current = openingBoard, square = event.target.closest("[data-square]")?.dataset.square;
-    if (!current || current.loading || current.mode !== "practice" || !square ||
-        current.index >= current.line.moves.length) return;
+    if (!current || current.loading || analysing || current.mode === "study" || !square ||
+        (current.mode === "practice" && current.index >= current.line.moves.length)) return;
     const candidates = current.position.moves.filter((move) => move.slice(0, 4) === current.selected + square);
     if (candidates.length) {
       let move = candidates[0];
@@ -2000,11 +2164,42 @@ function registerEvents() {
         move = candidates.find((candidate) => candidate[4] === promotion.trim().toLowerCase());
         if (!move) { $("#opening-board-status").textContent = "Choose q, r, b, or n for promotion."; return; }
       }
-      if (move !== current.line.moves[current.index].uci) {
+      if (current.mode === "practice" && move !== current.line.moves[current.index].uci) {
         $("#opening-board-status").textContent = "That move is not in this saved line. Try again.";
         current.selected = ""; renderOpeningBoard(); return;
       }
-      void loadOpeningBoard(current.index + 1);
+      if (current.mode === "practice") { void loadOpeningBoard(current.index + 1); return; }
+      if (!(await saveOpeningNote()) || openingBoard !== current) return;
+      if (current.line.moves[current.index]?.uci === move) { void loadOpeningBoard(current.index + 1); return; }
+      if (current.index < current.line.moves.length &&
+          !window.confirm("Replace the remaining moves and their notes in this line?")) return;
+      if (current.index >= 300) { $("#opening-board-status").textContent = "A line can contain at most 300 half-moves."; return; }
+      try {
+        current.loading = true; analysing = true;
+        renderOpeningBoard();
+        $("#opening-board-status").textContent = "Saving move…";
+        const moves = current.line.moves.slice(0, current.index);
+        const response = await request("/api/explore-position", {fen: STARTING_FEN, moves: [...moves.map((item) => item.uci), move]});
+        const position = await response.json();
+        const next = clone(state), line = next.openings.find((item) => item.id === openingId).lines.find((item) => item.id === current.line.id);
+        line.moves = [...moves, {uci: move, san: position.san, marked: false}];
+        line.text = line.moves.map((item) => item.san).join(" ");
+        line.moveNotes = openingNotes(line).slice(0, current.index);
+        line.notes = line.moveNotes.map((note) => note.replace(/[\r\n]+/g, " ")).join("\n");
+        await persist(next);
+        current.line = line; current.position = position; current.index++; current.selected = "";
+        $("#opening-move-note").value = "";
+        $("#opening-note-status").textContent = "";
+        $("#opening-note-retry").hidden = true;
+        $("#opening-board-status").classList.remove("error-text");
+        $("#opening-board-status").textContent = position.result ? `Game over: ${position.result}. Move saved.` : `${position.turn} to move. Move saved.`;
+        renderOpenings();
+      } catch (error) {
+        $("#opening-board-status").textContent = `Could not save move: ${error.message}`;
+        $("#opening-board-status").classList.add("error-text");
+      } finally {
+        current.loading = false; analysing = false; renderOpeningBoard();
+      }
     } else {
       current.selected = current.position.moves.some((move) => move.startsWith(square)) ? square : "";
       renderOpeningBoard();

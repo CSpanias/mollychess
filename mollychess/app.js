@@ -867,18 +867,37 @@ function replayAssessment(move) {
 }
 function replayOpeningStatus() {
   const opening = (state.openings || []).find((item) => item.id === selectedReview().openingLink?.openingId);
-  if (!opening) return "";
+  if (!opening) return (state.openings || []).length
+    ? 'Link an opening to compare this game and save a line. <button type="button" class="button secondary" data-link-opening>Link opening</button>'
+    : "Create an opening in Openings, then link it here to compare and save game lines.";
   if (gameReplay.initialFen !== STARTING_FEN) return "Opening matching is unavailable for games with a custom starting position.";
-  if (!gameReplayIndex) return "Select a game move to compare it with your repertoire.";
+  const label = (move) => `${move.moveNumber}${move.color === "black" ? "..." : "."} ${move.san}`;
+  const lines = opening.lines.filter((line) => line.source !== "game" && line.moves.length);
+  const comparisons = lines.map((line) => {
+    let matched = 0;
+    while (matched < line.moves.length && matched < gameReplay.moves.length &&
+        line.moves[matched].uci === gameReplay.moves[matched].uci) matched++;
+    return {line, matched};
+  });
+  const longest = Math.max(0, ...comparisons.map((item) => item.matched));
+  const matching = comparisons.filter((item) => item.matched === longest && longest > 0);
+  const matchText = matching.length ? matching.map(({line, matched}) => {
+    const ending = matched === line.moves.length && matched < gameReplay.moves.length
+      ? "line ends there" : matched < gameReplay.moves.length ? `game differs at ${label(gameReplay.moves[matched])}` : "game ends there";
+    return `${escapeHTML(line.name)}: through ${escapeHTML(label(gameReplay.moves[matched - 1]))}, ${escapeHTML(ending)}`;
+  }).join("<br>") : lines.length ? "No repertoire line matches the game's first move." : "This opening has no repertoire lines with moves yet.";
   const played = gameReplay.moves.slice(0, gameReplayIndex);
-  const repertoire = opening.lines.filter((line) => line.source !== "game" && line.moves.length);
-  const matches = repertoire.filter((line) =>
-    played.every((move, index) => line.moves[index]?.uci === move.uci));
-  const duplicate = opening.lines.some((line) => line.moves.length === played.length &&
+  const duplicate = gameReplayIndex > 0 && opening.lines.some((line) => line.moves.length === played.length &&
     played.every((move, index) => line.moves[index].uci === move.uci));
-  if (matches.length) return `Matches ${matches.map((line) => escapeHTML(line.name)).join(", ")}${matches.some((line) => line.moves.length > played.length) ? " so far" : ""}.`;
-  return `${repertoire.length ? "This game differs from your saved repertoire." : "No repertoire lines to compare."} ${
-    duplicate ? "This game line is already saved." : '<button type="button" class="button secondary" data-save-game-line>Save through this move</button>'}`;
+  return `<p><strong>${escapeHTML(opening.name)}</strong><br>${matching.length ? "Best match: " : ""}${matchText}</p>
+    <label>Save game through
+      <select id="game-line-cutoff" aria-label="Final move of game line">
+        <option value="0">Select a final move</option>
+        ${gameReplay.moves.map((move, index) => `<option value="${index + 1}"${gameReplayIndex === index + 1 ? " selected" : ""}>${escapeHTML(label(move))}</option>`).join("")}
+      </select>
+    </label>
+    <button type="button" class="button secondary" data-save-game-line${!gameReplayIndex || duplicate ? " disabled" : ""}>Save game line</button>
+    <p class="hint">${duplicate ? "This exact line is already saved." : "Saved separately under From games. You can also select a move in the game list."}</p>`;
 }
 async function loadReplayPosition(history = []) {
   const previous = gameVariation;
@@ -1004,10 +1023,11 @@ function renderGameReplayContent() {
     <div class="game-replay-panel"><div class="game-replay-panel-heading"><h4>Game moves</h4><span class="subtle">${escapeHTML(review.result)}</span></div>
       <p class="hint">Ratings are MollyChess engine estimates for both players, not Chess.com classifications.${review.assessments ? ` ${escapeHTML(review.assessmentEngine || review.engine)}, depth ${escapeHTML(review.assessmentDepth ?? review.depth)}.` : ""}</p>
       ${review.assessments ? '<details><summary>Analysis options</summary><p class="hint">Reanalysis keeps your existing study positions, notes and links.</p><button type="button" class="button secondary" data-assess-game>Reanalyse all moves</button></details>' : '<p class="hint">This older review has no full-game assessments. Your notes and links will be kept.</p><button type="button" class="button secondary" data-assess-game>Analyse all moves</button>'}
+      <section class="game-replay-opening"><h4>Opening match</h4><div id="game-replay-opening"></div></section>
       <div class="game-replay-moves" id="game-replay-moves" role="region" aria-label="Game moves" tabindex="0">
         ${rows.map((row) => `<div class="game-move-row"><span>${row.number}.</span><div>${row.white}</div><div>${row.black}</div></div>`).join("")}
       </div>
-      <p id="game-replay-assessment" role="status"></p><p id="game-replay-opening"></p>
+      <p id="game-replay-assessment" role="status"></p>
       <div class="game-review-highlights"><h4>Study positions</h4>
         ${highlights ? `<p class="hint">Up to three engine-estimated evaluation drops, ranked for review.</p><div class="study-position-list">${highlights}</div>` :
           `<p class="subtle">No significant evaluation drops found at depth ${escapeHTML(review.depth)}. This is an estimate, not proof of perfect play.</p>`}
@@ -2706,6 +2726,15 @@ function registerEvents() {
     }
   });
   $("#analysis-review").addEventListener("change", (event) => {
+    if (event.target.id === "game-line-cutoff" && gameReplay && !analysing) {
+      const index = Number(event.target.value);
+      if (Number.isInteger(index) && index >= 0 && index <= gameReplay.moves.length) {
+        gameReplayIndex = index;
+        renderGameReplaySelection();
+        $("#game-line-cutoff")?.focus({preventScroll: true});
+      }
+      return;
+    }
     const input = event.target.closest('select[data-study-field="outcome"]');
     if (input && reviewDraft && Object.hasOwn(STUDY_OUTCOMES, input.value)) {
       const link = (reviewDraft[reviewPositionIndex].studyLinks || []).find((item) => item.noteId === input.dataset.noteId);
@@ -2733,6 +2762,11 @@ function registerEvents() {
   });
   $("#analysis-review").addEventListener("click", async (event) => {
     if (analysing) return;
+    if (event.target.closest("[data-link-opening]")) {
+      $("#review-opening").open = true;
+      $("#review-opening-select").focus();
+      return;
+    }
     if (event.target.closest("[data-assess-game]")) {
       const review = selectedReview();
       await analyseSelectedGame(review.pgn, review.color, event.target.closest("[data-assess-game]"), null, review.id);

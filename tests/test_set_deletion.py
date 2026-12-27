@@ -1801,6 +1801,53 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.wait_for_selector(".move-rating")
         self.assertEqual(self.page.locator(".move-rating").count(), 2)
 
+    def test_opening_match_prompts_link_and_shows_longest_lines(self):
+        review = game_review("review", "Alice")
+        review["pgn"] = "1. e4 e5 2. Nf3 Nc6 1-0"
+        def line(identifier, sans, source=None):
+            board = chess.Board()
+            moves = []
+            for san in sans:
+                move = board.parse_san(san)
+                moves.append({"uci": move.uci(), "san": san, "marked": False})
+                board.push(move)
+            return {"id": identifier, "name": identifier, "text": " ".join(sans),
+                    "notes": "", "moves": moves, **({"source": source} if source else {})}
+        self.data["openings"] = [{"id": "opening", "name": "Opening", "color": "white", "lines": [
+            line("Ends early", ["e4", "e5", "Nf3"]),
+            line("Different move", ["e4", "e5", "Nf3", "d6"]),
+            line("Earlier game", ["e4", "e5", "Nf3", "Nc6"], "game"),
+            line("Other", ["d4", "d5"])]}]
+        short = game_review("short", "Bob")
+        short["openingLink"] = {"openingId": "opening", "lineId": ""}
+        unmatched = game_review("unmatched", "Carol")
+        unmatched.update(pgn="1. c4 e5 1-0", openingLink={"openingId": "opening", "lineId": ""})
+        self.data["gameReviews"] = [review, short, unmatched]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.locator("#analysis-workspace-button").click()
+        self.select_review("review")
+        self.page.locator("[data-link-opening]").click()
+        self.assertTrue(self.page.locator("#review-opening").evaluate("(el) => el.open"))
+        self.page.locator("#review-opening-select").select_option("opening")
+        self.page.locator("#review-opening-form button").click()
+        self.page.get_by_text("Opening link saved.", exact=True).wait_for()
+        match = self.page.locator("#game-replay-opening").inner_text()
+        self.assertIn("Ends early: through 2. Nf3, line ends there", match)
+        self.assertIn("Different move: through 2. Nf3, game differs at 2... Nc6", match)
+        self.assertNotIn("Earlier game", match)
+        self.assertNotIn("Other:", match)
+        self.page.locator("#game-line-cutoff").select_option("3")
+        self.assertTrue(self.page.locator("[data-save-game-line]").is_disabled())
+        self.assertIn("already saved", self.page.locator("#game-replay-opening").inner_text())
+        self.select_review("short")
+        self.page.wait_for_selector("#game-line-cutoff")
+        self.assertIn("through 1... e5, game ends there", self.page.locator("#game-replay-opening").inner_text())
+        self.select_review("unmatched")
+        self.page.wait_for_selector("#game-line-cutoff")
+        self.assertIn("No repertoire line matches", self.page.locator("#game-replay-opening").inner_text())
+
     def test_game_line_matches_prefix_and_saves_explicit_cutoff(self):
         review = game_review("review", "Alice")
         review["pgn"] = "1. e4 e5 2. Nf3 Nc6 1-0"
@@ -1820,11 +1867,15 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.wait_for_selector("#set-select option", state="attached")
         self.page.locator("#analysis-workspace-button").click()
         self.select_review("review")
-        self.page.locator('[data-game-index="2"]').click()
-        self.assertIn("Matches Main so far", self.page.locator("#game-replay-opening").inner_text())
-        self.assertEqual(self.page.locator("[data-save-game-line]").count(), 0)
-        self.page.locator('[data-game-index="3"]').click()
-        self.assertIn("differs", self.page.locator("#game-replay-opening").inner_text())
+        self.page.wait_for_selector("#game-line-cutoff")
+        self.assertIn("Best match: Main: through 1... e5, game differs at 2. Nf3",
+                      self.page.locator("#game-replay-opening").inner_text())
+        self.assertTrue(self.page.locator("[data-save-game-line]").is_disabled())
+        self.page.locator("#game-line-cutoff").select_option("2")
+        self.assertIn("1... e5", self.page.locator("#game-replay-current").inner_text())
+        self.assertTrue(self.page.locator("[data-save-game-line]").is_enabled())
+        self.page.locator("#game-line-cutoff").select_option("3")
+        self.assertIn("2. Nf3", self.page.locator("#game-replay-current").inner_text())
         self.page.route("**/api/data", lambda route: route.fulfill(status=500, json={"error": "Storage unavailable"}), times=1)
         self.page.once("dialog", lambda dialog: dialog.accept("Played line"))
         self.page.locator("[data-save-game-line]").click()
@@ -1838,6 +1889,8 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(lines[1]["source"], "game")
         self.assertEqual([move["san"] for move in lines[1]["moves"]], ["e4", "e5", "Nf3"])
         self.assertIn("already saved", self.page.locator("#game-replay-opening").inner_text())
+        self.assertTrue(self.page.locator("[data-save-game-line]").is_disabled())
+        self.assertIn("Best match: Main", self.page.locator("#game-replay-opening").inner_text())
         self.page.locator("#openings-workspace-button").click()
         card = self.page.locator('[data-opening-id="opening"]')
         self.assertIn("From games", card.inner_text())

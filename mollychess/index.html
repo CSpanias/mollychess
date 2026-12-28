@@ -106,7 +106,6 @@
       </section>
     </section>
     <section id="training" class="page">
-      <div id="cycle-stats" class="stats-grid" aria-label="Cycle summary"></div>
       <section class="card exercise-card">
         <div class="card-heading"><div><p class="eyebrow">YOUR SESSION</p><h3>Exercise log</h3><p class="subtle">Enter each solve directly here. Dates are editable plans until you record a score.</p></div>
           <div class="group-nav"><button id="prev-group" class="icon-button" aria-label="Previous group">←</button><span id="group-label"></span><button id="next-group" class="icon-button" aria-label="Next group">→</button></div>
@@ -159,16 +158,17 @@
           <details id="puzzle-solutions">
             <summary>Manage saved solution lines</summary>
             <form id="puzzle-solutions-form" class="stack">
-              <label>Solution lines<textarea id="puzzle-lines" rows="4" maxlength="30000" placeholder="One line per row, for example: 1. e4 e5 2. Nf3!" required></textarea></label>
+              <label>Solution lines (optional)<textarea id="puzzle-lines" rows="4" maxlength="30000" placeholder="One line per row, for example: 1. e4 e5 2. Nf3!"></textarea></label>
               <label>Number of checkmarks in the exercise<input id="puzzle-checkmarks" type="number" min="0" max="99" step="1" required></label>
-              <p class="hint">Enter moves in chess notation, one variation per row. Add ! after each checkmarked move, not the first move. Enter the total number of checkmarks once, even if a move appears in several lines.</p>
-              <button type="submit" class="button secondary">Save solution lines</button>
+              <p class="hint">The maximum is one point for the first move plus one per checkmark. Optionally enter variations in chess notation, one per row, with ! after each checkmarked move. Enter the total checkmarks once, even if a move appears in several lines.</p>
+              <button type="submit" class="button secondary">Save solution</button>
             </form>
-            <button type="button" class="button secondary" id="puzzle-remove-solutions">Remove solution lines</button>
+            <button type="button" class="button secondary" id="puzzle-remove-solutions">Remove solution and checkmarks</button>
           </details>
         </section>
         <div class="table-wrap"><table><thead><tr><th>Exercise</th><th>Position</th><th>Planned / actual date</th><th>Solve seconds</th><th>Score</th><th>Maximum</th><th>Motif</th><th>Timer</th></tr></thead><tbody id="exercise-rows"></tbody></table></div>
         <div class="exercise-footer"><p class="hint">Start begins the countdown. Stop when you have an answer, before checking the solution. At the limit, an alarm sounds and timing stops automatically without changing your score. Save the group before navigating away.</p><button id="save-exercises" class="button primary">Save exercises</button></div>
+        <details class="training-summary"><summary>Cycle summary</summary><div id="cycle-stats" class="stats-grid" aria-label="Cycle summary"></div></details>
       </section>
     </section>
     <section id="motifs" class="page" hidden>

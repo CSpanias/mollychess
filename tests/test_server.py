@@ -26,6 +26,12 @@ class AnalysisTests(unittest.TestCase):
             with self.subTest(text=text), self.assertRaises(ValueError):
                 parse_study_lines(chess.STARTING_FEN, text)
 
+    def test_black_solution_line_marks_continuation(self):
+        fen = "r7/7r/6k1/8/8/8/7P/7K b - - 0 1"
+        line = parse_study_lines(fen, "1... Rxh2 2. Kxh2 Rh8!")[0]
+        self.assertEqual([move["san"] for move in line], ["Rxh2+", "Kxh2", "Rh8+"])
+        self.assertEqual([move["marked"] for move in line], [False, False, True])
+
     def test_game_replay_contains_each_position_and_move(self):
         replay = game_replay(self.pgn)
         self.assertEqual(replay["initialFen"], chess.STARTING_FEN)

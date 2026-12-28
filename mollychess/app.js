@@ -164,8 +164,10 @@ function validateData(data) {
     if (set.solutions !== undefined && (!set.solutions || typeof set.solutions !== "object" || Array.isArray(set.solutions) ||
         Object.entries(set.solutions).some(([position, solution]) =>
           !/^[1-9]\d*$/.test(position) || !solution || solution.fen !== set.puzzles?.[position] ||
-          typeof solution.text !== "string" || !solution.text.trim() || solution.text.length > 30000 ||
-          !isInteger(solution.checkmarks) || solution.checkmarks > 99 || !validStudyLines(solution.lines)))) {
+          typeof solution.text !== "string" || solution.text.length > 30000 ||
+          !isInteger(solution.checkmarks) || solution.checkmarks > 99 ||
+          (solution.text.trim() ? !validStudyLines(solution.lines) :
+            !Array.isArray(solution.lines) || solution.lines.length !== 0)))) {
       throw new Error("Backup contains invalid puzzle solutions.");
     }
     setIds.add(set.id);
@@ -1620,13 +1622,8 @@ function renderTraining() {
   const items = exercisesFor(cycleNo);
   const stats = trainingStats(items);
   const percentage = !stats.missing && stats.maximum ? `${(100 * stats.points / stats.maximum).toFixed(1)}%` : "—";
-  const progress = selectedSet().cycles.map((c) => {
-    const all = exercisesFor(c.cycle);
-    const completed = all.filter((e) => e.score !== null).length;
-    return `<li>Cycle ${c.cycle}: ${completed} / ${all.length}</li>`;
-  }).join("");
   $("#cycle-stats").innerHTML =
-    `<div class="stat"><span>Completed · Cycle ${cycleNo}</span><strong>${stats.scored.length} / ${items.length}</strong><small>scored exercises</small><details class="cycle-summary"><summary>All cycles</summary><ul>${progress}</ul></details></div>` +
+    stat(`Completed · Cycle ${cycleNo}`, `${stats.scored.length} / ${items.length}`, "scored exercises") +
     stat("Solve time", `${(stats.seconds / 60).toFixed(1)} min`, `${stats.timed.length} timed exercises`) +
     stat("Score", percentage, stats.missing ? `${stats.missing} missing maximum` : `${stats.points} / ${stats.maximum} points`) +
     stat("Planned finish", displayDate(plannedFinish(cycle)), cycle.finish ? `Finished ${cycle.finish}` : "not yet completed");
@@ -1783,7 +1780,7 @@ function renderPuzzle() {
   $("#puzzle-panel .puzzle-layout").classList.toggle("show-analysis", puzzle.analysisActive);
   $("#puzzle-dialog").classList.toggle("analysis-open", puzzle.analysisActive);
   $("#puzzle-remove").hidden = !selectedSet().puzzles?.[puzzle.number];
-  $("#puzzle-solutions").hidden = !position || !$("#puzzle-import").hidden;
+  $("#puzzle-solutions").hidden = !position || $("#puzzle-import").hidden;
   $("#puzzle-session").hidden = !position || !$("#puzzle-import").hidden;
   $("#puzzle-remove-solutions").hidden = !selectedSet().solutions?.[puzzle.number];
   const items = exercisesFor(cycleNo);
@@ -1793,7 +1790,7 @@ function updatePuzzleScore() {
   if (!puzzle || puzzle.analysisActive || puzzle.revealed) return;
   const solution = selectedSet().solutions?.[puzzle.number];
   const moves = puzzle.history.slice(1).map((item) => item.uci);
-  if (!solution || !moves.length) return;
+  if (!solution?.lines.length || !moves.length) return;
   const matches = solution.lines.filter((line) => line[0].uci === moves[0]);
   let score = matches.length ? 1 : 0;
   let matched = matches;
@@ -1803,9 +1800,8 @@ function updatePuzzleScore() {
   }
   score = Math.min(score, 1 + solution.checkmarks);
   $("#puzzle-score").value = String(score);
-  $("#puzzle-maximum").value = String(1 + solution.checkmarks);
   $("#puzzle-score-feedback").textContent = matches.length
-    ? `Suggested score: ${score} of ${1 + solution.checkmarks}. Only moves on a matching saved line are counted.`
+    ? `Suggested score: ${score}. Only moves on a matching saved line are counted.`
     : "The first move is not in your saved lines. Adjust the score if it is another valid answer.";
 }
 function hidePuzzleAnalysis() {
@@ -1945,7 +1941,7 @@ function openPuzzle(number, editing = false) {
   $("#puzzle-dialog").append($("#puzzle-panel"));
   $("#puzzle-dialog").showModal();
   if (editing) $("#puzzle-text").focus({preventScroll: true});
-  else if (fen) loadPuzzle(puzzle.history);
+  if (fen) loadPuzzle(puzzle.history);
 }
 function dirtyCycle() {
   const cycle = chosenCycle();
@@ -3323,6 +3319,15 @@ function registerEvents() {
     }
     openPuzzle(number, editing);
   });
+  $("#exercise-rows").addEventListener("input", (event) => {
+    const input = event.target, row = input.closest("tr");
+    if (!row) return;
+    const maximum = row.querySelector('[data-field="maximum"]');
+    if (input === maximum) maximum.dataset.userEdited = "true";
+    if (input.dataset.field !== "score" || !input.value || maximum.value || maximum.dataset.userEdited) return;
+    const solution = selectedSet().solutions?.[row.dataset.position];
+    if (solution) maximum.value = String(1 + solution.checkmarks);
+  });
   function dismissPuzzle() {
     if (analysing) return;
     if (timer) { notify("Stop the exercise timer before closing the puzzle.", true); return; }
@@ -3347,8 +3352,11 @@ function registerEvents() {
       if (checkmarks === null || checkmarks > 99) throw new Error("Enter a checkmark count from 0 to 99.");
       const text = $("#puzzle-lines").value.trim();
       analysing = true; setBusy(button, true, "Saving…");
-      const response = await request("/api/study-lines", {fen: current.history[0].fen, text});
-      const {lines} = await response.json();
+      let lines = [];
+      if (text) {
+        const response = await request("/api/study-lines", {fen: current.history[0].fen, text});
+        ({lines} = await response.json());
+      }
       if (lines.some((line) => line.filter((move) => move.marked).length > checkmarks)) {
         throw new Error("A line has more marked moves than the exercise's checkmark count.");
       }
@@ -3356,16 +3364,17 @@ function registerEvents() {
       (selectedSet(next).solutions ||= {})[current.number] = {fen: current.history[0].fen, text, checkmarks, lines};
       await persist(next);
       $("#puzzle-lines").value = text;
+      $("#puzzle-checkmarks").value = String(checkmarks);
       current.solutionDraft = JSON.stringify([text, String(checkmarks)]);
       $("#puzzle-solutions").open = false;
       renderPuzzle();
-      notify("Solution lines saved for all cycles.");
+      notify("Solution saved for all cycles.");
     } catch (error) { notify(error.message, true); }
     finally { analysing = false; setBusy(button, false); }
   });
   $("#puzzle-remove-solutions").addEventListener("click", async (event) => {
     if (!puzzle || analysing || timer) return;
-    if (!window.confirm("Remove saved solution lines from all cycles? Scores will be kept.")) return;
+    if (!window.confirm("Remove saved solution lines and checkmarks from all cycles? Scores will be kept.")) return;
     const button = event.currentTarget;
     try {
       analysing = true; setBusy(button, true, "Removing…");
@@ -3375,14 +3384,14 @@ function registerEvents() {
       $("#puzzle-lines").value = ""; $("#puzzle-checkmarks").value = "";
       puzzle.solutionDraft = JSON.stringify(["", ""]);
       $("#puzzle-solutions").open = false;
-      renderPuzzle(); notify("Solution lines removed.");
+      renderPuzzle(); notify("Solution and checkmarks removed.");
     } catch (error) { notify(error.message, true); }
     finally { analysing = false; setBusy(button, false); }
   });
   $("#puzzle-reveal").addEventListener("click", () => {
     if (!puzzle) return;
     const solution = selectedSet().solutions?.[puzzle.number];
-    if (!solution) { notify("No solution lines saved for this exercise.", true); return; }
+    if (!solution?.lines.length) { notify("No solution lines saved for this exercise.", true); return; }
     if (timer) { updatePuzzleTimer(); if (timer) stopPuzzleTimer(); }
     puzzle.revealed = true;
     $("#puzzle-solution-reveal").textContent = solution.text;
@@ -3506,13 +3515,14 @@ function registerEvents() {
         text: $("#puzzle-text").value, pgnPosition: $("#puzzle-pgn-position").value,
       });
       const position = await response.json(), next = clone(state);
-      const clearSolution = selectedSet(next).puzzles?.[current.number] !== position.fen && selectedSet(next).solutions?.[current.number];
-      if (clearSolution) {
-        delete selectedSet(next).solutions[current.number];
+      const positionChanged = selectedSet(next).puzzles?.[current.number] !== position.fen;
+      if (positionChanged) {
+        if (dirtySolutionInput() && !window.confirm("Discard the unsaved solution edits for the previous position?")) return;
+        if (selectedSet(next).solutions) delete selectedSet(next).solutions[current.number];
       }
       (selectedSet(next).puzzles ||= {})[current.number] = position.fen;
       await persist(next);
-      if (clearSolution) {
+      if (positionChanged) {
         $("#puzzle-lines").value = ""; $("#puzzle-checkmarks").value = "";
         current.solutionDraft = JSON.stringify(["", ""]);
       }

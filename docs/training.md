@@ -37,7 +37,9 @@ Select **Open** to practise in a pop-up. Start the timer, calculate your answer,
 
 Choose **Continue training** on Home to open the first unscored exercise in the selected cycle. Play the moves for both sides, enter or adjust your score, and choose **Save and next**. Each save records the actual date and solve time before opening the next unscored exercise. Close the next puzzle to pause; returning to Continue training finds the next unscored exercise. The exercise log remains available for manual entry.
 
-To enter your own solution, open a puzzle and expand **Manage saved solution lines**. Enter each complete variation on its own row in standard chess notation, starting at the saved puzzle position. Add `!` immediately after each later move marked with a checkmark, and enter the exercise's total number of checkmarks. For example:
+Select **Edit** beside a puzzle and expand **Manage saved solution lines**. Enter the exercise's total number of checkmarks to set its default maximum to one point for the first move plus one per checkmark. You can save the count without solution lines and change the maximum manually when scoring; existing saved scores and maxima are not changed.
+
+Optionally enter each complete variation on its own row in standard chess notation, starting at the saved puzzle position. Add `!` immediately after each later move marked with a checkmark. For example:
 
 ```text
 1. e4 e5! 2. Nf3!
@@ -53,7 +55,7 @@ Positions belong to the exercise in that set, so they are available in all seven
 1. Choose the set and cycle and use the arrows to navigate groups of eight.
 2. Enter the actual date on which the exercise was attempted.
 3. Enter solve time in seconds, or choose a **Puzzle limit (minutes)** and use **Start** and **Stop** for that row. The limit defaults to two minutes each time you open or reload the page.
-4. Enter the points earned and the maximum points available.
+4. Enter the points earned and the maximum points available. If a checkmark count is saved, the maximum defaults to one plus that count and can be changed.
 5. After solving, select **Show** in the **Motif** column, choose any applicable motifs, and select **Save exercises**. Motifs are hidden by default for each puzzle so they do not reveal its theme before you solve it. Select a motif again to remove it. Enter a custom motif and select **Add motif** if it is not listed. Custom motifs become available elsewhere in the set after saving.
 
 Motifs belong to a puzzle within a set and are shared across its cycles. M1 through M5 mean mate in one through five. Existing note text is preserved per cycle. For puzzles without an explicitly saved motif selection, the earliest non-empty cycle note is treated as one legacy motif, without splitting or changing the text. Show the motifs to review and replace it with standard selections if appropriate; clearing the selection prevents the legacy text from reappearing as a motif.

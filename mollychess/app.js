@@ -1931,8 +1931,13 @@ function renderPuzzle() {
   $("#puzzle-board").innerHTML = position ? explorerBoard(position, puzzle.color, puzzle.selected, "") : "";
   $("#puzzle-turn").textContent = position ? (position.result ? `Game over: ${position.result}` : `${position.turn} to move`) : "No position saved.";
   $("#puzzle-turn").hidden = puzzle.history.length > 1 && !position?.result;
+  const [, startingTurn, , , , fullmove] = puzzle.history[0]?.fen.split(" ") || [];
+  const startingPly = (Number(fullmove) - 1) * 2 + (startingTurn === "b" ? 1 : 0);
   $("#puzzle-history").textContent = puzzle.history.length > 1
-    ? `Moves: ${puzzle.history.slice(1).map((item) => item.san).join(" ")}` : puzzle.history.length ? "Starting position" : "";
+    ? `Moves: ${puzzle.history.slice(1).map((item, index) => {
+      const ply = startingPly + index, number = Math.floor(ply / 2) + 1;
+      return `${ply % 2 === 0 ? `${number}. ` : index === 0 ? `${number}... ` : ""}${item.san}`;
+    }).join(" ")}` : puzzle.history.length ? "Starting position" : "";
   $("#puzzle-panel").querySelector('[data-puzzle-action="back"]').disabled = !position || puzzle.history.length < 2;
   $("#puzzle-panel").querySelector('[data-puzzle-action="reset"]').disabled = !position || puzzle.history.length < 2;
   $("#puzzle-panel").querySelector('[data-puzzle-action="flip"]').disabled = !position;

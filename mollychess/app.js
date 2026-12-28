@@ -3690,9 +3690,11 @@ function registerEvents() {
       if (current.loading) throw new Error("Wait for the move to finish loading before saving.");
       if (dirtySolutionInput() || dirtyPuzzleInput()) throw new Error("Save or discard the puzzle edits first.");
       if (dirtyCycle()) throw new Error("Save or discard cycle edits before continuing.");
-      if ([...$("#exercise-rows").querySelectorAll("tr")].some((row) =>
-        Number(row.dataset.position) !== current.number && dirtyExerciseRow(row))) {
-        throw new Error("Save other exercise edits in the log before continuing.");
+      const otherEdits = [...$("#exercise-rows").querySelectorAll("tr")].filter((row) =>
+        Number(row.dataset.position) !== current.number && dirtyExerciseRow(row));
+      if (otherEdits.length) {
+        const numbers = otherEdits.map((row) => row.dataset.position).join(", ");
+        throw new Error(`Save edits for exercise${otherEdits.length === 1 ? "" : "s"} ${numbers} in the log before continuing.`);
       }
       const score = readNumber($("#puzzle-score"), 0), maximum = readNumber($("#puzzle-maximum"), 1);
       if (score === null) throw new Error("Enter a score before saving.");

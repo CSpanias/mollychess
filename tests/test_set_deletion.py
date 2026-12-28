@@ -216,6 +216,50 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.wait_for_selector("#set-select option", state="attached")
         self.assertEqual(self.saved_data()["sets"][0]["solutions"]["1"]["checkmarks"], 2)
 
+    def test_save_next_identifies_other_unsaved_exercises(self):
+        training = self.data["sets"][0]
+        training["last"] = 3
+        training["puzzles"] = {str(number): chess.STARTING_FEN for number in range(1, 4)}
+        original = list(training["exercises"])
+        training["exercises"].extend(
+            {**exercise, "position": position}
+            for position in (2, 3) for exercise in original
+        )
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.locator('[aria-label="Exercise 2 solve seconds"]').fill("12")
+        self.page.locator('[aria-label="Exercise 3 solve seconds"]').fill("15")
+        self.page.locator('[aria-label="Open puzzle 1"]').click()
+        self.page.locator("#puzzle-board button").first.wait_for()
+        self.page.locator("#puzzle-score").fill("1")
+        self.page.locator("#puzzle-save-next").click()
+        self.assertIn("Save edits for exercises 2, 3 in the log before continuing.",
+                      self.page.locator("#puzzle-notice").inner_text())
+        self.assertEqual(self.page.locator("#puzzle-score").input_value(), "1")
+        self.assertIsNone(self.saved_data()["sets"][0]["exercises"][0]["score"])
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        self.page.locator("#puzzle-close").click()
+        self.page.locator('[aria-label="Exercise 3 solve seconds"]').fill("")
+        self.page.locator('[aria-label="Open puzzle 1"]').click()
+        self.page.locator("#puzzle-board button").first.wait_for()
+        self.page.locator("#puzzle-score").fill("1")
+        self.page.locator("#puzzle-save-next").click()
+        self.assertIn("Save edits for exercise 2 in the log before continuing.",
+                      self.page.locator("#puzzle-notice").inner_text())
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        self.page.locator("#puzzle-close").click()
+        self.page.locator("#save-exercises").click()
+        self.page.get_by_text("Exercises saved locally.", exact=False).wait_for()
+        self.page.locator('[aria-label="Open puzzle 1"]').click()
+        self.page.locator("#puzzle-board button").first.wait_for()
+        self.page.locator("#puzzle-score").fill("1")
+        self.page.locator("#puzzle-save-next").click()
+        self.page.locator("#puzzle-title").get_by_text("Exercise 2", exact=True).wait_for()
+        exercises = self.saved_data()["sets"][0]["exercises"]
+        self.assertEqual(next(item for item in exercises if item["cycle"] == 1 and item["position"] == 1)["score"], 1)
+        self.assertEqual(next(item for item in exercises if item["cycle"] == 1 and item["position"] == 2)["seconds"], 12)
+
     def test_revealing_stops_automatic_scoring(self):
         self.data["sets"][0]["puzzles"] = {"1": chess.STARTING_FEN}
         write_json(Handler.data_path, self.data)

@@ -1536,6 +1536,7 @@ async function loadCustomPosition(history, move = null) {
   current.controller?.abort();
   const controller = new AbortController();
   current.controller = controller; current.loading = true;
+  $("#custom-practice-status").classList.remove("correct");
   $("#custom-practice-status").textContent = "Loading position…";
   try {
     const moves = history.slice(1).map((item) => item.uci);
@@ -2463,7 +2464,10 @@ function registerEvents() {
         const promotion = window.prompt("Promote to queen, rook, bishop, or knight (q, r, b, n):", "q");
         if (promotion === null) return;
         move = candidates.find((candidate) => candidate[4] === promotion.trim().toLowerCase());
-        if (!move) { $("#custom-practice-status").textContent = "Choose q, r, b, or n for promotion."; return; }
+        if (!move) {
+          $("#custom-practice-status").classList.remove("correct");
+          $("#custom-practice-status").textContent = "Choose q, r, b, or n for promotion."; return;
+        }
       }
       void loadCustomPosition(current.history, move);
     } else {
@@ -2482,8 +2486,10 @@ function registerEvents() {
     if (action === "check") {
       const moves = current.history.slice(1).map((move) => move.uci);
       const matches = current.item.lines.filter((line) => moves.every((move, index) => line[index]?.uci === move));
+      const correct = moves.length > 0 && matches.some((line) => line.length === moves.length);
+      $("#custom-practice-status").classList.toggle("correct", correct);
       $("#custom-practice-status").textContent = !moves.length ? "Play a line before checking." :
-        matches.some((line) => line.length === moves.length) ? "Correct: you found a saved solution." :
+        correct ? "Correct ✓" :
         matches.length ? "This line matches so far. Continue the line." : "This line is not in the saved solutions.";
     }
   });

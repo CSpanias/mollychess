@@ -908,9 +908,7 @@ function replayAssessment(move) {
 }
 function replayOpeningStatus() {
   const opening = (state.openings || []).find((item) => item.id === selectedReview().openingLink?.openingId);
-  if (!opening) return (state.openings || []).length
-    ? 'Link an opening to compare this game and save a line. <button type="button" class="button secondary" data-link-opening>Link opening</button>'
-    : "Create an opening in Openings, then link it here to compare and save game lines.";
+  if (!opening) return "";
   if (gameReplay.initialFen !== STARTING_FEN) return "Opening matching is unavailable for games with a custom starting position.";
   const label = (move) => `${move.moveNumber}${move.color === "black" ? "..." : "."} ${move.san}`;
   const lines = opening.lines.filter((line) => line.source !== "game" && line.moves.length);
@@ -1045,6 +1043,7 @@ function renderGameReplaySelection() {
     ? `${assessmentLabel(assessment.rating)} · Played ${assessment.played} (${replayScore(assessment.playedEvaluation)}), engine suggests ${assessment.best} (${replayScore(assessment.bestEvaluation)}). ${assessment.line} Scores are from the moving side's perspective.`
     : move && review.assessments ? "Assessment unavailable for this move." : "";
   $("#game-replay-opening").innerHTML = replayOpeningStatus();
+  $(".game-replay-opening").hidden = !$("#game-replay-opening").innerHTML;
   for (const button of $("#game-replay-moves").querySelectorAll("[data-game-index]")) {
     const active = Number(button.dataset.gameIndex) === gameReplayIndex;
     button.classList.toggle("active", active);
@@ -1085,17 +1084,18 @@ function renderGameReplayContent() {
         <button type="button" class="button secondary" id="game-replay-next" data-game-navigation="next" aria-label="Next move">▶</button>
         <button type="button" class="button secondary" id="game-replay-last" data-game-navigation="last" aria-label="Final position">▶|</button>
       </div><div id="game-replay-selected-study"></div>
-      <details id="game-replay-journal"${pendingJournalLinkId ? " open" : ""}><summary>Link journal notes</summary>
-        <p class="hint">Links refer to the current position in the game.</p><div id="replay-journal-links"></div></details>
       <p id="game-replay-journal-variation" class="hint" hidden>Return to the game to link a position.</p>
       <p id="game-replay-variation"></p><div id="game-replay-variation-controls" class="explorer-controls" hidden>
         <button type="button" class="button secondary" data-replay-variation="back">Back in variation</button>
         <button type="button" class="button secondary" data-replay-variation="reset">Return to game</button></div>
       <p id="game-replay-explore-status" role="status"></p>
       <button type="button" class="button secondary" id="game-replay-analyse-position" data-analyse-replay disabled>Analyse position</button></div>
-    <div class="game-replay-panel"><div class="game-replay-panel-heading"><h4>Game moves</h4><span class="subtle">${escapeHTML(review.result)}</span></div>
-      <p class="hint">Ratings are MollyChess engine estimates for both players, not Chess.com classifications.${review.assessments ? ` ${escapeHTML(review.assessmentEngine || review.engine)}, depth ${escapeHTML(review.assessmentDepth ?? review.depth)}.` : ""}</p>
-      ${review.assessments ? '<details><summary>Analysis options</summary><p class="hint">Reanalysis keeps your existing study positions, notes and links.</p><button type="button" class="button secondary" data-assess-game>Reanalyse all moves</button></details>' : '<p class="hint">This older review has no full-game assessments. Your notes and links will be kept.</p><button type="button" class="button secondary" data-assess-game>Analyse all moves</button>'}
+    <div class="game-replay-panel"><div class="game-replay-panel-heading"><h4>Game moves</h4><div class="game-replay-analysis-actions">
+      <span class="subtle">${escapeHTML(review.result)}</span>
+      <button type="button" class="button secondary" data-assess-game>${review.assessments ? "Reanalyse" : "Analyse"} all moves</button>
+      <details class="analysis-info"><summary aria-label="About game analysis">i</summary><p>Stockfish analyses every move for both players. Ratings are MollyChess estimates, not Chess.com classifications. Reanalysis updates move assessments and keeps your existing study positions, notes and links.</p></details>
+      </div></div>
+      ${review.assessments ? `<p class="hint">${escapeHTML(review.assessmentEngine || review.engine)}, depth ${escapeHTML(review.assessmentDepth ?? review.depth)}.</p>` : ""}
       <section class="game-replay-opening"><h4>Opening match</h4><div id="game-replay-opening"></div></section>
       <div class="game-replay-moves" id="game-replay-moves" role="region" aria-label="Game moves" tabindex="0">
         ${rows.map((row) => `<div class="game-move-row"><span>${row.number}.</span><div>${row.white}</div><div>${row.black}</div></div>`).join("")}
@@ -1112,10 +1112,16 @@ function renderGameReplay(studyIndex = null, replayTarget = null) {
   stopGameReplay();
   closeExplorer();
   const review = selectedReview();
+  $("#review-opening-anchor").append($("#review-opening"));
   $("#analysis-review").innerHTML = `<article id="game-replay">
-    <div class="review-heading"><div><p class="eyebrow">YOUR GAME</p><h3>${escapeHTML(review.white)} vs ${escapeHTML(review.black)}</h3></div></div>
+    <div class="review-heading"><div><p class="eyebrow">YOUR GAME</p><h3>${escapeHTML(review.white)} vs ${escapeHTML(review.black)}</h3></div>
+      <div class="review-heading-actions"><div id="replay-opening-control"></div>
+        <details id="game-replay-journal" hidden${pendingJournalLinkId ? " open" : ""}><summary class="button secondary">Link journal notes</summary>
+          <div class="replay-journal-panel"><p class="hint">Links refer to the current position in the game.</p><div id="replay-journal-links"></div></div></details>
+      </div></div>
     <div id="game-replay-content"><p class="subtle" role="status">Loading game…</p>
       ${reviewDraft.length ? '<button type="button" class="button secondary" data-open-study="0">Open study positions</button>' : ""}</div></article>`;
+  $("#replay-opening-control").append($("#review-opening"));
   const showReplay = () => {
     if (studyIndex !== null) {
       const index = replayStudyIndexes()[studyIndex];
@@ -1160,6 +1166,7 @@ function renderReviews(position = null, replayTarget = null) {
   if (!review) {
     reviewDraft = null;
     reviewOpeningDraft = null;
+    $("#review-opening-anchor").append($("#review-opening"));
     $("#analysis-review").textContent = "No review selected.";
     return;
   }
@@ -1173,11 +1180,7 @@ function renderReviews(position = null, replayTarget = null) {
   } else renderGameReplay(null, replayTarget);
 }
 function renderReviewOpening() {
-  const openings = state.openings || [], saved = selectedReview()?.openingLink;
-  const savedOpening = openings.find((item) => item.id === saved?.openingId);
-  const savedLine = savedOpening?.lines.find((line) => line.id === saved.lineId);
-  $("#review-opening summary").textContent = savedOpening
-    ? `Opening: ${savedOpening.name}${savedLine ? ` · ${savedLine.name}` : ""}` : "Opening: Not linked";
+  const openings = state.openings || [];
   $("#review-opening-select").innerHTML = '<option value="">Not linked</option>' +
     openings.map((item) => `<option value="${escapeHTML(item.id)}">${escapeHTML(item.name)} · ${escapeHTML(item.color)}</option>`).join("");
   $("#review-opening-select").value = reviewOpeningDraft?.openingId || "";
@@ -1206,10 +1209,11 @@ function fitAnalysisMenu() {
 function renderReviewPosition() {
   stopGameReplay();
   const review = selectedReview(), index = reviewPositionIndex, move = reviewDraft[index];
+  $("#review-opening-anchor").append($("#review-opening"));
   $("#analysis-review").innerHTML = `<article class="review-move" data-index="${index}">
     <div class="review-heading"><div><p class="eyebrow">POSITION ${index + 1} OF ${review.moves.length}</p>
     <h3>Move ${escapeHTML(move.moveNumber)}${review.color === "black" ? "..." : "."}</h3></div>
-    <div class="position-navigation"><button type="button" class="button secondary" data-return-game>Full game</button>
+    <div class="position-navigation"><div id="study-opening-control"></div><button type="button" class="button secondary" data-return-game>Full game</button>
     <button type="button" class="button secondary" data-position="previous" ${index === 0 ? "disabled" : ""}>Previous position</button>
     <button type="button" class="button secondary" data-position="next" ${index === review.moves.length - 1 ? "disabled" : ""}>Next position</button></div></div>
     <section id="position-explorer" class="position-explorer">
@@ -1244,6 +1248,7 @@ function renderReviewPosition() {
     <p class="hint">Evaluations and differences are estimates from your perspective; a positive score favours you. M5 means mate in five moves, not a pawn score. Comparisons use matching search depths.</p>
     <div class="explorer-controls"><button type="button" class="button secondary" data-explorer="restart">Restart engine</button>
     <button type="button" class="button secondary" data-explorer="stop">Stop engine</button></div></div></div></div></section></article>`;
+  $("#study-opening-control").append($("#review-opening"));
   renderStudyLinks();
   startExplorer(index);
 }
@@ -2947,11 +2952,6 @@ function registerEvents() {
         notify(addReplayLink ? "Journal link saved." : "Journal link removed.");
       } catch (error) { notify(error.message, true); }
       finally { analysing = false; $("#analysis-review").inert = false; }
-      return;
-    }
-    if (event.target.closest("[data-link-opening]")) {
-      $("#review-opening").open = true;
-      $("#review-opening-select").focus();
       return;
     }
     if (event.target.closest("[data-assess-game]")) {

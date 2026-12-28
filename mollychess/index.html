@@ -243,15 +243,17 @@
       <p id="analysis-status" class="subtle" role="status"></p>
       <p id="analysis-empty" class="subtle">Choose a game from Games to start reviewing.</p>
       <div id="analysis-focus" hidden>
-        <details id="review-opening" class="review-opening">
-          <summary>Opening: Not linked</summary>
-          <form id="review-opening-form" class="chess-form">
-            <label>Opening<select id="review-opening-select"></select></label>
-            <label>Line (optional)<select id="review-opening-line"></select></label>
-            <button type="submit" class="button secondary">Save opening link</button>
-          </form>
-          <p id="review-opening-hint" class="hint"></p>
-        </details>
+        <div id="review-opening-anchor" hidden><details id="review-opening" class="review-opening">
+          <summary class="button secondary">Link opening</summary>
+          <div class="review-opening-panel">
+            <form id="review-opening-form" class="chess-form">
+              <label>Opening<select id="review-opening-select"></select></label>
+              <label>Line (optional)<select id="review-opening-line"></select></label>
+              <button type="submit" class="button secondary">Save opening link</button>
+            </form>
+            <p id="review-opening-hint" class="hint"></p>
+          </div>
+        </details></div>
         <section class="card"><div id="analysis-review"></div></section>
         <button id="delete-review" type="button" class="button secondary" disabled>Delete selected review</button>
       </div>

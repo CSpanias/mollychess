@@ -1501,7 +1501,9 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertIn("Alice vs B · Main", view.locator(".opening-linked-reviews").inner_text())
         view.locator("[data-opening-review]").click()
         self.assertEqual(self.page.locator("#analysis-select").input_value(), "review")
-        self.assertIn("Colle · Main", self.page.locator("#review-opening > summary").inner_text())
+        self.page.locator("#review-opening > summary").click()
+        self.assertEqual(self.page.locator("#review-opening-select").input_value(), "colle")
+        self.assertEqual(self.page.locator("#review-opening-line").input_value(), "main")
         self.page.locator("#openings-workspace-button").click()
         card.locator('[data-opening-action="open-opening"]').click()
         view.get_by_label("Options for Main").click()
@@ -1560,7 +1562,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator("#review-opening-select").select_option("")
         self.assertTrue(self.page.locator("#review-opening-line").is_disabled())
         self.page.locator("#review-opening-form button").click()
-        self.page.wait_for_function("document.querySelector('#review-opening summary').textContent === 'Opening: Not linked'")
+        self.page.wait_for_function("document.querySelector('.game-replay-opening').hidden")
         self.assertNotIn("openingLink", self.saved_data()["gameReviews"][0])
         self.page.locator("#openings-workspace-button").click()
         self.assertEqual(self.page.locator(".opening-linked-reviews").count(), 0)
@@ -2131,6 +2133,43 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator("#game-replay-next").click()
         self.assertIn("1. e4", self.page.locator("#game-replay-current").inner_text())
 
+    def test_game_replay_controls_are_compact_and_responsive(self):
+        review = game_review("review", "Alice")
+        review.update(assessments=game_assessments(review["pgn"]), assessmentEngine="Stockfish 19", assessmentDepth=16)
+        self.data["gameReviews"] = [review]
+        self.data["journalNotes"] = [{"id": "idea", "title": "Idea", "source": "", "chapter": "", "notes": "Notes", "cue": ""}]
+        write_json(Handler.data_path, self.data)
+        self.page.set_viewport_size({"width": 1366, "height": 900})
+        self.page.reload()
+        self.page.locator("#analysis-workspace-button").click()
+        self.select_review("review")
+        self.page.wait_for_selector("#game-replay-moves")
+        heading = self.page.locator("#game-replay .review-heading")
+        title = heading.locator("h3").bounding_box()
+        for selector in ("#review-opening > summary", "#game-replay-journal > summary"):
+            control = self.page.locator(selector).bounding_box()
+            self.assertGreater(control["x"], title["x"] + title["width"])
+            self.assertLessEqual(abs(control["y"] - title["y"]), 25)
+        panel = self.page.locator(".game-replay-panel")
+        self.assertIn("Stockfish 19, depth 16.", panel.inner_text())
+        self.assertNotIn("Ratings are MollyChess", panel.inner_text())
+        self.assertNotIn("Analysis options", panel.inner_text())
+        self.assertEqual(self.page.locator("[data-assess-game]").inner_text(), "Reanalyse all moves")
+        self.page.get_by_label("About game analysis").click()
+        self.assertIn("keeps your existing study positions, notes and links", self.page.locator(".analysis-info p").inner_text())
+        self.page.get_by_label("About game analysis").click()
+        for width in (390, 320):
+            self.page.set_viewport_size({"width": width, "height": 844})
+            for selector, panel_selector in (("#review-opening > summary", ".review-opening-panel"),
+                                             ("#game-replay-journal > summary", ".replay-journal-panel")):
+                self.page.locator(selector).click()
+                bounds = self.page.locator(panel_selector).bounding_box()
+                self.assertGreaterEqual(bounds["x"], 0)
+                self.assertLessEqual(bounds["x"] + bounds["width"], width)
+                self.page.locator(selector).click()
+            self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"),
+                                 self.page.evaluate("document.documentElement.clientWidth"))
+
     def test_old_review_assessment_and_interactive_variation_preserve_notes(self):
         review = game_review("review", "Alice")
         review["openingLink"] = {"openingId": "opening", "lineId": ""}
@@ -2157,6 +2196,11 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(saved["moves"], review["moves"])
         self.assertEqual(saved["openingLink"], review["openingLink"])
         self.assertEqual(saved["assessments"], assessments)
+        self.assertEqual(self.page.locator("[data-assess-game]").inner_text(), "Reanalyse all moves")
+        self.page.locator("[data-assess-game]").click()
+        self.page.wait_for_function("document.querySelector('#analysis-status').textContent === 'Analysis complete and saved.'")
+        self.assertEqual(self.saved_data()["gameReviews"][0]["moves"], review["moves"])
+        self.assertEqual(self.saved_data()["gameReviews"][0]["openingLink"], review["openingLink"])
         self.page.locator('[data-game-index="1"]').click()
         self.page.wait_for_function("document.querySelector('#game-replay-explore-status').textContent.includes('Black to move')")
         self.page.locator('#game-replay-board [data-square="c7"]').click()
@@ -2207,7 +2251,8 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.wait_for_selector("#set-select option", state="attached")
         self.page.locator("#analysis-workspace-button").click()
         self.select_review("review")
-        self.page.locator("[data-link-opening]").click()
+        self.assertTrue(self.page.locator(".game-replay-opening").is_hidden())
+        self.page.locator("#review-opening > summary").click()
         self.assertTrue(self.page.locator("#review-opening").evaluate("(el) => el.open"))
         self.page.locator("#review-opening-select").select_option("opening")
         self.page.locator("#review-opening-form button").click()

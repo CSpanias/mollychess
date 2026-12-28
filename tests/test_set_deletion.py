@@ -987,6 +987,22 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual((check["width"], check["height"]), (score["width"], score["height"]))
         self.assertEqual((check["width"], check["height"]), (maximum["width"], maximum["height"]))
         self.assertEqual(check["y"], score["y"])
+        button = self.page.locator("#puzzle-reveal")
+        text_fits = """(button) => {
+            const range = document.createRange();
+            range.selectNodeContents(button);
+            const lines = [...range.getClientRects()], box = button.getBoundingClientRect();
+            return lines.length === 1 && lines[0].left >= box.left && lines[0].right <= box.right &&
+              lines[0].top >= box.top && lines[0].bottom <= box.bottom;
+        }"""
+        self.assertTrue(button.evaluate(text_fits))
+        button.evaluate("(button) => { button.style.fontSize = '20px'; }")
+        self.assertTrue(button.evaluate(text_fits))
+        self.page.set_viewport_size({"width": 320, "height": 844})
+        self.assertTrue(button.evaluate(text_fits))
+        self.assertLessEqual(self.page.locator("#puzzle-dialog").evaluate("(el) => el.scrollWidth - el.clientWidth"), 1)
+        button.evaluate("(button) => { button.style.fontSize = ''; }")
+        self.page.set_viewport_size({"width": 1365, "height": 768})
         self.assertGreater(board["width"], 450)
         self.assertGreaterEqual(session["x"], board["x"] + board["width"])
         self.assertLessEqual(session["y"] + session["height"], dialog["y"] + dialog["height"])

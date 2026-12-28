@@ -33,6 +33,7 @@ let gameReplay = null;
 let gameReplayIndex = 0;
 let gameReplayController = null;
 let gameVariation = null;
+let replayEngineEnabled = false;
 let analysing = false;
 let explorer = null;
 let puzzle = null;
@@ -906,6 +907,7 @@ function stopGameReplay() {
   gameReplayController?.abort();
   gameReplayController = null;
   gameVariation?.controller?.abort();
+  gameVariation?.analysisController?.abort();
   gameVariation = null;
 }
 const assessmentLabel = (rating) => ({
@@ -958,13 +960,15 @@ function replayOpeningStatus() {
 async function loadReplayPosition(history = []) {
   const previous = gameVariation;
   previous?.controller?.abort();
+  previous?.analysisController?.abort();
   const rootFen = gameReplayIndex ? gameReplay.moves[gameReplayIndex - 1].fen : gameReplay.initialFen;
-  const current = {rootFen, history, selected: "", position: null, controller: new AbortController()};
+  const current = {rootFen, history, selected: "", position: null, loading: true, controller: new AbortController(), analysisController: null};
   gameVariation = current;
   const board = $("#game-replay-board"), status = $("#game-replay-explore-status");
   board.innerHTML = explorerBoard({fen: history.at(-1)?.fen || history.at(-2)?.fen || rootFen, moves: []}, selectedReview().color, "", "", true);
   status.textContent = "Loading position…";
-  $("#game-replay-analyse-position").disabled = true;
+  $("#game-replay-live").hidden = !replayEngineEnabled;
+  $("#game-replay-live").textContent = replayEngineEnabled ? "Loading position…" : "";
   $("#snapshot-replay").disabled = true;
   $("#game-replay-variation-controls").hidden = !history.length;
   $("#game-replay-journal").hidden = !!history.length;
@@ -975,6 +979,7 @@ async function loadReplayPosition(history = []) {
     const position = await response.json();
     if (gameVariation !== current || current.controller.signal.aborted) return;
     current.position = position;
+    current.loading = false;
     $("#snapshot-replay").disabled = !!position.result;
     if (history.length) {
       if (!history.at(-1).san) history.at(-1).san = position.san;
@@ -983,38 +988,45 @@ async function loadReplayPosition(history = []) {
     $("#game-replay-variation").textContent = history.length ? `Trying: ${history.map((item) => item.san).join(" ")}` : "";
     board.innerHTML = explorerBoard(position, selectedReview().color, "", "");
     status.textContent = position.result ? `Game over: ${position.result}` : `${position.turn} to move. Select a piece to try a move.`;
-    $("#game-replay-analyse-position").disabled = !!position.result;
+    if (replayEngineEnabled) {
+      if (position.result) $("#game-replay-live").textContent = "The game has ended; there is no position to analyse.";
+      else void analyseReplayPosition();
+    }
   } catch (error) {
-    if (error.name !== "AbortError" && gameVariation === current) status.textContent = `Could not load position: ${error.message}`;
+    if (error.name !== "AbortError" && gameVariation === current) {
+      current.loading = false;
+      status.textContent = `Could not load position: ${error.message}`;
+      $("#game-replay-live").hidden = true;
+    }
   }
 }
 async function analyseReplayPosition() {
   const current = gameVariation;
-  if (!current?.position || current.position.result) return;
-  current.controller.abort();
+  if (!replayEngineEnabled || !current?.position || current.position.result) return;
+  current.analysisController?.abort();
   const controller = new AbortController();
-  current.controller = controller;
-  const status = $("#game-replay-explore-status"), button = $("#game-replay-analyse-position");
-  button.disabled = true;
-  status.textContent = "Stockfish is analysing…";
+  current.analysisController = controller;
+  const output = $("#game-replay-live");
+  output.hidden = false;
+  output.textContent = "Stockfish is analysing…";
   let complete = false, top = null;
   try {
     await readEngineStream({fen: current.rootFen, moves: current.history.map((item) => item.uci),
       depth: state.analysisSettings?.explorerDepth ?? DEFAULT_EXPLORER_DEPTH}, controller.signal, (info) => {
-      if (gameVariation !== current) return false;
+      if (gameVariation !== current || !replayEngineEnabled || current.analysisController !== controller) return false;
       if (info.complete) { complete = true; return; }
       if (info.index === 1) {
         top = info;
-        status.textContent = `${evaluationLabel(info, selectedReview().color)} · ${info.line} (depth ${info.depth})`;
+        output.innerHTML = `<strong>Live engine</strong><p>${escapeHTML(evaluationLabel(info, selectedReview().color))} · depth ${escapeHTML(info.depth)}</p>
+          <p><strong>Suggested line:</strong> ${escapeHTML(info.line)}</p>`;
       }
     });
     if (!controller.signal.aborted && (!complete || !top)) throw new Error("Engine analysis ended without a top choice.");
   } catch (error) {
-    if (error.name !== "AbortError" && gameVariation === current && !controller.signal.aborted) {
-      status.textContent = `Analysis failed: ${error.message}`;
+    if (error.name !== "AbortError" && gameVariation === current && replayEngineEnabled &&
+        current.analysisController === controller && !controller.signal.aborted) {
+      output.textContent = `Analysis failed: ${error.message}. Turn the engine off and on to retry.`;
     }
-  } finally {
-    if (gameVariation === current && current.controller === controller) button.disabled = false;
   }
 }
 function replayStudyIndexes() {
@@ -1058,15 +1070,31 @@ function renderGameReplaySelection() {
     ? `<button type="button" class="button secondary" data-open-study="${studyIndex}">Study this position</button>` : "";
   if ($("#replay-journal-links").dataset.index !== String(gameReplayIndex)) renderReplayJournalLinks();
   const assessment = move && replayAssessment(move);
-  $("#game-replay-assessment").textContent = assessment
-    ? `${assessmentLabel(assessment.rating)} · Played ${assessment.played} (${replayScore(assessment.playedEvaluation)}), engine suggests ${assessment.best} (${replayScore(assessment.bestEvaluation)}). ${assessment.line} Scores are from the moving side's perspective.`
+  const assessmentPanel = $("#game-replay-assessment");
+  assessmentPanel.hidden = !assessment && !(move && review.assessments);
+  assessmentPanel.innerHTML = assessment
+    ? `<div class="replay-assessment-heading"><strong>Move assessment</strong><span class="replay-assessment-rating rating-${escapeHTML(assessment.rating)}">${escapeHTML(assessmentLabel(assessment.rating))}</span></div>
+      <div class="replay-assessment-row"><span>Played</span><strong>${escapeHTML(assessment.played)}</strong><span>${escapeHTML(replayScore(assessment.playedEvaluation))}</span></div>
+      <div class="replay-assessment-row"><span>Engine suggests</span><strong>${escapeHTML(assessment.best)}</strong><span>${escapeHTML(replayScore(assessment.bestEvaluation))}</span></div>
+      <details><summary>Engine continuation</summary><p>${escapeHTML(assessment.line)}</p></details>
+      <p class="hint">Scores are from the moving side's perspective.</p>`
     : move && review.assessments ? "Assessment unavailable for this move." : "";
   $("#game-replay-opening").innerHTML = replayOpeningStatus();
   $(".game-replay-opening").hidden = !$("#game-replay-opening").innerHTML;
-  for (const button of $("#game-replay-moves").querySelectorAll("[data-game-index]")) {
+  const moveList = $("#game-replay-moves");
+  let selectedMove = null;
+  for (const button of moveList.querySelectorAll("[data-game-index]")) {
     const active = Number(button.dataset.gameIndex) === gameReplayIndex;
     button.classList.toggle("active", active);
-    if (active) button.setAttribute("aria-current", "step"); else button.removeAttribute("aria-current");
+    if (active) { button.setAttribute("aria-current", "step"); selectedMove = button; }
+    else button.removeAttribute("aria-current");
+  }
+  if (selectedMove) {
+    const listTop = moveList.getBoundingClientRect().top + moveList.clientTop;
+    const listBottom = listTop + moveList.clientHeight;
+    const selected = selectedMove.getBoundingClientRect();
+    if (selected.top < listTop) moveList.scrollTop += selected.top - listTop;
+    else if (selected.bottom > listBottom) moveList.scrollTop += selected.bottom - listBottom;
   }
   $("#game-replay-first").disabled = gameReplayIndex === 0;
   $("#game-replay-previous").disabled = gameReplayIndex === 0;
@@ -1108,7 +1136,8 @@ function renderGameReplayContent() {
         <button type="button" class="button secondary" data-replay-variation="back">Back in variation</button>
         <button type="button" class="button secondary" data-replay-variation="reset">Return to game</button></div>
       <p id="game-replay-explore-status" role="status"></p>
-      <button type="button" class="button secondary" id="game-replay-analyse-position" data-analyse-replay disabled>Analyse position</button></div>
+      <label class="replay-engine-switch"><input type="checkbox" id="replay-engine-toggle" role="switch"${replayEngineEnabled ? " checked" : ""}><span>Live engine</span></label>
+      <div id="game-replay-live" role="status" hidden></div></div>
     <div class="game-replay-panel"><div class="game-replay-panel-heading"><h4>Game moves</h4><div class="game-replay-analysis-actions">
       <span class="subtle">${escapeHTML(review.result)}</span>
       <button type="button" class="button secondary" data-assess-game>${review.assessments ? "Reanalyse" : "Analyse"} all moves</button>
@@ -1119,7 +1148,7 @@ function renderGameReplayContent() {
       <div class="game-replay-moves" id="game-replay-moves" role="region" aria-label="Game moves" tabindex="0">
         ${rows.map((row) => `<div class="game-move-row"><span>${row.number}.</span><div>${row.white}</div><div>${row.black}</div></div>`).join("")}
       </div>
-      <p id="game-replay-assessment" role="status"></p>
+      <div id="game-replay-assessment" role="status" hidden></div>
       <div class="game-review-highlights"><h4>Study positions</h4>
         ${highlights ? `<p class="hint">Up to three engine-estimated evaluation drops, ranked for review.</p><div class="study-position-list">${highlights}</div>` :
           `<p class="subtle">No significant evaluation drops found at depth ${escapeHTML(review.depth)}. This is an estimate, not proof of perfect play.</p>`}
@@ -1169,6 +1198,7 @@ function renderGameReplay(studyIndex = null, replayTarget = null) {
 }
 function renderReviews(position = null, replayTarget = null) {
   stopGameReplay();
+  replayEngineEnabled = false;
   gameReplay = null;
   gameReplayIndex = 0;
   closeExplorer();
@@ -2344,7 +2374,10 @@ function exportFilename(kind, extension) {
 async function analyseSelectedGame(pgn, color, button, sourceGame = null, existingReviewId = "") {
   if (analysing || !canLeaveReview()) return;
   closeExplorer();
-  gameVariation?.controller?.abort();
+  gameVariation?.analysisController?.abort();
+  replayEngineEnabled = false;
+  if ($("#replay-engine-toggle")) $("#replay-engine-toggle").checked = false;
+  if ($("#game-replay-live")) $("#game-replay-live").hidden = true;
   analysing = true;
   $("#delete-review").disabled = true;
   $("#analysis-status").textContent = "Analysing both players locally. This may take several minutes. Please keep this page open.";
@@ -3089,6 +3122,22 @@ function registerEvents() {
     }
   });
   $("#analysis-review").addEventListener("change", (event) => {
+    if (event.target.id === "replay-engine-toggle") {
+      replayEngineEnabled = event.target.checked;
+      const output = $("#game-replay-live");
+      if (!replayEngineEnabled) {
+        gameVariation?.analysisController?.abort();
+        output.hidden = true; output.textContent = "";
+      } else if (gameVariation?.position?.result) {
+        output.hidden = false; output.textContent = "The game has ended; there is no position to analyse.";
+      } else if (gameVariation?.position) {
+        void analyseReplayPosition();
+      } else {
+        output.hidden = false;
+        output.textContent = gameVariation?.loading ? "Loading position…" : "Position unavailable. Select a move to retry.";
+      }
+      return;
+    }
     if (event.target.id === "replay-link-note") {
       $("#analysis-review [data-replay-link-add]").disabled = !event.target.value;
       return;
@@ -3119,7 +3168,8 @@ function registerEvents() {
     if ($("#game-analysis").hidden || $("#analysis-menu").open || analysing || event.defaultPrevented ||
         event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing ||
         !["ArrowLeft", "ArrowRight"].includes(event.key) || document.querySelector("dialog[open]") ||
-        (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])"))) return;
+        (event.target instanceof Element && event.target.id !== "replay-engine-toggle" &&
+          event.target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])"))) return;
     const button = explorer
       ? $(`#position-explorer [data-explorer="${event.key === "ArrowLeft" ? "back" : "next"}"]`)
       : gameReplay && $("#game-replay")
@@ -3204,10 +3254,6 @@ function registerEvents() {
         notify("Game line saved under From games.");
       } catch (error) { notify(error.message, true); }
       finally { analysing = false; }
-      return;
-    }
-    if (event.target.closest("[data-analyse-replay]")) {
-      await analyseReplayPosition();
       return;
     }
     const variationAction = event.target.closest("[data-replay-variation]")?.dataset.replayVariation;

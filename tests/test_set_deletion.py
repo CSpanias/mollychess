@@ -2134,6 +2134,176 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator("#game-replay-next").click()
         self.assertIn("1. e4", self.page.locator("#game-replay-current").inner_text())
 
+    def test_replay_move_list_follows_keyboard_and_formats_assessment(self):
+        review = game_review("review", "Alice")
+        review["pgn"] = "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O 9. h3 Nb8 10. d4 Nbd7 1-0"
+        review["moves"] = []
+        review["assessments"] = game_assessments(review["pgn"])
+        review["assessments"][0].update(rating="inaccuracy", best="d4", playedEvaluation="-30",
+                                       bestEvaluation="+20", line="1. d4 d5", loss=50)
+        self.data["gameReviews"] = [review]
+        write_json(Handler.data_path, self.data)
+        self.page.set_viewport_size({"width": 1280, "height": 900})
+        self.page.reload()
+        self.page.locator("#analysis-workspace-button").click()
+        self.select_review("review")
+        self.page.wait_for_selector("#game-replay-board button[data-square]")
+        self.page.evaluate("window.scrollTo(0, 0)")
+        page_y = self.page.evaluate("window.scrollY")
+        self.page.keyboard.press("ArrowRight")
+        assessment = self.page.locator("#game-replay-assessment")
+        self.assertIn("Inaccuracy", assessment.locator(".replay-assessment-heading").inner_text())
+        self.assertIn("Played", assessment.locator(".replay-assessment-row").nth(0).inner_text())
+        self.assertIn("e4", assessment.locator(".replay-assessment-row").nth(0).inner_text())
+        self.assertIn("-0.30", assessment.locator(".replay-assessment-row").nth(0).inner_text())
+        self.assertIn("d4", assessment.locator(".replay-assessment-row").nth(1).inner_text())
+        self.assertIn("+0.20", assessment.locator(".replay-assessment-row").nth(1).inner_text())
+        self.assertFalse(assessment.locator("details p").is_visible())
+        assessment.locator("summary").click()
+        self.assertEqual(assessment.locator("details p").inner_text(), "1. d4 d5")
+        self.page.locator("#analysis-focus-title").focus()
+        for _ in range(15):
+            self.page.keyboard.press("ArrowRight")
+        self.assertGreater(self.page.locator("#game-replay-moves").evaluate("(el) => el.scrollTop"), 0)
+        self.assertTrue(self.page.evaluate("""() => {
+            const list = document.querySelector('#game-replay-moves');
+            const active = list.querySelector('[aria-current="step"]').getBoundingClientRect();
+            const bounds = list.getBoundingClientRect();
+            return active.top >= bounds.top && active.bottom <= bounds.bottom;
+        }"""))
+        self.assertEqual(self.page.evaluate("window.scrollY"), page_y)
+        for _ in range(15):
+            self.page.keyboard.press("ArrowLeft")
+        self.assertEqual(self.page.locator("#game-replay-moves").evaluate("(el) => el.scrollTop"), 0)
+        self.page.set_viewport_size({"width": 320, "height": 844})
+        self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"),
+                             self.page.evaluate("document.documentElement.clientWidth"))
+
+    def test_live_engine_follows_board_and_stops_cleanly(self):
+        review = game_review("review", "Alice")
+        review["pgn"] = "1. e4 e5 2. Nf3 Nc6 1-0"
+        review["assessments"] = game_assessments(review["pgn"])
+        self.data["gameReviews"] = [review, game_review("other", "Carol")]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.locator("#analysis-workspace-button").click()
+        self.select_review("review")
+        self.page.wait_for_selector("#game-replay-board button[data-square]")
+        self.page.evaluate("""() => {
+            const originalFetch = window.fetch;
+            window.engineCalls = [];
+            window.fetch = (url, options) => {
+              if (url !== '/api/stream-position') return originalFetch(url, options);
+              const call = {payload: JSON.parse(options.body), aborted: false};
+              window.engineCalls.push(call);
+              const stream = new ReadableStream({start(controller) {
+                call.stream = controller;
+                options.signal.addEventListener('abort', () => {
+                  call.aborted = true;
+                  controller.error(new DOMException('Aborted', 'AbortError'));
+                }, {once: true});
+              }});
+              return Promise.resolve(new Response(stream, {headers: {'Content-Type': 'application/x-ndjson'}}));
+            };
+        }""")
+        toggle = self.page.get_by_role("switch", name="Live engine")
+        self.assertFalse(toggle.is_checked())
+        self.page.keyboard.press("ArrowRight")
+        self.assertEqual(self.page.evaluate("window.engineCalls.length"), 0)
+        toggle.check()
+        self.page.wait_for_function("window.engineCalls.length === 1")
+        self.assertEqual(self.page.evaluate("window.engineCalls[0].payload.fen"),
+                         game_replay(review["pgn"])["moves"][0]["fen"])
+        self.page.evaluate("""() => window.engineCalls[0].stream.enqueue(new TextEncoder().encode(
+            JSON.stringify({index: 1, depth: 12, cp: 30, mate: null, line: '1... c5'}) + '\\n'))""")
+        self.page.wait_for_function("document.querySelector('#game-replay-live').textContent.includes('1... c5')")
+        self.assertIn("Suggested line", self.page.locator("#game-replay-live").inner_text())
+        self.page.keyboard.press("ArrowRight")
+        self.page.wait_for_function("window.engineCalls.length === 2")
+        self.assertTrue(self.page.evaluate("window.engineCalls[0].aborted"))
+        self.assertEqual(self.page.evaluate("window.engineCalls[1].payload.fen"),
+                         game_replay(review["pgn"])["moves"][1]["fen"])
+        self.page.wait_for_function("document.querySelector('#game-replay-explore-status').textContent.includes('White to move')")
+        self.page.locator('#game-replay-board [data-square="g1"]').click()
+        self.page.locator('#game-replay-board [data-square="f3"]').click()
+        self.page.wait_for_function("window.engineCalls.length === 3")
+        self.assertTrue(self.page.evaluate("window.engineCalls[1].aborted"))
+        self.assertEqual(self.page.evaluate("window.engineCalls[2].payload.moves"), ["g1f3"])
+        toggle.uncheck()
+        self.assertTrue(self.page.evaluate("window.engineCalls[2].aborted"))
+        self.assertTrue(self.page.locator("#game-replay-live").is_hidden())
+        self.page.locator('[data-replay-variation="reset"]').click()
+        self.page.wait_for_function("document.querySelector('#game-replay-explore-status').textContent.includes('White to move')")
+        self.assertEqual(self.page.evaluate("window.engineCalls.length"), 3)
+        toggle.check()
+        self.page.wait_for_function("window.engineCalls.length === 4")
+        self.select_review("other")
+        self.page.wait_for_selector("#replay-engine-toggle")
+        self.assertTrue(self.page.evaluate("window.engineCalls[3].aborted"))
+        toggle = self.page.get_by_role("switch", name="Live engine")
+        self.assertFalse(toggle.is_checked())
+        self.page.wait_for_function("document.querySelector('#game-replay-explore-status').textContent.includes('White to move')")
+        toggle.check()
+        self.page.wait_for_function("window.engineCalls.length === 5")
+        self.page.route("**/api/analyse-game", lambda route: route.fulfill(status=400, json={"error": "Test failure"}))
+        self.page.locator("[data-assess-game]").click()
+        self.page.wait_for_function("window.engineCalls[4].aborted && !document.querySelector('#analysis-review').inert")
+        self.assertFalse(toggle.is_checked())
+        toggle.check()
+        self.page.wait_for_function("window.engineCalls.length === 6")
+        self.page.locator("#home-workspace-button").click()
+        self.assertTrue(self.page.evaluate("window.engineCalls[5].aborted"))
+
+    def test_live_engine_loading_error_retry_and_finished_game(self):
+        review = game_review("review", "Alice")
+        review["pgn"] = "1. f3 e5 2. g4 Qh4# 0-1"
+        review["moves"] = []
+        self.data["gameReviews"] = [review]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.locator("#analysis-workspace-button").click()
+        self.select_review("review")
+        self.page.wait_for_selector("#game-replay-explore-status")
+        self.page.wait_for_function("document.querySelector('#game-replay-explore-status').textContent.includes('White to move')")
+        self.page.evaluate("""() => {
+            const originalFetch = window.fetch;
+            window.engineAttempts = 0;
+            window.holdPosition = true;
+            window.fetch = (url, options) => {
+              if (url === '/api/explore-position' && window.holdPosition) {
+                window.holdPosition = false;
+                return new Promise(resolve => { window.resumePosition = () => resolve(originalFetch(url, options)); });
+              }
+              if (url === '/api/stream-position') {
+                window.engineAttempts++;
+                if (window.engineAttempts === 1) return Promise.reject(new Error('Engine unavailable'));
+                return Promise.resolve(new Response(
+                  JSON.stringify({index: 1, depth: 12, cp: 30, mate: null, line: '1... e5'}) + '\\n' +
+                  JSON.stringify({complete: true}) + '\\n'));
+              }
+              return originalFetch(url, options);
+            };
+        }""")
+        self.page.locator("#game-replay-next").click()
+        self.page.wait_for_function("typeof window.resumePosition === 'function'")
+        toggle = self.page.get_by_role("switch", name="Live engine")
+        toggle.check()
+        self.assertIn("Loading position", self.page.locator("#game-replay-live").inner_text())
+        toggle.uncheck()
+        self.page.evaluate("window.resumePosition()")
+        self.page.wait_for_function("document.querySelector('#game-replay-explore-status').textContent.includes('Black to move')")
+        self.assertEqual(self.page.evaluate("window.engineAttempts"), 0)
+        toggle.check()
+        self.page.wait_for_function("document.querySelector('#game-replay-live').textContent.includes('Engine unavailable')")
+        self.assertIn("off and on to retry", self.page.locator("#game-replay-live").inner_text())
+        toggle.uncheck()
+        toggle.check()
+        self.page.wait_for_function("document.querySelector('#game-replay-live').textContent.includes('1... e5')")
+        self.assertEqual(self.page.evaluate("window.engineAttempts"), 2)
+        self.page.locator("#game-replay-last").click()
+        self.page.wait_for_function("document.querySelector('#game-replay-live').textContent.includes('game has ended')")
+        self.assertEqual(self.page.evaluate("window.engineAttempts"), 2)
+
     def test_custom_puzzle_from_game_can_be_practised_and_backed_up(self):
         self.data["gameReviews"] = [game_review("review", "Alice")]
         write_json(Handler.data_path, self.data)
@@ -2359,8 +2529,8 @@ class TrackerBrowserTests(unittest.TestCase):
                    {"complete": True, "depth": 16}]
         self.page.route("**/api/stream-position", lambda route: route.fulfill(
             content_type="application/x-ndjson", body="".join(json.dumps(record) + "\n" for record in records)))
-        self.page.locator("[data-analyse-replay]").click()
-        self.page.wait_for_function("document.querySelector('#game-replay-explore-status').textContent.includes('2. Nf3')")
+        self.page.get_by_role("switch", name="Live engine").check()
+        self.page.wait_for_function("document.querySelector('#game-replay-live').textContent.includes('2. Nf3')")
         self.page.locator('[data-replay-variation="reset"]').click()
         self.page.wait_for_function("document.querySelector('#game-replay-explore-status').textContent.includes('Black to move')")
         self.assertIn("black pawn", self.page.locator('#game-replay-board [data-square="c7"]').get_attribute("aria-label"))

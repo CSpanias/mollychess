@@ -530,6 +530,18 @@ class ServerTests(unittest.TestCase):
             self.post("/api/render-markdown", {"text": 1})
         self.assertEqual(rejected.exception.code, 400)
 
+    def test_journal_markdown_renders_tables_safely(self):
+        text = "| Cons | Pros |\n| --- | --- |\n| **Less** flexibility | Open files |\n| <script>bad()</script> | ![image](https://example.com/image.png) |"
+        with self.post("/api/render-markdown", {"text": text}) as response:
+            rendered = json.load(response)["html"]
+        self.assertIn("<th>Cons</th>", rendered)
+        self.assertIn("<th>Pros</th>", rendered)
+        self.assertIn("<td><strong>Less</strong> flexibility</td>", rendered)
+        self.assertIn("<td>Open files</td>", rendered)
+        self.assertIn("&lt;script&gt;", rendered)
+        self.assertNotIn("<script>", rendered)
+        self.assertNotIn("<img", rendered)
+
     def test_save_reload_and_conflicting_updates(self):
         with urllib.request.urlopen(self.base + "/api/data") as response:
             initial = json.load(response)

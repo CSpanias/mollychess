@@ -1876,6 +1876,25 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator("#journal-source-details summary").click()
         self.assertEqual(self.page.locator("#journal-sourceUrl").input_value(), "https://example.com/study")
 
+    def test_journal_renders_saved_markdown_table(self):
+        markdown = "| Cons | Pros |\n| --- | --- |\n| Reduced flexibility | Extra open files |\n| Vulnerable pawn | More control |"
+        self.page.locator("#journal-workspace-button").click()
+        self.page.locator("#journal-new").click()
+        self.page.locator("#journal-title").fill("Pawn structure")
+        self.page.locator("#journal-notes").fill(markdown)
+        self.page.locator("#journal-save").click()
+        table = self.page.locator("#journal-reading-notes table")
+        table.wait_for()
+        self.assertEqual(table.locator("th").all_inner_texts(), ["Cons", "Pros"])
+        self.assertEqual(table.locator("tbody tr").count(), 2)
+        self.assertEqual(table.locator("tbody tr").first.locator("td").all_inner_texts(),
+                         ["Reduced flexibility", "Extra open files"])
+        self.page.set_viewport_size({"width": 320, "height": 844})
+        self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"),
+                             self.page.evaluate("document.documentElement.clientWidth"))
+        self.page.locator("#journal-edit").click()
+        self.assertEqual(self.page.locator("#journal-notes").input_value(), markdown)
+
     def test_journal_ignores_late_markdown_response_after_switching_notes(self):
         self.data["journalNotes"] = [
             {"id": "first", "title": "First", "source": "", "chapter": "", "notes": "First note.", "cue": ""},

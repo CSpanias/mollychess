@@ -21,7 +21,7 @@ import chess.pgn
 from markdown_it import MarkdownIt
 
 ROOT = Path(__file__).resolve().parent
-MARKDOWN = MarkdownIt("commonmark", {"html": False, "breaks": True}).disable("image")
+MARKDOWN = MarkdownIt("commonmark", {"html": False, "breaks": True}).disable("image").enable("table")
 MAX_BODY = 20 * 1024 * 1024
 ANALYSIS_DEPTH = 12
 EXPLORER_DEPTH = 16

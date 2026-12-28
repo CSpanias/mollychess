@@ -298,6 +298,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator("#puzzle-board button").first.wait_for()
         self.page.locator("#puzzle-solutions summary").click()
         self.page.locator("#puzzle-checkmarks").fill("2")
+        self.page.locator("#puzzle-import-details summary").click()
         self.page.locator("#puzzle-text").fill("7k/P7/8/8/8/8/8/7K w - - 0 1")
         self.page.on("dialog", lambda dialog: dialog.accept() if "Replace this position" in dialog.message else dialog.dismiss())
         self.page.locator("#puzzle-import-form button").click()
@@ -917,6 +918,36 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertLessEqual(timer["y"] + timer["height"], 844)
         self.assertLessEqual(board["x"] + board["width"], 390)
 
+    def test_puzzle_practice_and_editor_fit_side_by_side_on_desktop(self):
+        self.data["sets"][0]["puzzles"] = {"1": chess.STARTING_FEN}
+        write_json(Handler.data_path, self.data)
+        self.page.set_viewport_size({"width": 1365, "height": 768})
+        self.page.reload()
+        self.page.locator(".open-puzzle").click()
+        self.page.locator("#puzzle-board button").first.wait_for()
+        board = self.page.locator("#puzzle-board .explorer-board").bounding_box()
+        session = self.page.locator("#puzzle-session").bounding_box()
+        dialog = self.page.locator("#puzzle-dialog").bounding_box()
+        self.assertGreater(board["width"], 450)
+        self.assertGreaterEqual(session["x"], board["x"] + board["width"])
+        self.assertLessEqual(session["y"] + session["height"], dialog["y"] + dialog["height"])
+        self.assertLessEqual(self.page.locator("#puzzle-dialog").evaluate("(el) => el.scrollHeight - el.clientHeight"), 1)
+        self.page.set_viewport_size({"width": 1024, "height": 768})
+        self.assertLessEqual(self.page.locator("#puzzle-dialog").evaluate("(el) => el.scrollHeight - el.clientHeight"), 1)
+        self.page.locator("#puzzle-close").click()
+        self.page.locator(".edit-puzzle").click()
+        self.page.locator("#puzzle-board button").first.wait_for()
+        self.page.locator("#puzzle-solutions summary").click()
+        board = self.page.locator("#puzzle-board .explorer-board").bounding_box()
+        editor = self.page.locator("#puzzle-import").bounding_box()
+        save = self.page.locator("#puzzle-solutions-form button").bounding_box()
+        dialog = self.page.locator("#puzzle-dialog").bounding_box()
+        self.assertGreaterEqual(editor["x"], board["x"] + board["width"])
+        self.assertLessEqual(save["y"] + save["height"], dialog["y"] + dialog["height"])
+        self.assertLessEqual(self.page.locator("#puzzle-dialog").evaluate("(el) => el.scrollHeight - el.clientHeight"), 1)
+        self.page.set_viewport_size({"width": 1365, "height": 768})
+        self.assertLessEqual(self.page.locator("#puzzle-dialog").evaluate("(el) => el.scrollHeight - el.clientHeight"), 1)
+
     def test_puzzle_popup_shows_expiry_and_timer_errors(self):
         self.data["sets"][0]["puzzles"] = {"1": "7k/P7/8/8/8/8/8/7K w - - 0 1"}
         write_json(Handler.data_path, self.data)
@@ -949,6 +980,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator(".edit-puzzle").click()
         self.assertTrue(self.page.locator("#puzzle-import").is_visible())
         self.assertTrue(self.page.locator("#puzzle-timer").is_hidden())
+        self.page.locator("#puzzle-import-details summary").click()
         self.page.once("dialog", lambda dialog: dialog.accept())
         self.page.locator("#puzzle-remove").click()
         self.page.get_by_text("Position removed.", exact=True).wait_for()
@@ -970,6 +1002,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertTrue(self.page.locator("#puzzle-timer").is_visible())
         self.page.locator("#puzzle-close").click()
         self.page.locator(".edit-puzzle").click()
+        self.page.locator("#puzzle-import-details summary").click()
         self.assertTrue(self.page.locator("#puzzle-text").is_visible())
         self.assertTrue(self.page.locator("#puzzle-remove").is_visible())
         self.assertTrue(self.page.locator("#puzzle-timer").is_hidden())
@@ -1001,7 +1034,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertFalse(self.page.locator("#backup-button").is_visible())
         self.assertIn("0 / 1 scored", self.page.locator("#home-training-status").inner_text())
         self.page.locator(".home-cta").click()
-        self.assertTrue(self.page.locator("#cycle-stats").is_hidden())
+        self.assertTrue(self.page.locator("#cycle-stats").is_visible())
         self.assertTrue(self.page.locator("#exercise-rows").is_visible())
         self.assertEqual(self.page.locator("#setup .intro").count(), 0)
         self.assertTrue(self.page.locator("#backup-button").is_visible())
@@ -1032,8 +1065,6 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.page.locator("#analysis-workspace-button").get_attribute("aria-current"), "page")
 
     def test_tracker_tabs_separate_setup_and_analysis_and_guard_changes(self):
-        self.assertTrue(self.page.locator("#cycle-stats").is_hidden())
-        self.page.locator(".training-summary summary").click()
         self.assertTrue(self.page.locator("#cycle-stats").is_visible())
         self.assertTrue(self.page.locator(".tracker-subnav").is_visible())
         self.assertEqual(self.page.locator(".training-progress").count(), 0)
@@ -1082,10 +1113,13 @@ class TrackerBrowserTests(unittest.TestCase):
         topbar = self.page.locator(".topbar").bounding_box()
         self.assertAlmostEqual(submenu["y"], topbar["y"] + topbar["height"], delta=1)
         stats = self.page.locator("#cycle-stats").bounding_box()
+        selectors = self.page.locator(".tracker-selectors").bounding_box()
         backup = self.page.locator("#backup-button").bounding_box()
         exercise_log = self.page.locator(".exercise-card").bounding_box()
-        self.assertGreaterEqual(stats["y"], backup["y"] + backup["height"])
-        self.assertLessEqual(exercise_log["y"] - stats["y"], 180)
+        self.assertGreaterEqual(stats["x"], selectors["x"] + selectors["width"])
+        self.assertLessEqual(stats["x"] + stats["width"], backup["x"])
+        self.assertLessEqual(stats["y"] + stats["height"], exercise_log["y"])
+        self.assertLessEqual(stats["height"], 90)
         self.page.set_viewport_size({"width": 390, "height": 844})
         stats = self.page.locator("#cycle-stats").bounding_box()
         self.assertLessEqual(stats["x"] + stats["width"], 390)
@@ -3505,6 +3539,43 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.saved_data(), self.data)
         self.page.locator("#prev-group").click()
         self.assertEqual(self.page.locator("#group-label").inner_text(), "Group 1 of 3")
+
+    def test_jump_between_groups_preserves_unsaved_changes(self):
+        selected = self.data["sets"][0]
+        selected["first"], selected["last"] = 400, 416
+        selected["exercises"] = [
+            {"cycle": cycle, "position": position, "date": "", "seconds": None,
+             "score": None, "maximum": None, "note": ""}
+            for cycle in range(1, 8) for position in range(400, 417)
+        ]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        group = self.page.locator("#group-select")
+        self.assertIn("Group 3 of 3 · #416–416", group.locator('option[value="2"]').inner_text())
+        group.select_option("2")
+        self.assertEqual(self.page.locator("#exercise-rows tr").first.get_attribute("data-position"), "416")
+        self.page.locator('[aria-label="Exercise 416 score"]').fill("1")
+        self.page.once("dialog", lambda dialog: dialog.dismiss())
+        group.select_option("0")
+        self.assertEqual(group.input_value(), "2")
+        self.assertEqual(self.page.locator('[aria-label="Exercise 416 score"]').input_value(), "1")
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        group.select_option("0")
+        self.assertEqual(self.page.locator("#exercise-rows tr").first.get_attribute("data-position"), "400")
+        self.assertTrue(self.page.locator("#prev-group").is_disabled())
+        self.page.set_viewport_size({"width": 390, "height": 844})
+        navigation = self.page.locator(".group-nav").bounding_box()
+        card = self.page.locator(".exercise-card").bounding_box()
+        self.assertLessEqual(navigation["x"] + navigation["width"], card["x"] + card["width"])
+        self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"),
+                             self.page.evaluate("document.documentElement.clientWidth"))
+        self.page.locator("#next-group").click()
+        self.assertEqual(group.input_value(), "1")
+        self.page.locator(".timer-button").first.click()
+        group.select_option("2")
+        self.assertEqual(group.input_value(), "1")
+        self.assertIn("Stop the exercise timer", self.page.locator("#notice").inner_text())
+        self.page.locator(".timer-button").first.click()
 
     def test_startup_moves_to_next_incomplete_cycle_and_handles_all_complete(self):
         selected = self.data["sets"][0]

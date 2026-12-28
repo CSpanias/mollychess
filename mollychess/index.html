@@ -70,6 +70,7 @@
     <div class="tracker-toolbar">
       <div class="training-selectors tracker-selectors"><label class="inline-label">Set <select id="set-select" aria-label="Select set"></select></label>
         <label class="inline-label">Cycle <select id="cycle-select" aria-label="Select cycle"></select></label></div>
+      <div id="cycle-stats" class="stats-grid" aria-label="Cycle summary"></div>
       <div class="workspace-actions"><button id="backup-button" class="button secondary">Export backup</button><button id="restore-button" type="button" class="button secondary">Restore backup</button><input type="file" id="backup-file" accept=".json,application/json" hidden></div>
     </div>
 
@@ -108,7 +109,7 @@
     <section id="training" class="page">
       <section class="card exercise-card">
         <div class="card-heading"><div><p class="eyebrow">YOUR SESSION</p><h3>Exercise log</h3><p class="subtle">Enter each solve directly here. Dates are editable plans until you record a score.</p></div>
-          <div class="group-nav"><button id="prev-group" class="icon-button" aria-label="Previous group">←</button><span id="group-label"></span><button id="next-group" class="icon-button" aria-label="Next group">→</button></div>
+          <div class="group-nav"><button id="prev-group" class="icon-button" aria-label="Previous group">←</button><select id="group-select" aria-label="Select exercise group"></select><span id="group-label" class="sr-only"></span><button id="next-group" class="icon-button" aria-label="Next group">→</button></div>
         </div>
         <label class="inline-label">Puzzle limit (minutes)<input id="puzzle-limit" type="number" min="1" step="1" value="2" required></label>
         <div id="puzzle-panel-anchor"></div>
@@ -116,59 +117,63 @@
         <section id="puzzle-panel" class="position-explorer puzzle-panel" aria-label="Puzzle board" hidden>
           <div class="card-heading"><h4 id="puzzle-title"></h4><button type="button" class="button secondary" id="puzzle-close">Close puzzle</button></div>
           <div id="puzzle-notice" role="status" hidden></div>
-          <div class="puzzle-clock"><button type="button" id="puzzle-timer" class="button primary">Start</button>
-            <span id="puzzle-remaining" role="timer"></span></div>
-          <p class="hint puzzle-solve-hint">The timer stops when you make a move. Check your book, then enter your score in the exercise log.</p>
-          <p id="puzzle-status" role="status"></p>
-          <div id="puzzle-import" hidden>
-            <form id="puzzle-import-form" class="stack">
-              <label>FEN or PGN<textarea id="puzzle-text" rows="5" maxlength="30000" required placeholder="Paste FEN or PGN from Chessvision"></textarea></label>
-              <label>For PGN, use<select id="puzzle-pgn-position"><option value="start">Starting position</option><option value="end">Final position after main line</option></select></label>
-              <button type="submit" class="button secondary">Save position</button>
-            </form>
-            <p class="hint">Check the board and side to move after importing. PGN moves are not saved as a solution. Positions are shared across this set's cycles.</p>
-            <button type="button" id="puzzle-remove" class="button secondary">Remove position</button>
-          </div>
           <div class="puzzle-layout">
-            <div><p id="puzzle-turn" class="puzzle-turn" role="status"></p><div id="puzzle-board"></div>
+            <div class="puzzle-side">
+              <div class="puzzle-clock"><button type="button" id="puzzle-timer" class="button primary">Start</button>
+                <span id="puzzle-remaining" role="timer"></span></div>
+              <p class="hint puzzle-solve-hint">The timer stops when you make a move. Check your book, then enter your score in the exercise log.</p>
+              <p id="puzzle-status" role="status"></p>
+              <div id="puzzle-import" hidden>
+                <details id="puzzle-import-details">
+                  <summary>Replace or remove position</summary>
+                  <form id="puzzle-import-form" class="stack">
+                    <label>FEN or PGN<textarea id="puzzle-text" rows="5" maxlength="30000" required placeholder="Paste FEN or PGN from Chessvision"></textarea></label>
+                    <label>For PGN, use<select id="puzzle-pgn-position"><option value="start">Starting position</option><option value="end">Final position after main line</option></select></label>
+                    <button type="submit" class="button secondary">Save position</button>
+                  </form>
+                  <p class="hint">Check the board and side to move after importing. PGN moves are not saved as a solution. Positions are shared across this set's cycles.</p>
+                  <button type="button" id="puzzle-remove" class="button secondary">Remove position</button>
+                </details>
+              </div>
+              <section id="puzzle-session" hidden>
+                <p id="puzzle-session-progress" class="subtle"></p>
+                <p id="puzzle-score-feedback" class="subtle" role="status"></p>
+                <div class="explorer-controls">
+                  <label>Score<input id="puzzle-score" type="number" min="0" step="1"></label>
+                  <label>Maximum<input id="puzzle-maximum" type="number" min="1" step="1"></label>
+                  <button type="button" class="button secondary" id="puzzle-reveal">Reveal saved lines</button>
+                  <button type="button" class="button primary" id="puzzle-save-next">Save and next</button>
+                </div>
+                <p class="hint">Only entered lines can be checked. Adjust the score if you found additional branches or a valid alternative.</p>
+                <pre id="puzzle-solution-reveal" hidden></pre>
+              </section>
+              <details id="puzzle-solutions">
+                <summary>Manage saved solution lines</summary>
+                <form id="puzzle-solutions-form" class="stack">
+                  <label>Solution lines (optional)<textarea id="puzzle-lines" rows="4" maxlength="30000" placeholder="One line per row, for example: 1. e4 e5 2. Nf3!"></textarea></label>
+                  <label>Number of checkmarks in the exercise<input id="puzzle-checkmarks" type="number" min="0" max="99" step="1" required></label>
+                  <p class="hint">The maximum is one point for the first move plus one per checkmark. Optionally enter variations in chess notation, one per row, with ! after each checkmarked move. Enter the total checkmarks once, even if a move appears in several lines.</p>
+                  <button type="submit" class="button secondary">Save solution</button>
+                </form>
+                <button type="button" class="button secondary" id="puzzle-remove-solutions">Remove solution and checkmarks</button>
+              </details>
+              <div id="puzzle-analysis" hidden>
+                <p id="puzzle-analysis-status" role="status"></p>
+                <div id="puzzle-analysis-lines"></div>
+                <button type="button" id="puzzle-analysis-retry" class="button secondary" hidden>Retry analysis</button>
+                <p class="hint">Evaluations are from the starting side's perspective. Select a move to play it on the board.</p>
+              </div>
+            </div>
+            <div class="puzzle-board-column"><p id="puzzle-turn" class="puzzle-turn" role="status"></p><div id="puzzle-board"></div>
               <div class="explorer-controls"><button type="button" class="button secondary" data-puzzle-action="back">Back</button>
                 <button type="button" class="button secondary" data-puzzle-action="reset">Reset board</button>
                 <button type="button" class="button secondary" data-puzzle-action="flip">Flip board</button>
                 <button type="button" class="button secondary" id="puzzle-analyse">Analyse position</button></div>
               <p id="puzzle-history"></p></div>
-            <div id="puzzle-analysis" hidden>
-              <p id="puzzle-analysis-status" role="status"></p>
-              <div id="puzzle-analysis-lines"></div>
-              <button type="button" id="puzzle-analysis-retry" class="button secondary" hidden>Retry analysis</button>
-              <p class="hint">Evaluations are from the starting side's perspective. Select a move to play it on the board.</p>
-            </div>
           </div>
-          <section id="puzzle-session" hidden>
-            <p id="puzzle-session-progress" class="subtle"></p>
-            <p id="puzzle-score-feedback" class="subtle" role="status"></p>
-            <div class="explorer-controls">
-              <label>Score<input id="puzzle-score" type="number" min="0" step="1"></label>
-              <label>Maximum<input id="puzzle-maximum" type="number" min="1" step="1"></label>
-              <button type="button" class="button secondary" id="puzzle-reveal">Reveal saved lines</button>
-              <button type="button" class="button primary" id="puzzle-save-next">Save and next</button>
-            </div>
-            <p class="hint">Only entered lines can be checked. Adjust the score if you found additional branches or a valid alternative.</p>
-            <pre id="puzzle-solution-reveal" hidden></pre>
-          </section>
-          <details id="puzzle-solutions">
-            <summary>Manage saved solution lines</summary>
-            <form id="puzzle-solutions-form" class="stack">
-              <label>Solution lines (optional)<textarea id="puzzle-lines" rows="4" maxlength="30000" placeholder="One line per row, for example: 1. e4 e5 2. Nf3!"></textarea></label>
-              <label>Number of checkmarks in the exercise<input id="puzzle-checkmarks" type="number" min="0" max="99" step="1" required></label>
-              <p class="hint">The maximum is one point for the first move plus one per checkmark. Optionally enter variations in chess notation, one per row, with ! after each checkmarked move. Enter the total checkmarks once, even if a move appears in several lines.</p>
-              <button type="submit" class="button secondary">Save solution</button>
-            </form>
-            <button type="button" class="button secondary" id="puzzle-remove-solutions">Remove solution and checkmarks</button>
-          </details>
         </section>
         <div class="table-wrap"><table><thead><tr><th>Exercise</th><th>Position</th><th>Planned / actual date</th><th>Solve seconds</th><th>Score</th><th>Maximum</th><th>Motif</th><th>Timer</th></tr></thead><tbody id="exercise-rows"></tbody></table></div>
         <div class="exercise-footer"><p class="hint">Start begins the countdown. Stop when you have an answer, before checking the solution. At the limit, an alarm sounds and timing stops automatically without changing your score. Save the group before navigating away.</p><button id="save-exercises" class="button primary">Save exercises</button></div>
-        <details class="training-summary"><summary>Cycle summary</summary><div id="cycle-stats" class="stats-grid" aria-label="Cycle summary"></div></details>
       </section>
     </section>
     <section id="motifs" class="page" hidden>

@@ -1641,6 +1641,13 @@ function renderExercises(items) {
   groupNo = Math.max(0, Math.min(groupNo, groups - 1));
   const subset = items.slice(groupNo * GROUP_SIZE, groupNo * GROUP_SIZE + GROUP_SIZE);
   $("#group-label").textContent = groups ? `Group ${groupNo + 1} of ${groups}` : "No exercises";
+  $("#group-select").innerHTML = Array.from({length: groups}, (_, index) => {
+    const first = items[index * GROUP_SIZE].position;
+    const last = items[Math.min((index + 1) * GROUP_SIZE, items.length) - 1].position;
+    return `<option value="${index}">Group ${index + 1} of ${groups} · #${first}–${last}</option>`;
+  }).join("");
+  $("#group-select").value = String(groupNo);
+  $("#group-select").disabled = !groups;
   $("#prev-group").disabled = groupNo === 0;
   $("#next-group").disabled = groupNo >= groups - 1;
   $("#exercise-rows").innerHTML = subset.map((e) => {
@@ -1757,7 +1764,6 @@ function closePuzzle() {
     $("#puzzle-dialog").close();
     $("#puzzle-panel-anchor").after($("#puzzle-panel"));
   }
-  $("#puzzle-dialog").classList.remove("analysis-open");
   $("#puzzle-panel").hidden = true;
   $("#puzzle-text").value = "";
   $("#puzzle-notice").hidden = true;
@@ -1765,7 +1771,7 @@ function closePuzzle() {
 function renderPuzzle() {
   if (!puzzle) return;
   const position = puzzle.position;
-  $("#puzzle-panel").classList.toggle("no-position", !position);
+  $("#puzzle-panel").classList.toggle("no-position", !puzzle.history.length);
   $("#puzzle-board").innerHTML = position ? explorerBoard(position, puzzle.color, puzzle.selected, "") : "";
   $("#puzzle-turn").textContent = position ? (position.result ? `Game over: ${position.result}` : `${position.turn} to move`) : "No position saved.";
   $("#puzzle-turn").hidden = puzzle.history.length > 1 && !position?.result;
@@ -1777,8 +1783,6 @@ function renderPuzzle() {
   $("#puzzle-analyse").disabled = !position || (!puzzle.analysisActive && !!position.result);
   $("#puzzle-analyse").textContent = puzzle.analysisActive ? "Hide analysis" : "Analyse position";
   $("#puzzle-analysis").hidden = !puzzle.analysisActive;
-  $("#puzzle-panel .puzzle-layout").classList.toggle("show-analysis", puzzle.analysisActive);
-  $("#puzzle-dialog").classList.toggle("analysis-open", puzzle.analysisActive);
   $("#puzzle-remove").hidden = !selectedSet().puzzles?.[puzzle.number];
   $("#puzzle-solutions").hidden = !position || $("#puzzle-import").hidden;
   $("#puzzle-session").hidden = !position || !$("#puzzle-import").hidden;
@@ -1920,6 +1924,7 @@ function openPuzzle(number, editing = false) {
   $("#puzzle-panel").hidden = false;
   $("#puzzle-panel").classList.toggle("editing", editing);
   $("#puzzle-import").hidden = !editing;
+  $("#puzzle-import-details").open = !fen;
   $("#puzzle-pgn-position").value = "start";
   $("#puzzle-status").textContent = "";
   $("#puzzle-status").classList.remove("error-text");
@@ -1940,7 +1945,7 @@ function openPuzzle(number, editing = false) {
   renderPuzzle();
   $("#puzzle-dialog").append($("#puzzle-panel"));
   $("#puzzle-dialog").showModal();
-  if (editing) $("#puzzle-text").focus({preventScroll: true});
+  if (editing) $(fen ? "#puzzle-import-details summary" : "#puzzle-text").focus({preventScroll: true});
   if (fen) loadPuzzle(puzzle.history);
 }
 function dirtyCycle() {
@@ -3309,6 +3314,13 @@ function registerEvents() {
   });
   $("#prev-group").addEventListener("click", () => { if (canLeaveGroup() && canLeaveCycle()) { groupNo--; renderTraining(); } });
   $("#next-group").addEventListener("click", () => { if (canLeaveGroup() && canLeaveCycle()) { groupNo++; renderTraining(); } });
+  $("#group-select").addEventListener("change", (event) => {
+    const next = Number(event.target.value), groups = Math.ceil(exercisesFor(cycleNo).length / GROUP_SIZE);
+    if (!Number.isInteger(next) || next < 0 || next >= groups || !canLeaveGroup() || !canLeaveCycle()) {
+      event.target.value = String(groupNo); return;
+    }
+    groupNo = next; renderTraining();
+  });
   $("#exercise-rows").addEventListener("click", (event) => {
     const button = event.target.closest(".open-puzzle, .edit-puzzle");
     if (!button) return;
@@ -3569,6 +3581,7 @@ function registerEvents() {
       openButton.setAttribute("aria-label", `Add puzzle ${current.number}`);
       openButton.parentElement.querySelector(".edit-puzzle").hidden = true;
       $("#puzzle-import").hidden = false;
+      $("#puzzle-import-details").open = true;
       $("#puzzle-panel").classList.add("editing");
       $("#puzzle-title").textContent = `Add position · Exercise ${current.number}`;
       $("#puzzle-status").textContent = "Position removed.";

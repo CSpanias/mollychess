@@ -27,9 +27,9 @@ For later cycles, a suggested target is half the previous cycle's actual elapsed
 
 ## Record an exercise
 
-When you open or reload the app, it selects the first cycle with an unscored exercise in the active set and shows the group containing that exercise. A score of zero counts as scored. If every cycle is scored, it shows the last group of the last cycle. You can still select any cycle or group manually; the app does not change your records or start dates when choosing where to open.
+When you open or reload the app, it selects the first cycle with an unscored exercise in the active set and shows the group containing that exercise. A score of zero counts as scored. If every cycle is scored, it shows the last group of the last cycle. You can still select any cycle or group manually; the app does not change your records or start dates when choosing where to open. The summary beside the set and cycle selectors shows progress for the selected cycle.
 
-Select **Add** in an exercise's Position column to open a pop-up, then paste a FEN or PGN, such as the text shown by Chessvision's browser extension. For a PGN, choose either its starting position (the default, including a FEN setup header if present) or its final main-line position. Select **Save position**, then verify the board and side to move in the pop-up: the scanner may not know whose turn it is. Close the pop-up when finished. To replace or remove a saved position, select **Edit** beside **Open** in the exercise log.
+Select **Add** in an exercise's Position column to open a pop-up, then paste a FEN or PGN, such as the text shown by Chessvision's browser extension. For a PGN, choose either its starting position (the default, including a FEN setup header if present) or its final main-line position. Select **Save position**, then verify the board and side to move in the pop-up: the scanner may not know whose turn it is. Close the pop-up when finished. To replace or remove a saved position, select **Edit** beside **Open**, then expand **Replace or remove position**.
 
 Select **Open** to practise in a pop-up. Start the timer, calculate your answer, then select a piece and destination: a legal move stops the timer automatically. Selecting a piece or an invalid destination does not stop it. Play moves for both sides and use **Back**, **Reset board** or **Flip board** as needed. The app checks whether moves are legal, but does not play an opponent. If you have not entered solution lines, compare your answer with the book and record your own score. The PGN's moves are not saved as a solution.
 
@@ -52,7 +52,7 @@ Select **Analyse position** in the pop-up to stop the timer and request up to th
 
 Positions belong to the exercise in that set, so they are available in all seven cycles. Replacing or removing a position affects every cycle but keeps the exercise records. They are saved locally and included in JSON backups. Moves played on the board are temporary.
 
-1. Choose the set and cycle and use the arrows to navigate groups of eight.
+1. Choose the set and cycle, then use the group selector or arrows to navigate groups of eight.
 2. Enter the actual date on which the exercise was attempted.
 3. Enter solve time in seconds, or choose a **Puzzle limit (minutes)** and use **Start** and **Stop** for that row. The limit defaults to two minutes each time you open or reload the page.
 4. Enter the points earned and the maximum points available. If a checkmark count is saved, the maximum defaults to one plus that count and can be changed.

@@ -205,7 +205,7 @@ def exploration_position(fen, moves):
     }
 
 
-def parse_study_lines(fen, text):
+def parse_study_lines(fen, text, allow_first_mark=False):
     exploration_board(fen, [])
     if not isinstance(text, str) or not text.strip() or len(text) > 30000:
         raise ValueError("Enter one or more lines of moves, up to 30,000 characters.")
@@ -225,7 +225,7 @@ def parse_study_lines(fen, text):
                 move = board.parse_san(san)
             except ValueError as exc:
                 raise ValueError(f"Line {number}: invalid or illegal move '{token}'.") from exc
-            if marked and not moves:
+            if marked and not moves and not allow_first_mark:
                 raise ValueError(f"Line {number}: the first move already earns a point; mark later moves only.")
             moves.append({"uci": move.uci(), "san": board.san(move), "marked": marked})
             board.push(move)
@@ -540,7 +540,8 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/study-lines":
                 if not isinstance(body, dict):
                     raise ValueError("Invalid line request.")
-                return self.send_json(200, {"lines": parse_study_lines(body.get("fen"), body.get("text"))})
+                return self.send_json(200, {"lines": parse_study_lines(
+                    body.get("fen"), body.get("text"), body.get("allowFirstMark") is True)})
             if self.path == "/api/game-continuation":
                 if not isinstance(body, dict):
                     raise ValueError("Invalid game request.")

@@ -25,6 +25,7 @@ class AnalysisTests(unittest.TestCase):
         for text in ("1. e4! e5", "1. e4 e6 2. Bh6", "1. e4 nonsense", "  "):
             with self.subTest(text=text), self.assertRaises(ValueError):
                 parse_study_lines(chess.STARTING_FEN, text)
+        self.assertEqual(parse_study_lines(chess.STARTING_FEN, "1. e4! e5", allow_first_mark=True)[0][0]["uci"], "e2e4")
 
     def test_black_solution_line_marks_continuation(self):
         fen = "r7/7r/6k1/8/8/8/7P/7K b - - 0 1"

@@ -13,14 +13,18 @@
     <button class="brand" id="home-brand" type="button" aria-label="MollyChess home"><img class="brand-mark" src="/molly-logo.webp" alt="" width="42" height="42"><span><span class="brand-title">MollyChess</span><span class="brand-tagline">Your training space</span></span></button>
     <nav class="workspace-nav" aria-label="Workspaces">
       <button id="home-workspace-button" class="workspace-link active" type="button" aria-current="page">Home</button>
-      <button id="tracker-workspace-button" class="workspace-link" type="button">Woodpecker</button>
+      <button id="tracker-workspace-button" class="workspace-link" type="button">Tactics</button>
       <button id="journal-workspace-button" class="workspace-link" type="button">Journal</button>
       <button id="openings-workspace-button" class="workspace-link" type="button">Openings</button>
       <button id="analysis-workspace-button" class="workspace-link" type="button">Analysis</button>
       <button id="settings-workspace-button" class="workspace-link settings-link" type="button" aria-label="Settings" title="Settings">⚙</button>
     </nav>
   </header>
-  <nav class="tabs tracker-subnav" aria-label="App sections" hidden>
+  <nav id="tactics-nav" class="tabs tracker-subnav" aria-label="Tactics sections" hidden>
+    <button id="tactics-woodpecker" class="tab active" type="button" aria-selected="true">Woodpecker</button>
+    <button id="tactics-custom" class="tab" type="button" aria-selected="false">Custom Puzzles</button>
+  </nav>
+  <nav class="tabs tracker-subnav woodpecker-subnav" aria-label="App sections" hidden>
     <button class="tab active" data-tab="training" aria-selected="true">Training</button>
     <button class="tab" data-tab="setup" aria-selected="false">Sets &amp; Cycles</button>
     <button class="tab" data-tab="motifs" aria-selected="false">Motif Analysis</button>
@@ -67,6 +71,7 @@
       <p class="home-footnote"><span aria-hidden="true">●</span> Your training, reviews and journal stay on this computer.</p>
     </section>
     <div id="tracker-workspace" hidden>
+    <div id="woodpecker-content">
     <div class="tracker-toolbar">
       <div class="training-selectors tracker-selectors"><label class="inline-label">Set <select id="set-select" aria-label="Select set"></select></label>
         <label class="inline-label">Cycle <select id="cycle-select" aria-label="Select cycle"></select></label></div>
@@ -207,6 +212,34 @@
       <section class="card"><div class="card-heading"><div><p class="eyebrow">THE BIGGER PICTURE</p><h3>Rapid rating history</h3></div></div><div id="rating-history"></div><p class="hint">The line uses the rating reported for each archived game. Saved refresh snapshots are listed separately.</p></section>
     </section>
     </div>
+    <section id="custom-puzzles" hidden>
+      <section class="card">
+        <div class="card-heading"><h3>Custom Puzzles</h3></div>
+        <div id="custom-puzzle-list"></div>
+      </section>
+      <section id="custom-practice" class="card" hidden>
+        <div class="card-heading"><h3 id="custom-practice-title"></h3><button type="button" class="button secondary" id="custom-practice-close">Close puzzle</button></div>
+        <div class="custom-practice-layout">
+          <div><p id="custom-practice-turn" class="puzzle-turn"></p><div id="custom-practice-board"></div></div>
+          <div>
+            <p id="custom-practice-history" class="subtle"></p>
+            <p class="hint">Play moves for both sides, then check your line.</p>
+            <div class="explorer-controls">
+              <button type="button" class="button secondary" data-custom-action="back">Back</button>
+              <button type="button" class="button secondary" data-custom-action="reset">Reset board</button>
+              <button type="button" class="button secondary" data-custom-action="flip">Flip board</button>
+            </div>
+            <div class="explorer-controls">
+              <button type="button" class="button primary" data-custom-action="check">Check line</button>
+              <button type="button" class="button secondary" data-custom-action="reveal">Reveal solution</button>
+            </div>
+            <p id="custom-practice-status" role="status"></p>
+            <pre id="custom-practice-solution" hidden></pre>
+          </div>
+        </div>
+      </section>
+    </section>
+    </div>
     <section id="game-analysis" hidden>
       <div class="analysis-focus-heading">
         <h2 id="analysis-focus-title" class="sr-only" tabindex="-1">Game Analysis</h2>
@@ -342,6 +375,17 @@
         <p class="hint">Default: 16. All your moves are rechecked at this depth after the initial depth-12 scan. Higher depths can take much longer.</p>
       </section>
     </section>
+    <dialog id="custom-puzzle-dialog" aria-labelledby="custom-dialog-title">
+      <form id="custom-puzzle-form" class="stack">
+        <div class="card-heading"><h3 id="custom-dialog-title">Save custom puzzle</h3><button type="button" class="button secondary" id="custom-dialog-close">Cancel</button></div>
+        <p id="custom-puzzle-source" class="subtle"></p>
+        <label>Puzzle name<input id="custom-puzzle-name" maxlength="100" required></label>
+        <label>Solution lines<textarea id="custom-puzzle-lines" rows="5" maxlength="30000" required placeholder="One line per row, for example: 1. e4 e5 2. Nf3"></textarea></label>
+        <p class="hint">Enter a complete line for both sides in chess notation. Put each alternative on a separate line.</p>
+        <p id="custom-dialog-status" role="alert"></p>
+        <button type="submit" class="button primary">Save puzzle</button>
+      </form>
+    </dialog>
   </main>
   <footer>MOLLYCHESS <span>·</span> Local records. Deliberate practice.</footer>
 </body>

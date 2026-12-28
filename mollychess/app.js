@@ -36,6 +36,9 @@ let gameVariation = null;
 let analysing = false;
 let explorer = null;
 let puzzle = null;
+let customDraft = null;
+let customPractice = null;
+let tacticsSection = "woodpecker";
 let openingId = "";
 let openingBoard = null;
 let openingNoteTimer = null;
@@ -139,6 +142,18 @@ function validateData(data) {
       !data.profiles || typeof data.profiles !== "object" ||
       Array.isArray(data.profiles)) {
     throw new Error("Unsupported or incomplete backup.");
+  }
+  if (data.customPuzzles !== undefined) {
+    const ids = new Set();
+    if (!Array.isArray(data.customPuzzles) || data.customPuzzles.some((item) => {
+      if (!item || typeof item.id !== "string" || !item.id || ids.has(item.id) ||
+          typeof item.name !== "string" || !item.name.trim() || item.name.length > 100 ||
+          typeof item.fen !== "string" || !item.fen.trim() || item.fen.length > 120 ||
+          typeof item.source !== "string" || item.source.length > 500 ||
+          typeof item.text !== "string" || !item.text.trim() || item.text.length > 30000 ||
+          !validStudyLines(item.lines)) return true;
+      ids.add(item.id); return false;
+    })) throw new Error("Backup contains invalid custom puzzles.");
   }
   const setIds = new Set();
   for (const set of data.sets) {
@@ -528,6 +543,7 @@ async function loadExplorerPosition(move, history, variation = []) {
   current.controller = controller;
   const panel = $("#position-explorer");
   current.playedReady = false;
+  $("#snapshot-study").disabled = true;
   panel.querySelectorAll(".explorer-line").forEach((line) => { line.hidden = true; });
   panel.querySelector(".played-result").hidden = history.length !== 1 || !!move;
   panel.querySelector(".played-evaluation").textContent = "Analysing your move…";
@@ -549,6 +565,7 @@ async function loadExplorerPosition(move, history, variation = []) {
     const position = await response.json();
     if (explorer !== current || controller.signal.aborted) return;
     current.position = position;
+    $("#snapshot-study").disabled = !!position.result;
     current.selected = "";
     current.history = move ? [...history, {fen: position.fen, san: position.san, uci: move}] : history;
     current.variation = variation;
@@ -948,6 +965,7 @@ async function loadReplayPosition(history = []) {
   board.innerHTML = explorerBoard({fen: history.at(-1)?.fen || history.at(-2)?.fen || rootFen, moves: []}, selectedReview().color, "", "", true);
   status.textContent = "Loading position…";
   $("#game-replay-analyse-position").disabled = true;
+  $("#snapshot-replay").disabled = true;
   $("#game-replay-variation-controls").hidden = !history.length;
   $("#game-replay-journal").hidden = !!history.length;
   $("#game-replay-journal-variation").hidden = !history.length;
@@ -957,6 +975,7 @@ async function loadReplayPosition(history = []) {
     const position = await response.json();
     if (gameVariation !== current || current.controller.signal.aborted) return;
     current.position = position;
+    $("#snapshot-replay").disabled = !!position.result;
     if (history.length) {
       if (!history.at(-1).san) history.at(-1).san = position.san;
       history.at(-1).fen = position.fen;
@@ -1115,7 +1134,7 @@ function renderGameReplay(studyIndex = null, replayTarget = null) {
   $("#review-opening-anchor").append($("#review-opening"));
   $("#analysis-review").innerHTML = `<article id="game-replay">
     <div class="review-heading"><div><p class="eyebrow">YOUR GAME</p><h3>${escapeHTML(review.white)} vs ${escapeHTML(review.black)}</h3></div>
-      <div class="review-heading-actions"><div id="replay-opening-control"></div>
+      <div class="review-heading-actions"><button type="button" class="button secondary" id="snapshot-replay" data-snapshot-puzzle disabled>Save as puzzle</button><div id="replay-opening-control"></div>
         <details id="game-replay-journal" hidden${pendingJournalLinkId ? " open" : ""}><summary class="button secondary">Link journal notes</summary>
           <div class="replay-journal-panel"><p class="hint">Links refer to the current position in the game.</p><div id="replay-journal-links"></div></div></details>
       </div></div>
@@ -1213,7 +1232,7 @@ function renderReviewPosition() {
   $("#analysis-review").innerHTML = `<article class="review-move" data-index="${index}">
     <div class="review-heading"><div><p class="eyebrow">POSITION ${index + 1} OF ${review.moves.length}</p>
     <h3>Move ${escapeHTML(move.moveNumber)}${review.color === "black" ? "..." : "."}</h3></div>
-    <div class="position-navigation"><div id="study-opening-control"></div><button type="button" class="button secondary" data-return-game>Full game</button>
+    <div class="position-navigation"><button type="button" class="button secondary" id="snapshot-study" data-snapshot-puzzle disabled>Save as puzzle</button><div id="study-opening-control"></div><button type="button" class="button secondary" data-return-game>Full game</button>
     <button type="button" class="button secondary" data-position="previous" ${index === 0 ? "disabled" : ""}>Previous position</button>
     <button type="button" class="button secondary" data-position="next" ${index === review.moves.length - 1 ? "disabled" : ""}>Next position</button></div></div>
     <section id="position-explorer" class="position-explorer">
@@ -1468,6 +1487,104 @@ async function saveOpeningNote() {
     $("#opening-move-note").readOnly = false;
   }
 }
+function dirtyCustomDraft() {
+  return !!customDraft && JSON.stringify([$("#custom-puzzle-name").value, $("#custom-puzzle-lines").value]) !== customDraft.initial;
+}
+function closeCustomEditor() {
+  if (analysing || (dirtyCustomDraft() && !window.confirm("Discard unsaved puzzle changes?"))) return;
+  $("#custom-puzzle-dialog").close();
+  customDraft = null;
+}
+function openCustomEditor(item) {
+  customDraft = {...item};
+  $("#custom-dialog-title").textContent = item.id ? "Edit custom puzzle" : "Save custom puzzle";
+  $("#custom-puzzle-source").textContent = `${item.source} · ${item.fen.split(" ")[1] === "b" ? "Black" : "White"} to move`;
+  $("#custom-puzzle-name").value = item.name;
+  $("#custom-puzzle-lines").value = item.text || "";
+  $("#custom-dialog-status").textContent = "";
+  customDraft.initial = JSON.stringify([$("#custom-puzzle-name").value, $("#custom-puzzle-lines").value]);
+  $("#custom-puzzle-dialog").showModal();
+  $("#custom-puzzle-name").focus();
+}
+function closeCustomPractice() {
+  customPractice?.controller?.abort();
+  customPractice = null;
+  $("#custom-practice").hidden = true;
+}
+function renderCustomPuzzles() {
+  const items = state.customPuzzles || [];
+  $("#custom-puzzle-list").innerHTML = items.length ? items.map((item) =>
+    `<div class="custom-puzzle-row"><div><strong>${escapeHTML(item.name)}</strong><p class="subtle">${escapeHTML(item.source)}</p></div>
+      <div class="explorer-controls"><button type="button" class="button primary" data-custom-open="${escapeHTML(item.id)}">Practice</button>
+      <button type="button" class="button secondary" data-custom-edit="${escapeHTML(item.id)}">Edit</button>
+      <button type="button" class="button secondary" data-custom-delete="${escapeHTML(item.id)}">Delete</button></div></div>`).join("")
+    : '<p class="subtle">Save a position from Game Analysis to create your first puzzle.</p>';
+}
+function renderCustomPractice() {
+  const current = customPractice;
+  if (!current?.position) return;
+  const position = current.position;
+  $("#custom-practice-board").innerHTML = explorerBoard(position, current.color, current.selected, "");
+  $("#custom-practice-turn").textContent = position.result ? `Game over: ${position.result}` : `${position.turn} to move`;
+  $("#custom-practice-history").textContent = current.history.length > 1
+    ? `Moves: ${current.history.slice(1).map((move) => move.san).join(" ")}` : "Starting position";
+  $('[data-custom-action="back"]').disabled = current.history.length < 2;
+  $('[data-custom-action="reset"]').disabled = current.history.length < 2;
+}
+async function loadCustomPosition(history, move = null) {
+  const current = customPractice;
+  current.controller?.abort();
+  const controller = new AbortController();
+  current.controller = controller; current.loading = true;
+  $("#custom-practice-status").textContent = "Loading position…";
+  try {
+    const moves = history.slice(1).map((item) => item.uci);
+    if (move) moves.push(move);
+    const response = await request("/api/explore-position", {fen: current.item.fen, moves}, controller.signal);
+    const position = await response.json();
+    if (customPractice !== current || controller.signal.aborted) return;
+    current.position = position; current.selected = "";
+    current.history = move ? [...history, {uci: move, san: position.san, fen: position.fen}] : history;
+    renderCustomPractice();
+    $("#custom-practice-status").textContent = "";
+  } catch (error) {
+    if (error.name !== "AbortError" && customPractice === current && current.controller === controller && !controller.signal.aborted) {
+      $("#custom-practice-status").textContent = `Unable to load position: ${error.message}`;
+    }
+  } finally {
+    if (customPractice === current && current.controller === controller) current.loading = false;
+  }
+}
+function openCustomPractice(item) {
+  closeCustomPractice();
+  customPractice = {item, color: item.fen.split(" ")[1] === "b" ? "black" : "white",
+    history: [{fen: item.fen}], position: null, selected: "", controller: null, loading: false};
+  $("#custom-practice-title").textContent = item.name;
+  $("#custom-practice-board").replaceChildren();
+  $("#custom-practice-turn").textContent = "";
+  $("#custom-practice-history").textContent = "";
+  $("#custom-practice-solution").hidden = true;
+  $("#custom-practice-solution").textContent = item.text;
+  $("#custom-practice").hidden = false;
+  void loadCustomPosition(customPractice.history);
+  $("#custom-practice").scrollIntoView({block: "start"});
+}
+function setTacticsSection(section) {
+  if (analysing || section === tacticsSection) return;
+  if (tacticsSection === "woodpecker" && (!canLeaveGroup() || !canLeaveCycle())) return;
+  if (tacticsSection === "woodpecker") renderTraining();
+  else closeCustomPractice();
+  tacticsSection = section;
+  $("#woodpecker-content").hidden = section !== "woodpecker";
+  $("#custom-puzzles").hidden = section !== "custom";
+  $(".woodpecker-subnav").hidden = section !== "woodpecker" || $("#tracker-workspace").hidden;
+  for (const name of ["woodpecker", "custom"]) {
+    const button = $(`#tactics-${name}`);
+    button.classList.toggle("active", name === section);
+    button.setAttribute("aria-selected", name === section ? "true" : "false");
+  }
+  if (section === "custom") renderCustomPuzzles();
+}
 function openWorkspace(id, position = null, replayTarget = null) {
   if (analysing || $(`#${id}-workspace-button`).getAttribute("aria-current") === "page") return false;
   if (!$("#home-workspace").hidden && dirtyWeeklyPlan() &&
@@ -1475,6 +1592,7 @@ function openWorkspace(id, position = null, replayTarget = null) {
   if (!$("#tracker-workspace").hidden) {
     if (!canLeaveGroup() || !canLeaveCycle()) return false;
     renderTraining();
+    closeCustomPractice();
   }
   if (!$("#game-analysis").hidden) {
     if (!canLeaveReview()) return false;
@@ -1505,12 +1623,14 @@ function openWorkspace(id, position = null, replayTarget = null) {
   if (id === "settings") $("#explorer-depth-setting").value = state.analysisSettings?.explorerDepth ?? DEFAULT_EXPLORER_DEPTH;
   $("#home-workspace").hidden = id !== "home";
   $("#tracker-workspace").hidden = id !== "tracker";
-  $(".tracker-subnav").hidden = id !== "tracker";
+  $("#tactics-nav").hidden = id !== "tracker";
+  $(".woodpecker-subnav").hidden = id !== "tracker" || tacticsSection !== "woodpecker";
   $("#game-analysis").hidden = id !== "analysis";
   $("#journal-workspace").hidden = id !== "journal";
   $("#openings-workspace").hidden = id !== "openings";
   $("#settings-workspace").hidden = id !== "settings";
   if (id === "analysis") focusAnalysisReview();
+  if (id === "tracker" && tacticsSection === "custom") renderCustomPuzzles();
   if (id === "journal") resizeJournalFields();
   for (const name of ["home", "tracker", "analysis", "journal", "openings", "settings"]) {
     const button = $(`#${name}-workspace-button`);
@@ -2282,6 +2402,91 @@ async function analyseSelectedGame(pgn, color, button, sourceGame = null, existi
 function registerEvents() {
   for (const button of document.querySelectorAll("button")) button.dataset.label = button.textContent;
   resetOpeningLineForm();
+  $("#tactics-woodpecker").addEventListener("click", () => setTacticsSection("woodpecker"));
+  $("#tactics-custom").addEventListener("click", () => setTacticsSection("custom"));
+  $("#custom-dialog-close").addEventListener("click", closeCustomEditor);
+  $("#custom-puzzle-dialog").addEventListener("cancel", (event) => {
+    event.preventDefault(); closeCustomEditor();
+  });
+  $("#custom-puzzle-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (analysing || !customDraft) return;
+    const button = event.submitter, name = $("#custom-puzzle-name").value.trim();
+    const text = $("#custom-puzzle-lines").value.trim();
+    if (!name || !text) { $("#custom-dialog-status").textContent = "Enter a name and at least one solution line."; return; }
+    analysing = true; setBusy(button, true, "Saving…");
+    $("#custom-puzzle-form").inert = true;
+    try {
+      const response = await request("/api/study-lines", {fen: customDraft.fen, text, allowFirstMark: true});
+      const {lines} = await response.json();
+      const next = clone(state), items = next.customPuzzles ||= [];
+      const index = items.findIndex((item) => item.id === customDraft.id);
+      if (customDraft.id && index < 0) throw new Error("This puzzle no longer exists.");
+      const item = {id: customDraft.id || crypto.randomUUID(), name, fen: customDraft.fen,
+        source: customDraft.source, text, lines};
+      if (index < 0) items.push(item); else items[index] = item;
+      validateData(next);
+      await persist(next);
+      if (customPractice?.item.id === item.id) closeCustomPractice();
+      $("#custom-puzzle-dialog").close(); customDraft = null;
+      renderCustomPuzzles(); notify("Custom puzzle saved.");
+    } catch (error) { $("#custom-dialog-status").textContent = error.message; }
+    finally { analysing = false; $("#custom-puzzle-form").inert = false; setBusy(button, false); }
+  });
+  $("#custom-puzzle-list").addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-custom-open], [data-custom-edit], [data-custom-delete]");
+    if (!button || analysing) return;
+    const id = button.dataset.customOpen || button.dataset.customEdit || button.dataset.customDelete;
+    const item = (state.customPuzzles || []).find((entry) => entry.id === id);
+    if (!item) { notify("This puzzle no longer exists.", true); return; }
+    if (button.hasAttribute("data-custom-open")) { openCustomPractice(item); return; }
+    if (button.hasAttribute("data-custom-edit")) { openCustomEditor(item); return; }
+    if (!window.confirm(`Delete "${item.name}"?`)) return;
+    analysing = true; button.disabled = true;
+    try {
+      const next = clone(state);
+      next.customPuzzles = next.customPuzzles.filter((entry) => entry.id !== id);
+      await persist(next);
+      if (customPractice?.item.id === id) closeCustomPractice();
+      renderCustomPuzzles(); notify("Custom puzzle deleted.");
+    } catch (error) { notify(error.message, true); }
+    finally { analysing = false; button.disabled = false; }
+  });
+  $("#custom-practice-close").addEventListener("click", closeCustomPractice);
+  $("#custom-practice-board").addEventListener("click", (event) => {
+    const current = customPractice, square = event.target.closest("[data-square]")?.dataset.square;
+    if (!current?.position || current.loading || !square) return;
+    const candidates = current.position.moves.filter((move) => move.slice(0, 4) === current.selected + square);
+    if (candidates.length) {
+      let move = candidates[0];
+      if (candidates.length > 1) {
+        const promotion = window.prompt("Promote to queen, rook, bishop, or knight (q, r, b, n):", "q");
+        if (promotion === null) return;
+        move = candidates.find((candidate) => candidate[4] === promotion.trim().toLowerCase());
+        if (!move) { $("#custom-practice-status").textContent = "Choose q, r, b, or n for promotion."; return; }
+      }
+      void loadCustomPosition(current.history, move);
+    } else {
+      current.selected = current.position.moves.some((move) => move.startsWith(square)) ? square : "";
+      renderCustomPractice();
+      $(`#custom-practice-board [data-square="${square}"]`)?.focus();
+    }
+  });
+  $("#custom-practice").addEventListener("click", (event) => {
+    const action = event.target.closest("[data-custom-action]")?.dataset.customAction, current = customPractice;
+    if (!action || !current?.position || current.loading) return;
+    if (action === "back" && current.history.length > 1) void loadCustomPosition(current.history.slice(0, -1));
+    if (action === "reset" && current.history.length > 1) void loadCustomPosition(current.history.slice(0, 1));
+    if (action === "flip") { current.color = current.color === "white" ? "black" : "white"; renderCustomPractice(); }
+    if (action === "reveal") $("#custom-practice-solution").hidden = false;
+    if (action === "check") {
+      const moves = current.history.slice(1).map((move) => move.uci);
+      const matches = current.item.lines.filter((line) => moves.every((move, index) => line[index]?.uci === move));
+      $("#custom-practice-status").textContent = !moves.length ? "Play a line before checking." :
+        matches.some((line) => line.length === moves.length) ? "Correct: you found a saved solution." :
+        matches.length ? "This line matches so far. Continue the line." : "This line is not in the saved solutions.";
+    }
+  });
   document.addEventListener("click", (event) => {
     for (const menu of document.querySelectorAll(".opening-actions[open]")) {
       if (!menu.contains(event.target)) menu.open = false;
@@ -2605,6 +2810,7 @@ function registerEvents() {
   for (const button of document.querySelectorAll("[data-open-workspace]")) {
     button.addEventListener("click", () => {
       if (!openWorkspace(button.dataset.openWorkspace) || !button.classList.contains("home-cta")) return;
+      setTacticsSection("woodpecker");
       const items = exercisesFor(cycleNo), index = items.findIndex((item) => item.score === null);
       if (index < 0) { notify("This cycle is complete. Choose another cycle in the tracker."); return; }
       document.querySelector('[data-tab="training"]').click();
@@ -2918,6 +3124,16 @@ function registerEvents() {
   });
   $("#analysis-review").addEventListener("click", async (event) => {
     if (analysing) return;
+    if (event.target.closest("[data-snapshot-puzzle]")) {
+      const position = gameVariation?.position || explorer?.position, review = selectedReview();
+      if (!position || position.result || !review) { notify("Wait for a playable position before saving a puzzle.", true); return; }
+      const game = `${review.white} vs ${review.black}`;
+      const location = gameVariation
+        ? `${$("#game-replay-current").textContent}${gameVariation.history.length ? ` · Trying ${gameVariation.history.map((move) => move.san).join(" ")}` : ""}`
+        : `Study position ${reviewPositionIndex + 1}${explorer.history.length > 1 ? ` · Exploring ${explorer.history.slice(1).map((move) => move.san).join(" ")}` : ""}`;
+      openCustomEditor({name: game.slice(0, 100), fen: position.fen, source: `${game} · ${location}`.slice(0, 500), text: ""});
+      return;
+    }
     const addReplayLink = event.target.closest("[data-replay-link-add]");
     const removeReplayLink = event.target.closest("[data-replay-link-remove]");
     if ((addReplayLink || removeReplayLink) && gameReplay && !gameVariation?.history.length) {
@@ -3745,7 +3961,7 @@ function registerEvents() {
       selectedReviewId = ""; selectedJournalId = ""; journalView = "list"; openingId = ""; openingBoard = null;
       $("#opening-board-section").hidden = true; $("#opening-line-form").hidden = true; $("#opening-create-menu").open = false;
       $("#opening-name").value = ""; resetOpeningLineForm(); renderOpenings();
-      renderJournal(); renderReviews(); renderTraining(); renderChess(); notify("Backup restored.");
+      closeCustomPractice(); renderCustomPuzzles(); renderJournal(); renderReviews(); renderTraining(); renderChess(); notify("Backup restored.");
       autoRefreshFailure = ""; void automaticChessRefresh();
     } catch (error) { notify(error.message, true); } finally { input.value = ""; setBusy(button, false); }
   });
@@ -3787,5 +4003,5 @@ async function main() {
 }
 main();
 window.addEventListener("beforeunload", (event) => {
-  if (timer || analysing || (state && (dirtyReview() || dirtyJournal() || dirtyExerciseRows() || dirtyCycle() || dirtyPuzzleInput() || dirtySolutionInput() || dirtyPuzzleScore() || dirtyOpening() || (!$("#home-workspace").hidden && dirtyWeeklyPlan())))) { event.preventDefault(); event.returnValue = ""; }
+  if (timer || analysing || (state && (dirtyCustomDraft() || dirtyReview() || dirtyJournal() || dirtyExerciseRows() || dirtyCycle() || dirtyPuzzleInput() || dirtySolutionInput() || dirtyPuzzleScore() || dirtyOpening() || (!$("#home-workspace").hidden && dirtyWeeklyPlan())))) { event.preventDefault(); event.returnValue = ""; }
 });

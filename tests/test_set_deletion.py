@@ -1254,6 +1254,13 @@ class TrackerBrowserTests(unittest.TestCase):
         selectors = self.page.locator(".tracker-selectors").bounding_box()
         backup = self.page.locator("#backup-button").bounding_box()
         exercise_log = self.page.locator(".exercise-card").bounding_box()
+        self.assertNotIn("Enter each solve directly here", self.page.locator(".exercise-card").inner_text())
+        self.assertTrue(self.page.locator("#set-select").evaluate("""(select) => {
+            const style = getComputedStyle(select), canvas = document.createElement('canvas');
+            const context = canvas.getContext('2d');
+            context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+            return select.clientWidth >= context.measureText(select.selectedOptions[0].textContent).width + 20;
+        }"""))
         self.assertGreaterEqual(stats["x"], selectors["x"] + selectors["width"])
         self.assertLessEqual(stats["x"] + stats["width"], backup["x"])
         self.assertLessEqual(stats["y"] + stats["height"], exercise_log["y"])
@@ -1264,6 +1271,7 @@ class TrackerBrowserTests(unittest.TestCase):
             "(label) => getComputedStyle(label).flexDirection"), "row")
         stat_boxes = [item.bounding_box() for item in self.page.locator("#cycle-stats .stat").all()]
         self.assertEqual(len({round(box["y"]) for box in stat_boxes}), 1)
+        self.assertLessEqual(stats["width"] - (stat_boxes[-1]["x"] + stat_boxes[-1]["width"] - stat_boxes[0]["x"]), 27)
         self.assertEqual(self.page.locator("#cycle-stats .stat").nth(2).get_attribute("title"), "184 / 368 points")
         for width in (1280, 1024, 390, 320):
             self.page.set_viewport_size({"width": width, "height": 844})
@@ -1276,6 +1284,28 @@ class TrackerBrowserTests(unittest.TestCase):
             if width >= 390:
                 self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"),
                                      self.page.evaluate("document.documentElement.clientWidth"))
+
+    def test_set_selector_resizes_for_selected_name_and_long_names_fit_screen(self):
+        self.data["sets"][0]["name"] = "Easy"
+        self.data["sets"][1]["name"] = "A much longer set name for tactical training"
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.set_viewport_size({"width": 1920, "height": 900})
+        select = self.page.locator("#set-select")
+        short_width = select.bounding_box()["width"]
+        select.select_option("recorded")
+        self.page.wait_for_function("document.querySelector('#set-select').value === 'recorded' && !document.querySelector('#set-select').disabled")
+        self.assertGreater(select.bounding_box()["width"], short_width)
+        self.assertTrue(select.evaluate("""(element) => {
+            const style = getComputedStyle(element), context = document.createElement('canvas').getContext('2d');
+            context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+            return element.clientWidth >= context.measureText(element.selectedOptions[0].textContent).width + 20;
+        }"""))
+        for width in (1365, 390, 320):
+            self.page.set_viewport_size({"width": width, "height": 844})
+            self.assertLessEqual(self.page.locator(".tracker-toolbar").evaluate("(el) => el.scrollWidth - el.clientWidth"), 1)
+            box = select.bounding_box()
+            self.assertLessEqual(box["x"] + box["width"], width)
 
     def test_compact_cycle_score_shows_missing_maximum(self):
         self.data["sets"][0]["exercises"][0].update(score=1, maximum=None)

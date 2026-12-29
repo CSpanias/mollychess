@@ -1851,7 +1851,7 @@ function renderExercises(items) {
     <td><input data-field="seconds" type="number" min="0" step="1" aria-label="Exercise ${e.position} solve seconds" value="${escapeHTML(e.seconds ?? "")}"></td>
     <td><input data-field="score" type="number" min="0" step="1" aria-label="Exercise ${e.position} score" value="${escapeHTML(e.score ?? "")}"></td>
     <td><input data-field="maximum" type="number" min="1" step="1" aria-label="Exercise ${e.position} maximum" value="${escapeHTML(e.maximum ?? "")}"></td>
-    <td><details class="motif-picker"><summary><span class="motif-show">Show</span><span class="motif-hide">Hide</span><span class="sr-only"> motifs for exercise ${e.position}</span></summary><div class="motif-options">${options.map((motif) => `<label><input type="checkbox" value="${escapeHTML(motif)}"${selected.some((value) => value.toLowerCase() === motif.toLowerCase()) ? " checked" : ""}>${escapeHTML(motif)}</label>`).join("")}</div><label>Custom motif<input class="custom-motif" maxlength="100" aria-label="Custom motif for exercise ${e.position}"></label><button class="button secondary add-motif" type="button">Add motif</button></details></td><td><button class="button secondary timer-button" type="button" aria-label="Start timer for exercise ${e.position}">Start</button><span class="timer-remaining" role="timer" aria-label="Exercise ${e.position} time remaining"></span></td></tr>`;
+    <td><details class="motif-picker"><summary><span class="motif-show">Show</span><span class="motif-hide">Hide</span><span class="sr-only"> motifs for exercise ${e.position}</span></summary><div class="motif-options">${options.map((motif) => `<label><input type="checkbox" value="${escapeHTML(motif)}"${selected.some((value) => value.toLowerCase() === motif.toLowerCase()) ? " checked" : ""}>${escapeHTML(motif)}</label>`).join("")}</div><label>Custom motif<input class="custom-motif" maxlength="100" aria-label="Custom motif for exercise ${e.position}"></label><button class="button secondary add-motif" type="button">Add motif</button><p class="motif-save-status" role="status"></p><button class="button secondary retry-motifs" type="button" hidden>Retry saving motifs</button></details></td><td><button class="button secondary timer-button" type="button" aria-label="Start timer for exercise ${e.position}">Start</button><span class="timer-remaining" role="timer" aria-label="Exercise ${e.position} time remaining"></span></td></tr>`;
   }).join("");
 }
 function updatePuzzleTimer() {
@@ -3914,7 +3914,42 @@ function registerEvents() {
       analysing = false; $("#tracker-workspace").inert = false; setBusy(button, false);
     }
   });
+  async function saveRowMotifs(row) {
+    const position = Number(row.dataset.position), motifs = selectedMotifs(row);
+    const status = row.querySelector(".motif-save-status"), retry = row.querySelector(".retry-motifs");
+    const focused = document.activeElement;
+    analysing = true; $("#tracker-workspace").inert = true;
+    status.textContent = "Saving motifs…"; retry.hidden = true;
+    try {
+      const next = clone(state), set = selectedSet(next);
+      (set.motifs ||= {})[position] = motifs;
+      await persist(next);
+      for (const options of $("#exercise-rows").querySelectorAll(".motif-options")) {
+        for (const motif of motifs) {
+          if ([...options.querySelectorAll("input")].some((input) => input.value.toLowerCase() === motif.toLowerCase())) continue;
+          const label = document.createElement("label"), checkbox = document.createElement("input");
+          checkbox.type = "checkbox"; checkbox.value = motif;
+          label.append(checkbox, document.createTextNode(motif)); options.append(label);
+        }
+      }
+      status.textContent = "Motifs saved.";
+      if ($("#notice").textContent.startsWith(`Could not save motifs for exercise ${position}:`)) $("#notice").hidden = true;
+    } catch (error) {
+      status.textContent = `Could not save motifs: ${error.message}`;
+      retry.hidden = false;
+      notify(`Could not save motifs for exercise ${position}: ${error.message}. Retry saving motifs or save exercises.`, true);
+    } finally {
+      analysing = false; $("#tracker-workspace").inert = false;
+      if (focused?.isConnected && !focused.hidden) focused.focus({preventScroll: true});
+    }
+  }
+  $("#exercise-rows").addEventListener("change", (event) => {
+    const input = event.target;
+    if (input.matches('.motif-options input[type="checkbox"]')) void saveRowMotifs(input.closest("tr"));
+  });
   $("#exercise-rows").addEventListener("click", (event) => {
+    const retry = event.target.closest(".retry-motifs");
+    if (retry) { void saveRowMotifs(retry.closest("tr")); return; }
     const button = event.target.closest(".add-motif");
     if (!button) return;
     const row = button.closest("tr"), input = row.querySelector(".custom-motif"), value = input.value.trim();
@@ -3928,6 +3963,7 @@ function registerEvents() {
     }
     checkbox.checked = true;
     input.value = "";
+    void saveRowMotifs(row);
   });
   $("#exercise-rows").addEventListener("click", (event) => {
     const button = event.target.closest(".timer-button");

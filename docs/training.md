@@ -56,7 +56,7 @@ Positions belong to the exercise in that set, so they are available in all seven
 2. Enter the actual date on which the exercise was attempted.
 3. Enter solve time in seconds, or choose a **Puzzle limit (minutes)** and use **Start** and **Stop** for that row. The limit defaults to five minutes each time you open or reload the page.
 4. Enter the points earned and the maximum points available. If a checkmark count is saved, the maximum defaults to one plus that count and can be changed.
-5. After solving, select **Show** in the **Motif** column, choose any applicable motifs, and select **Save exercises**. Motifs are hidden by default for each puzzle so they do not reveal its theme before you solve it. Select a motif again to remove it. Enter a custom motif and select **Add motif** if it is not listed. Custom motifs become available elsewhere in the set after saving.
+5. After solving, select **Show** in the **Motif** column and choose any applicable motifs. Motifs save automatically, separately from exercise scores and times, and are hidden by default so they do not reveal the theme before you solve it. Select a motif again to remove it. Enter a custom motif and select **Add motif** if it is not listed. If saving fails, use **Retry saving motifs** or **Save exercises**.
 
 Motifs belong to a puzzle within a set and are shared across its cycles. M1 through M5 mean mate in one through five. Existing note text is preserved per cycle. For puzzles without an explicitly saved motif selection, the earliest non-empty cycle note is treated as one legacy motif, without splitting or changing the text. Show the motifs to review and replace it with standard selections if appropriate; clearing the selection prevents the legacy text from reappearing as a motif.
 

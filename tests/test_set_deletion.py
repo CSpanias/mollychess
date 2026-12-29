@@ -1439,14 +1439,13 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.saved_data()["sets"], [self.data["sets"][1]])
 
     def test_unsaved_exercise_cycle_and_timer_block_deletion(self):
-        self.page.locator(".motif-picker summary").click()
-        motif = self.page.locator('.motif-options input[value="Fork"]')
-        motif.check()
+        score = self.page.locator('[aria-label="Exercise 1 score"]')
+        score.fill("1")
         self.page.once("dialog", lambda dialog: dialog.dismiss())
         self.page.locator('[data-tab="setup"]').click()
         self.assertTrue(self.page.locator("#training").is_visible())
-        self.assertTrue(motif.is_checked())
-        motif.uncheck()
+        self.assertEqual(score.input_value(), "1")
+        score.fill("")
         self.page.locator('[data-tab="setup"]').click()
         self.page.locator("#cycle-target").fill("20")
         self.page.locator("#delete-set").click()
@@ -1512,6 +1511,83 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.wait_for_selector("#set-select option", state="attached")
         self.assertFalse(self.page.locator(".motif-picker").evaluate("(el) => el.open"))
         self.assertFalse(self.page.locator("#motifs").is_visible())
+
+    def test_autosaved_motif_does_not_block_next_puzzle(self):
+        training = self.data["sets"][0]
+        training["last"] = 2
+        training["puzzles"] = {"1": chess.STARTING_FEN, "2": chess.STARTING_FEN}
+        training["exercises"].extend({**exercise, "position": 2} for exercise in list(training["exercises"]))
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.locator('[aria-label="Open puzzle 1"]').click()
+        self.page.locator("#puzzle-board button").first.wait_for()
+        self.page.locator("#puzzle-score").fill("1")
+        self.page.locator("#puzzle-save-next").click()
+        self.page.locator("#puzzle-title").get_by_text("Exercise 2", exact=True).wait_for()
+        self.page.locator("#puzzle-close").click()
+        first = self.page.locator('#exercise-rows tr[data-position="1"]')
+        first.locator(".motif-picker summary").click()
+        first.locator('.motif-options input[value="Fork"]').check()
+        first.get_by_text("Motifs saved.", exact=True).wait_for()
+        self.assertEqual(self.saved_data()["sets"][0]["motifs"]["1"], ["Fork"])
+        self.page.locator('[aria-label="Open puzzle 2"]').click()
+        self.page.locator("#puzzle-board button").first.wait_for()
+        self.page.locator("#puzzle-score").fill("1")
+        self.page.locator("#puzzle-save-next").click()
+        self.page.get_by_text("Cycle complete.", exact=False).wait_for()
+        exercise = next(item for item in self.saved_data()["sets"][0]["exercises"]
+                        if item["cycle"] == 1 and item["position"] == 2)
+        self.assertEqual(exercise["score"], 1)
+
+    def test_motif_autosave_failure_can_retry_without_saving_exercise_drafts(self):
+        self.page.locator('[aria-label="Exercise 1 score"]').fill("1")
+        self.page.locator(".motif-picker summary").click()
+        self.page.route("**/api/data", lambda route: route.fulfill(status=500, json={"error": "Storage unavailable"}), times=1)
+        self.page.locator('.motif-options input[value="Fork"]').check()
+        self.page.get_by_text("Could not save motifs: Storage unavailable", exact=True).wait_for()
+        self.assertTrue(self.page.locator('.motif-options input[value="Fork"]').is_checked())
+        self.assertEqual(self.saved_data(), self.data)
+        self.assertEqual(self.page.locator('[aria-label="Exercise 1 score"]').input_value(), "1")
+        self.page.locator(".retry-motifs").click()
+        self.page.get_by_text("Motifs saved.", exact=True).wait_for()
+        self.assertEqual(self.saved_data()["sets"][0]["motifs"]["1"], ["Fork"])
+        self.assertIsNone(self.saved_data()["sets"][0]["exercises"][0]["score"])
+        self.assertEqual(self.page.locator('[aria-label="Exercise 1 score"]').input_value(), "1")
+        self.page.locator(".custom-motif").fill("Back rank")
+        self.page.locator(".add-motif").click()
+        self.page.wait_for_function("document.querySelector('.motif-save-status').textContent === 'Motifs saved.'")
+        self.assertEqual(self.saved_data()["sets"][0]["motifs"]["1"], ["Fork", "Back rank"])
+        self.page.locator('.motif-options input[value="Fork"]').uncheck()
+        self.page.wait_for_function("document.querySelector('.motif-save-status').textContent === 'Motifs saved.'")
+        self.assertEqual(self.saved_data()["sets"][0]["motifs"]["1"], ["Back rank"])
+
+    def test_motif_autosave_preserves_external_changes_on_conflict(self):
+        self.page.locator(".motif-picker summary").click()
+        newer = copy.deepcopy(self.data)
+        newer["sets"][0]["exercises"][0]["note"] = "Updated elsewhere"
+        write_json(Handler.data_path, newer)
+        self.page.locator('.motif-options input[value="Fork"]').check()
+        self.page.wait_for_function("document.querySelector('.motif-save-status').textContent.includes('another tab')")
+        self.assertTrue(self.page.locator(".retry-motifs").is_visible())
+        self.assertTrue(self.page.locator('.motif-options input[value="Fork"]').is_checked())
+        self.assertEqual(self.saved_data(), newer)
+
+    def test_motif_autosave_blocks_navigation_until_saved(self):
+        self.page.evaluate("""() => {
+            const originalFetch = window.fetch;
+            window.fetch = (...args) => args[0] === "/api/data"
+                ? new Promise(resolve => { window.releaseMotifSave = () => resolve(originalFetch(...args)); })
+                : originalFetch(...args);
+        }""")
+        self.page.locator(".motif-picker summary").click()
+        self.page.locator('.motif-options input[value="Fork"]').check()
+        self.page.wait_for_function("typeof window.releaseMotifSave === 'function'")
+        self.assertTrue(self.page.locator("#tracker-workspace").evaluate("(el) => el.inert"))
+        self.page.locator("#home-workspace-button").click()
+        self.assertTrue(self.page.locator("#tracker-workspace").is_visible())
+        self.page.evaluate("window.releaseMotifSave()")
+        self.page.wait_for_function("!document.querySelector('#tracker-workspace').inert")
+        self.assertEqual(self.saved_data()["sets"][0]["motifs"]["1"], ["Fork"])
 
     def test_motif_filters_and_score_sorting(self):
         selected = self.data["sets"][0]

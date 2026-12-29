@@ -2484,13 +2484,13 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator('#custom-puzzle-form button[type="submit"]').click()
         self.page.get_by_text("Storage unavailable", exact=True).wait_for()
         self.assertIn("c5", self.page.locator("#custom-puzzle-lines").input_value())
-        self.assertEqual(self.page.locator("#custom-puzzle-category").input_value(), "Deflection")
+        self.assertTrue(self.page.get_by_role("button", name="Remove Deflection").is_visible())
         self.assertNotIn("customPuzzles", self.saved_data())
         self.page.locator('#custom-puzzle-form button[type="submit"]').click()
         self.page.get_by_text("Custom puzzle saved.", exact=True).wait_for()
         saved = self.saved_data()
         item = saved["customPuzzles"][0]
-        self.assertEqual(item["category"], "Deflection")
+        self.assertEqual(item["categories"], ["Deflection"])
         self.assertEqual(item["fen"], game_replay("1. e4 e5 1-0")["moves"][0]["fen"])
         self.assertEqual(saved["sets"], self.data["sets"])
         self.assertEqual(len(item["lines"]), 2)
@@ -2505,10 +2505,11 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertTrue(self.page.locator("#woodpecker-content").is_hidden())
         self.page.reload()
         self.page.locator("#tactics-custom").click()
-        self.assertIn("Deflection", self.page.locator("#custom-puzzle-list").inner_text())
+        self.assertNotIn("Deflection", self.page.locator("#custom-puzzle-list").inner_text())
         self.page.set_viewport_size({"width": 1365, "height": 768})
         self.page.locator("[data-custom-open]").click()
         self.page.locator("#custom-practice-board button").first.wait_for()
+        self.assertNotIn("Deflection", self.page.locator("#custom-practice").inner_text())
         self.assertTrue(self.page.locator("#custom-practice-history").is_hidden())
         dialog = self.page.locator("#custom-practice")
         self.assertTrue(dialog.evaluate("(el) => el.matches(':modal')"))
@@ -2577,8 +2578,10 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertTrue(self.page.evaluate("window.pendingPracticeSignal.aborted"))
         self.page.evaluate("window.fetch = window.originalFetch")
         self.page.locator("[data-custom-edit]").click()
-        self.assertEqual(self.page.locator("#custom-puzzle-category").input_value(), "Deflection")
+        self.assertTrue(self.page.get_by_role("button", name="Remove Deflection").is_visible())
         self.page.locator("#custom-puzzle-category").fill("Skewer")
+        self.page.locator("#custom-puzzle-category").press("Enter")
+        self.assertTrue(self.page.get_by_role("button", name="Remove Skewer").is_visible())
         self.page.once("dialog", lambda dialog: dialog.dismiss())
         self.page.locator("#custom-dialog-close").click()
         self.assertTrue(self.page.locator("#custom-puzzle-dialog").evaluate("(el) => el.open"))
@@ -2586,14 +2589,14 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator('#custom-puzzle-form button[type="submit"]').click()
         self.page.wait_for_function("document.querySelector('#custom-puzzle-dialog').open === false")
         self.assertEqual(self.saved_data()["customPuzzles"][0]["text"], "1... e5")
-        self.assertEqual(self.saved_data()["customPuzzles"][0]["category"], "Skewer")
-        self.assertIn("Skewer", self.page.locator("#custom-puzzle-list").inner_text())
+        self.assertEqual(self.saved_data()["customPuzzles"][0]["categories"], ["Deflection", "Skewer"])
+        self.assertNotIn("Skewer", self.page.locator("#custom-puzzle-list").inner_text())
         self.page.locator("#tactics-woodpecker").click()
         with self.page.expect_download() as backup_event:
             self.page.locator("#backup-button").click()
         with open(backup_event.value.path(), encoding="utf-8") as file:
             backup_item = json.load(file)["customPuzzles"][0]
-            self.assertEqual((backup_item["text"], backup_item["category"]), ("1... e5", "Skewer"))
+            self.assertEqual((backup_item["text"], backup_item["categories"]), ("1... e5", ["Deflection", "Skewer"]))
         self.page.locator("#tactics-custom").click()
         self.page.once("dialog", lambda dialog: dialog.accept())
         self.page.locator("[data-custom-delete]").click()
@@ -2603,27 +2606,42 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator("#backup-file").set_input_files(backup_event.value.path())
         self.page.get_by_text("Backup restored.", exact=True).wait_for()
         self.assertEqual(self.saved_data()["customPuzzles"][0]["text"], "1... e5")
-        self.assertEqual(self.saved_data()["customPuzzles"][0]["category"], "Skewer")
+        self.assertEqual(self.saved_data()["customPuzzles"][0]["categories"], ["Deflection", "Skewer"])
 
     def test_existing_custom_puzzle_can_be_categorized(self):
         self.data["customPuzzles"] = [{
             "id": "legacy", "name": "Old puzzle", "fen": chess.STARTING_FEN, "source": "Saved position",
-            "text": "1. e4", "lines": [[{"uci": "e2e4", "san": "e4", "marked": False}]],
+            "category": "Fork", "text": "1. e4", "lines": [[{"uci": "e2e4", "san": "e4", "marked": False}]],
         }]
         write_json(Handler.data_path, self.data)
         self.page.reload()
         self.page.locator("#tactics-custom").click()
+        self.assertNotIn("Fork", self.page.locator("#custom-puzzle-list").inner_text())
         self.page.locator("[data-custom-edit]").click()
         self.assertEqual(self.page.locator("#custom-puzzle-category").input_value(), "")
+        self.assertTrue(self.page.get_by_role("button", name="Remove Fork").is_visible())
+        self.page.locator("#custom-puzzle-category").fill("fOrK")
+        self.page.locator("#custom-category-add").click()
+        self.assertIn("already added", self.page.locator("#custom-dialog-status").inner_text())
+        self.page.set_viewport_size({"width": 320, "height": 844})
+        long_category = "A" * 100
+        self.page.locator("#custom-puzzle-category").fill(long_category)
+        self.page.locator("#custom-category-add").click()
+        self.assertLessEqual(self.page.locator("#custom-puzzle-dialog").evaluate("(el) => el.scrollWidth - el.clientWidth"), 1)
+        self.page.get_by_role("button", name=f"Remove {long_category}").click()
         self.page.locator("#custom-puzzle-category").fill("  Back rank net  ")
         self.page.locator('#custom-puzzle-form button[type="submit"]').click()
         self.page.wait_for_function("document.querySelector('#custom-puzzle-dialog').open === false")
-        self.assertEqual(self.saved_data()["customPuzzles"][0]["category"], "Back rank net")
+        self.assertEqual(self.saved_data()["customPuzzles"][0]["categories"], ["Fork", "Back rank net"])
+        self.assertNotIn("category", self.saved_data()["customPuzzles"][0])
         self.page.locator("[data-custom-edit]").click()
         self.assertEqual(self.page.locator('#custom-puzzle-categories option[value="Back rank net"]').count(), 1)
-        self.page.locator("#custom-dialog-close").click()
+        self.page.get_by_role("button", name="Remove Fork").click()
+        self.page.locator('#custom-puzzle-form button[type="submit"]').click()
+        self.page.wait_for_function("document.querySelector('#custom-puzzle-dialog').open === false")
+        self.assertEqual(self.saved_data()["customPuzzles"][0]["categories"], ["Back rank net"])
         invalid = self.saved_data()
-        invalid["customPuzzles"][0]["category"] = 42
+        invalid["customPuzzles"][0]["categories"] = ["Fork", " fork "]
         self.assertIn("invalid custom puzzles", self.page.evaluate(
             "(data) => { try { validateData(data); return 'valid'; } catch (e) { return e.message; } }", invalid))
 

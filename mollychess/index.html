@@ -382,6 +382,8 @@
         <div class="card-heading"><h3 id="custom-dialog-title">Save custom puzzle</h3><button type="button" class="button secondary" id="custom-dialog-close">Cancel</button></div>
         <p id="custom-puzzle-source" class="subtle"></p>
         <label>Puzzle name<input id="custom-puzzle-name" maxlength="100" required></label>
+        <label>Category (optional)<input id="custom-puzzle-category" list="custom-puzzle-categories" maxlength="100" placeholder="For example, Deflection"></label>
+        <datalist id="custom-puzzle-categories"></datalist>
         <label>Solution lines<textarea id="custom-puzzle-lines" rows="5" maxlength="30000" required placeholder="One line per row, for example: 1. e4 e5 2. Nf3"></textarea></label>
         <p class="hint">Enter a complete line for both sides in chess notation. Put each alternative on a separate line.</p>
         <p id="custom-dialog-status" role="alert"></p>

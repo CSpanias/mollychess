@@ -149,6 +149,7 @@ function validateData(data) {
     if (!Array.isArray(data.customPuzzles) || data.customPuzzles.some((item) => {
       if (!item || typeof item.id !== "string" || !item.id || ids.has(item.id) ||
           typeof item.name !== "string" || !item.name.trim() || item.name.length > 100 ||
+          (item.category !== undefined && (typeof item.category !== "string" || item.category.length > 100)) ||
           typeof item.fen !== "string" || !item.fen.trim() || item.fen.length > 120 ||
           typeof item.source !== "string" || item.source.length > 500 ||
           typeof item.text !== "string" || !item.text.trim() || item.text.length > 30000 ||
@@ -1518,7 +1519,7 @@ async function saveOpeningNote() {
   }
 }
 function dirtyCustomDraft() {
-  return !!customDraft && JSON.stringify([$("#custom-puzzle-name").value, $("#custom-puzzle-lines").value]) !== customDraft.initial;
+  return !!customDraft && JSON.stringify([$("#custom-puzzle-name").value, $("#custom-puzzle-category").value, $("#custom-puzzle-lines").value]) !== customDraft.initial;
 }
 function closeCustomEditor() {
   if (analysing || (dirtyCustomDraft() && !window.confirm("Discard unsaved puzzle changes?"))) return;
@@ -1530,9 +1531,15 @@ function openCustomEditor(item) {
   $("#custom-dialog-title").textContent = item.id ? "Edit custom puzzle" : "Save custom puzzle";
   $("#custom-puzzle-source").textContent = `${item.source} · ${item.fen.split(" ")[1] === "b" ? "Black" : "White"} to move`;
   $("#custom-puzzle-name").value = item.name;
+  $("#custom-puzzle-category").value = item.category || "";
+  const categories = [...DEFAULT_MOTIFS];
+  for (const puzzle of state.customPuzzles || []) {
+    if (puzzle.category && !categories.some((category) => category.toLowerCase() === puzzle.category.toLowerCase())) categories.push(puzzle.category);
+  }
+  $("#custom-puzzle-categories").innerHTML = categories.map((category) => `<option value="${escapeHTML(category)}"></option>`).join("");
   $("#custom-puzzle-lines").value = item.text || "";
   $("#custom-dialog-status").textContent = "";
-  customDraft.initial = JSON.stringify([$("#custom-puzzle-name").value, $("#custom-puzzle-lines").value]);
+  customDraft.initial = JSON.stringify([$("#custom-puzzle-name").value, $("#custom-puzzle-category").value, $("#custom-puzzle-lines").value]);
   $("#custom-puzzle-dialog").showModal();
   $("#custom-puzzle-name").focus();
 }
@@ -1544,7 +1551,7 @@ function closeCustomPractice() {
 function renderCustomPuzzles() {
   const items = state.customPuzzles || [];
   $("#custom-puzzle-list").innerHTML = items.length ? items.map((item) =>
-    `<div class="custom-puzzle-row"><div><strong>${escapeHTML(item.name)}</strong><p class="subtle">${escapeHTML(item.source)}</p></div>
+    `<div class="custom-puzzle-row"><div><strong>${escapeHTML(item.name)}</strong><p class="subtle">${item.category ? `${escapeHTML(item.category)} · ` : ""}${escapeHTML(item.source)}</p></div>
       <div class="explorer-controls"><button type="button" class="button primary" data-custom-open="${escapeHTML(item.id)}">Practice</button>
       <button type="button" class="button secondary" data-custom-edit="${escapeHTML(item.id)}">Edit</button>
       <button type="button" class="button secondary" data-custom-delete="${escapeHTML(item.id)}">Delete</button></div></div>`).join("")
@@ -1557,7 +1564,7 @@ function renderCustomPractice() {
   $("#custom-practice-board").innerHTML = explorerBoard(position, current.color, current.selected, "");
   $("#custom-practice-turn").textContent = position.result ? `Game over: ${position.result}` : `${position.turn} to move`;
   $("#custom-practice-history").textContent = current.history.length > 1
-    ? `Moves: ${current.history.slice(1).map((move) => move.san).join(" ")}` : "Starting position";
+    ? `Moves: ${current.history.slice(1).map((move) => move.san).join(" ")}` : "";
   $('[data-custom-action="back"]').disabled = current.history.length < 2;
   $('[data-custom-action="reset"]').disabled = current.history.length < 2;
 }
@@ -1937,7 +1944,7 @@ function renderPuzzle() {
     ? `Moves: ${puzzle.history.slice(1).map((item, index) => {
       const ply = startingPly + index, number = Math.floor(ply / 2) + 1;
       return `${ply % 2 === 0 ? `${number}. ` : index === 0 ? `${number}... ` : ""}${item.san}`;
-    }).join(" ")}` : puzzle.history.length ? "Starting position" : "";
+    }).join(" ")}` : "";
   $("#puzzle-panel").querySelector('[data-puzzle-action="back"]').disabled = !position || puzzle.history.length < 2;
   $("#puzzle-panel").querySelector('[data-puzzle-action="reset"]').disabled = !position || puzzle.history.length < 2;
   $("#puzzle-panel").querySelector('[data-puzzle-action="flip"]').disabled = !position;
@@ -2448,7 +2455,7 @@ function registerEvents() {
   $("#custom-puzzle-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     if (analysing || !customDraft) return;
-    const button = event.submitter, name = $("#custom-puzzle-name").value.trim();
+    const button = event.submitter, name = $("#custom-puzzle-name").value.trim(), category = $("#custom-puzzle-category").value.trim();
     const text = $("#custom-puzzle-lines").value.trim();
     if (!name || !text) { $("#custom-dialog-status").textContent = "Enter a name and at least one solution line."; return; }
     analysing = true; setBusy(button, true, "Saving…");
@@ -2459,7 +2466,7 @@ function registerEvents() {
       const next = clone(state), items = next.customPuzzles ||= [];
       const index = items.findIndex((item) => item.id === customDraft.id);
       if (customDraft.id && index < 0) throw new Error("This puzzle no longer exists.");
-      const item = {id: customDraft.id || crypto.randomUUID(), name, fen: customDraft.fen,
+      const item = {id: customDraft.id || crypto.randomUUID(), name, category, fen: customDraft.fen,
         source: customDraft.source, text, lines};
       if (index < 0) items.push(item); else items[index] = item;
       validateData(next);

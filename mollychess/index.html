@@ -129,8 +129,8 @@
               <p class="hint puzzle-solve-hint">The timer stops when you make a move. Check your book, then enter your score in the exercise log.</p>
               <p id="puzzle-status" role="status"></p>
               <div id="puzzle-import" hidden>
-                <details id="puzzle-import-details">
-                  <summary>Replace or remove position</summary>
+                <section id="puzzle-import-details">
+                  <h4>Replace or remove position</h4>
                   <form id="puzzle-import-form" class="stack">
                     <label>FEN or PGN<textarea id="puzzle-text" rows="5" maxlength="30000" required placeholder="Paste FEN or PGN from Chessvision"></textarea></label>
                     <label>For PGN, use<select id="puzzle-pgn-position"><option value="start">Starting position</option><option value="end">Final position after main line</option></select></label>
@@ -138,7 +138,7 @@
                   </form>
                   <p class="hint">Check the board and side to move after importing. PGN moves are not saved as a solution. Positions are shared across this set's cycles.</p>
                   <button type="button" id="puzzle-remove" class="button secondary">Remove position</button>
-                </details>
+                </section>
               </div>
               <section id="puzzle-session" hidden>
                 <p id="puzzle-session-progress" class="subtle"></p>
@@ -152,8 +152,8 @@
                 <p class="hint">Only entered lines can be checked. Adjust the score if you found additional branches or a valid alternative.</p>
                 <pre id="puzzle-solution-reveal" hidden></pre>
               </section>
-              <details id="puzzle-solutions">
-                <summary>Manage saved solution lines</summary>
+              <section id="puzzle-solutions">
+                <h4>Manage saved solution lines</h4>
                 <form id="puzzle-solutions-form" class="stack">
                   <label>Solution lines (optional)<textarea id="puzzle-lines" rows="4" maxlength="30000" placeholder="One line per row, for example: 1. e4 e5 2. Nf3!"></textarea></label>
                   <label>Number of checkmarks in the exercise<input id="puzzle-checkmarks" type="number" min="0" max="99" step="1" required></label>
@@ -161,7 +161,7 @@
                   <button type="submit" class="button secondary">Save solution</button>
                 </form>
                 <button type="button" class="button secondary" id="puzzle-remove-solutions">Remove solution and checkmarks</button>
-              </details>
+              </section>
               <div id="puzzle-analysis" hidden>
                 <p id="puzzle-analysis-status" role="status"></p>
                 <div id="puzzle-analysis-lines"></div>
@@ -217,18 +217,20 @@
         <div class="card-heading"><h3>Custom Puzzles</h3></div>
         <div id="custom-puzzle-list"></div>
       </section>
-      <section id="custom-practice" class="card" hidden>
+      <dialog id="custom-practice" aria-labelledby="custom-practice-title">
         <div class="card-heading"><h3 id="custom-practice-title"></h3><button type="button" class="button secondary" id="custom-practice-close">Close puzzle</button></div>
         <div class="custom-practice-layout">
-          <div><p id="custom-practice-turn" class="puzzle-turn"></p><div id="custom-practice-board"></div></div>
           <div>
-            <p id="custom-practice-history" class="subtle"></p>
-            <p class="hint">Play moves for both sides, then check your line.</p>
+            <p id="custom-practice-turn" class="puzzle-turn"></p><div id="custom-practice-board"></div>
             <div class="explorer-controls">
               <button type="button" class="button secondary" data-custom-action="back">Back</button>
               <button type="button" class="button secondary" data-custom-action="reset">Reset board</button>
               <button type="button" class="button secondary" data-custom-action="flip">Flip board</button>
             </div>
+            <p id="custom-practice-history" class="subtle"></p>
+          </div>
+          <div>
+            <p class="hint">Play moves for both sides, then check your line.</p>
             <div class="explorer-controls">
               <button type="button" class="button primary" data-custom-action="check">Check line</button>
               <button type="button" class="button secondary" data-custom-action="reveal">Check solution</button>
@@ -237,7 +239,7 @@
             <pre id="custom-practice-solution" hidden></pre>
           </div>
         </div>
-      </section>
+      </dialog>
     </section>
     </div>
     <section id="game-analysis" hidden>

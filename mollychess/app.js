@@ -1539,7 +1539,7 @@ function openCustomEditor(item) {
 function closeCustomPractice() {
   customPractice?.controller?.abort();
   customPractice = null;
-  $("#custom-practice").hidden = true;
+  if ($("#custom-practice").open) $("#custom-practice").close();
 }
 function renderCustomPuzzles() {
   const items = state.customPuzzles || [];
@@ -1596,9 +1596,8 @@ function openCustomPractice(item) {
   $("#custom-practice-history").textContent = "";
   $("#custom-practice-solution").hidden = true;
   $("#custom-practice-solution").textContent = item.text;
-  $("#custom-practice").hidden = false;
+  $("#custom-practice").showModal();
   void loadCustomPosition(customPractice.history);
-  $("#custom-practice").scrollIntoView({block: "start"});
 }
 function setTacticsSection(section) {
   if (analysing || section === tacticsSection) return;
@@ -2086,7 +2085,6 @@ function openPuzzle(number, editing = false) {
   $("#puzzle-panel").hidden = false;
   $("#puzzle-panel").classList.toggle("editing", editing);
   $("#puzzle-import").hidden = !editing;
-  $("#puzzle-import-details").open = !fen;
   $("#puzzle-pgn-position").value = "start";
   $("#puzzle-status").textContent = "";
   $("#puzzle-status").classList.remove("error-text");
@@ -2101,13 +2099,12 @@ function openPuzzle(number, editing = false) {
   $("#puzzle-score-feedback").textContent = "";
   $("#puzzle-solution-reveal").textContent = "";
   $("#puzzle-solution-reveal").hidden = true;
-  $("#puzzle-solutions").open = false;
   $("#puzzle-timer").textContent = timer ? "Stop" : "Start";
   $("#puzzle-remaining").textContent = row.querySelector(".timer-remaining").textContent;
   renderPuzzle();
   $("#puzzle-dialog").append($("#puzzle-panel"));
   $("#puzzle-dialog").showModal();
-  if (editing) $(fen ? "#puzzle-import-details summary" : "#puzzle-text").focus({preventScroll: true});
+  if (editing) $("#puzzle-text").focus({preventScroll: true});
   if (fen) loadPuzzle(puzzle.history);
 }
 function dirtyCycle() {
@@ -2493,6 +2490,10 @@ function registerEvents() {
     finally { analysing = false; button.disabled = false; }
   });
   $("#custom-practice-close").addEventListener("click", closeCustomPractice);
+  $("#custom-practice").addEventListener("cancel", (event) => {
+    event.preventDefault();
+    closeCustomPractice();
+  });
   $("#custom-practice-board").addEventListener("click", (event) => {
     const current = customPractice, square = event.target.closest("[data-square]")?.dataset.square;
     if (!current?.position || current.loading || !square) return;
@@ -3652,7 +3653,6 @@ function registerEvents() {
       $("#puzzle-lines").value = text;
       $("#puzzle-checkmarks").value = String(checkmarks);
       current.solutionDraft = JSON.stringify([text, String(checkmarks)]);
-      $("#puzzle-solutions").open = false;
       renderPuzzle();
       notify("Solution saved for all cycles.");
     } catch (error) { notify(error.message, true); }
@@ -3669,7 +3669,6 @@ function registerEvents() {
       await persist(next);
       $("#puzzle-lines").value = ""; $("#puzzle-checkmarks").value = "";
       puzzle.solutionDraft = JSON.stringify(["", ""]);
-      $("#puzzle-solutions").open = false;
       renderPuzzle(); notify("Solution and checkmarks removed.");
     } catch (error) { notify(error.message, true); }
     finally { analysing = false; setBusy(button, false); }
@@ -3857,7 +3856,6 @@ function registerEvents() {
       openButton.setAttribute("aria-label", `Add puzzle ${current.number}`);
       openButton.parentElement.querySelector(".edit-puzzle").hidden = true;
       $("#puzzle-import").hidden = false;
-      $("#puzzle-import-details").open = true;
       $("#puzzle-panel").classList.add("editing");
       $("#puzzle-title").textContent = `Add position · Exercise ${current.number}`;
       $("#puzzle-status").textContent = "Position removed.";

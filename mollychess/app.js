@@ -1754,8 +1754,8 @@ function plannedFinish(cycle) {
   const target = targetFor(cycle);
   return cycle.start && target ? addDays(cycle.start, target - 1) : "";
 }
-function stat(label, value, detail) {
-  return `<div class="stat"><span>${escapeHTML(label)}</span><strong>${escapeHTML(value)}</strong><small>${escapeHTML(detail)}</small></div>`;
+function stat(label, value, detail, compact = false) {
+  return `<div class="stat"${compact ? ` title="${escapeHTML(detail)}"` : ""}><span>${escapeHTML(label)}</span><strong>${escapeHTML(value)}</strong><small>${escapeHTML(detail)}</small></div>`;
 }
 function trainingStats(items) {
   const scored = items.filter((e) => e.score !== null);
@@ -1779,10 +1779,11 @@ function renderTraining() {
   const stats = trainingStats(items);
   const percentage = !stats.missing && stats.maximum ? `${(100 * stats.points / stats.maximum).toFixed(1)}%` : "—";
   $("#cycle-stats").innerHTML =
-    stat(`Completed · Cycle ${cycleNo}`, `${stats.scored.length} / ${items.length}`, "scored exercises") +
-    stat("Solve time", `${(stats.seconds / 60).toFixed(1)} min`, `${stats.timed.length} timed exercises`) +
-    stat("Score", percentage, stats.missing ? `${stats.missing} missing maximum` : `${stats.points} / ${stats.maximum} points`) +
-    stat("Planned finish", displayDate(plannedFinish(cycle)), cycle.finish ? `Finished ${cycle.finish}` : "not yet completed");
+    stat("Completed", `${stats.scored.length} / ${items.length}`, `Cycle ${cycleNo}: scored exercises`, true) +
+    stat("Time", `${(stats.seconds / 60).toFixed(1)} min`, `${stats.timed.length} timed exercises`, true) +
+    stat("Score", stats.missing ? `${percentage} (${stats.missing} missing)` : percentage,
+      stats.missing ? `${stats.missing} missing maximum` : `${stats.points} / ${stats.maximum} points`, true) +
+    stat("Finish", displayDate(plannedFinish(cycle)), cycle.finish ? `Finished ${cycle.finish}` : "not yet completed", true);
   $("#cycle-status").textContent = cycle.finish ? "Completed" : cycle.start ? "In progress / planned" : "Not scheduled";
   $("#cycle-start").value = cycle.start;
   $("#cycle-target").value = cycle.targetDays ?? "";

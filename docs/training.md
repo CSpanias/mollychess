@@ -6,7 +6,7 @@ The weekly plan is currently hidden. Previously saved plans remain in your data 
 
 [The Woodpecker Method](https://www.newinchess.com/the-woodpecker-method) by Axel Smith and Hans Tikkanen contains 222 Easy exercises (1–222), 762 Intermediate exercises (223–984), and 144 Advanced exercises (985–1,128). No book positions are included; add your own.
 
-A **set** is the group of exercises you repeat. A **cycle** is one pass through that set, normally repeated for up to seven cycles. The set and cycle selectors apply throughout Woodpecker Tracker. The submenu beneath the main navigation provides **Training**, **Sets & Cycles**, **Motif Analysis** and **Stats**. **Training** shows the selected cycle's summary and exercise log; expand **All cycles** in the Completed card for progress across cycles.
+A **set** is the group of exercises you repeat. A **cycle** is one pass through that set, normally repeated for up to seven cycles. The set and cycle selectors apply throughout Woodpecker Tracker. The submenu beneath the main navigation provides **Training**, **Sets & Cycles**, **Motif Analysis** and **Stats**. The compact cycle summary shows progress, solve time, score and planned finish above the exercise log. Hover over a value for its additional detail.
 
 A new tracker starts with the Easy set. In **Sets & Cycles**, select **Easy** or **Custom range**, enter an optional name, start date, and target days, then select **Create set**. Custom endpoints are inclusive: for example, 400–700 contains 301 exercises. All seven cycles retain the book's exercise numbers. The new set is selected automatically; use the **Set** selector to return to any previous set. Existing records are not replaced.
 

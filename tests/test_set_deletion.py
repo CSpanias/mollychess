@@ -1144,14 +1144,14 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertTrue(self.page.locator("#cycle-stats").is_visible())
         self.assertTrue(self.page.locator(".woodpecker-subnav").is_visible())
         self.assertEqual(self.page.locator(".training-progress").count(), 0)
-        self.assertIn("Completed · Cycle 1", self.page.locator("#cycle-stats .stat span").first.text_content())
+        self.assertEqual(self.page.locator("#cycle-stats .stat").first.get_attribute("title"), "Cycle 1: scored exercises")
         self.assertEqual(self.page.locator(".cycle-summary").count(), 0)
         self.page.select_option("#set-select", "recorded")
         self.page.wait_for_function("document.querySelector('#cycle-stats .stat strong').textContent === '1 / 1'")
         self.assertIn("1 / 1", self.page.locator("#cycle-stats .stat").first.inner_text())
         self.page.select_option("#cycle-select", "2")
-        self.page.wait_for_function("document.querySelector('#cycle-stats .stat span').textContent.includes('Cycle 2')")
-        self.assertIn("Completed · Cycle 2", self.page.locator("#cycle-stats .stat span").first.text_content())
+        self.page.wait_for_function("document.querySelector('#cycle-stats .stat').title.includes('Cycle 2')")
+        self.assertEqual(self.page.locator("#cycle-stats .stat").first.get_attribute("title"), "Cycle 2: scored exercises")
         self.assertIn("0 / 1", self.page.locator("#cycle-stats .stat").first.inner_text())
         self.page.select_option("#set-select", "empty")
         self.page.wait_for_function("document.querySelector('#cycle-stats .stat strong').textContent === '0 / 1' && document.querySelector('#cycle-select').value === '1'")
@@ -1184,6 +1184,20 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertFalse(self.page.locator("#motifs").is_visible())
 
     def test_training_overview_is_compact_and_responsive(self):
+        training = self.data["sets"][0]
+        training["last"] = 222
+        training["name"] = "Easy (1–222)"
+        original = list(training["exercises"])
+        training["exercises"] = [
+            {**exercise, "position": position,
+             "score": 1 if exercise["cycle"] == 1 and position <= 184 else None,
+             "maximum": 2 if exercise["cycle"] == 1 and position <= 184 else None,
+             "seconds": 112 if exercise["cycle"] == 1 and position <= 184 else None}
+            for exercise in original for position in range(1, 223)
+        ]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
         self.page.set_viewport_size({"width": 1365, "height": 900})
         submenu = self.page.locator("#tactics-nav").bounding_box()
         topbar = self.page.locator(".topbar").bounding_box()
@@ -1195,12 +1209,36 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertGreaterEqual(stats["x"], selectors["x"] + selectors["width"])
         self.assertLessEqual(stats["x"] + stats["width"], backup["x"])
         self.assertLessEqual(stats["y"] + stats["height"], exercise_log["y"])
-        self.assertLessEqual(stats["height"], 90)
-        self.page.set_viewport_size({"width": 390, "height": 844})
-        stats = self.page.locator("#cycle-stats").bounding_box()
-        self.assertLessEqual(stats["x"] + stats["width"], 390)
-        self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"),
-                             self.page.evaluate("document.documentElement.clientWidth"))
+        self.assertLessEqual(stats["height"], 42)
+        self.assertAlmostEqual(stats["y"] + stats["height"] / 2, backup["y"] + backup["height"] / 2, delta=1)
+        self.assertAlmostEqual(selectors["y"] + selectors["height"] / 2, backup["y"] + backup["height"] / 2, delta=1)
+        self.assertEqual(self.page.locator(".tracker-selectors label").first.evaluate(
+            "(label) => getComputedStyle(label).flexDirection"), "row")
+        stat_boxes = [item.bounding_box() for item in self.page.locator("#cycle-stats .stat").all()]
+        self.assertEqual(len({round(box["y"]) for box in stat_boxes}), 1)
+        self.assertEqual(self.page.locator("#cycle-stats .stat").nth(2).get_attribute("title"), "184 / 368 points")
+        for width in (1280, 1024, 390, 320):
+            self.page.set_viewport_size({"width": width, "height": 844})
+            stats = self.page.locator("#cycle-stats").bounding_box()
+            self.assertLessEqual(stats["x"] + stats["width"], width)
+            selectors = self.page.locator(".tracker-selectors").bounding_box()
+            self.assertGreaterEqual(stats["y"], selectors["y"] + selectors["height"])
+            self.assertEqual(self.page.locator("#cycle-stats .stat").count(), 4)
+            self.assertLessEqual(self.page.locator(".tracker-toolbar").evaluate("(el) => el.scrollWidth - el.clientWidth"), 1)
+            if width >= 390:
+                self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"),
+                                     self.page.evaluate("document.documentElement.clientWidth"))
+
+    def test_compact_cycle_score_shows_missing_maximum(self):
+        self.data["sets"][0]["exercises"][0].update(score=1, maximum=None)
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.wait_for_selector("#cycle-select option", state="attached")
+        self.page.locator("#cycle-select").select_option("1")
+        self.page.wait_for_function("document.querySelectorAll('#cycle-stats .stat')[2]?.title === '1 missing maximum'")
+        score = self.page.locator("#cycle-stats .stat").nth(2)
+        self.assertIn("1 missing", score.inner_text())
+        self.assertEqual(score.get_attribute("title"), "1 missing maximum")
 
     def test_hidden_weekly_plan_preserves_saved_data(self):
         self.data["weeklyPlans"] = {"2026-12-07": {

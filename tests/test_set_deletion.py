@@ -127,8 +127,10 @@ class TrackerBrowserTests(unittest.TestCase):
         return messages
 
     def test_puzzle_import_board_timer_and_shared_cycles(self):
+        self.page.set_viewport_size({"width": 1365, "height": 900})
         self.page.locator('[aria-label="Exercise 1 score"]').fill("1")
         self.page.locator(".open-puzzle").click()
+        self.assertEqual(self.page.locator("#puzzle-dialog").bounding_box()["width"], 680)
         self.page.locator("#puzzle-text").fill(
             '[SetUp "1"]\n[FEN "7k/P7/8/8/8/8/8/7K w - - 0 1"]\n\n*')
         self.page.locator("#puzzle-import-form button").click()
@@ -139,6 +141,8 @@ class TrackerBrowserTests(unittest.TestCase):
                          "7k/P7/8/8/8/8/8/7K w - - 0 1")
         self.assertEqual(self.page.locator("#puzzle-turn").inner_text(), "White to move")
         self.assertTrue(self.page.locator("#puzzle-dialog").evaluate("(dialog) => dialog.open"))
+        bounds = self.page.locator("#puzzle-dialog").bounding_box()
+        self.assertEqual((bounds["x"], bounds["y"], bounds["width"], bounds["height"]), (0, 0, 1365, 900))
         self.page.locator("#puzzle-close").click()
         self.page.locator(".open-puzzle").click()
         self.assertTrue(self.page.locator("#puzzle-import").is_hidden())
@@ -876,6 +880,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertNotIn("puzzles", self.saved_data()["sets"][0])
 
     def test_add_puzzle_modal_keeps_scroll_and_protects_unsaved_input(self):
+        self.page.set_viewport_size({"width": 1365, "height": 900})
         button = self.page.locator(".open-puzzle")
         button.scroll_into_view_if_needed()
         scroll = self.page.evaluate("window.scrollY")
@@ -885,7 +890,10 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertTrue(self.page.locator("#puzzle-text").evaluate("(input) => document.activeElement === input"))
         self.assertAlmostEqual(self.page.evaluate("window.scrollY"), scroll, delta=2)
         bounds = modal.bounding_box()
-        self.assertGreaterEqual(bounds["y"], 0)
+        self.assertEqual(bounds["width"], 680)
+        self.assertGreater(bounds["x"], 0)
+        self.assertGreater(bounds["y"], 0)
+        self.assertLess(bounds["height"], 900)
         self.assertLessEqual(bounds["y"] + bounds["height"], self.page.viewport_size["height"])
         self.page.locator("#puzzle-text").fill("unfinished")
         self.page.once("dialog", lambda dialog: dialog.dismiss())
@@ -918,6 +926,13 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertGreaterEqual(bounds["y"], 0)
         self.assertLessEqual(bounds["y"] + bounds["height"], 844)
         self.assertTrue(self.page.locator("#puzzle-text").is_visible())
+        self.page.set_viewport_size({"width": 320, "height": 480})
+        bounds = modal.bounding_box()
+        self.assertLessEqual(bounds["x"] + bounds["width"], 320)
+        self.assertLessEqual(bounds["y"] + bounds["height"], 480)
+        self.assertLessEqual(modal.evaluate("(el) => el.scrollWidth - el.clientWidth"), 1)
+        self.page.locator("#puzzle-import-form button").scroll_into_view_if_needed()
+        self.assertTrue(self.page.locator("#puzzle-import-form button").is_visible())
         self.page.keyboard.press("Escape")
         self.assertFalse(modal.evaluate("(dialog) => dialog.open"))
 
@@ -1060,6 +1075,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.once("dialog", lambda dialog: dialog.accept())
         self.page.locator("#puzzle-remove").click()
         self.page.get_by_text("Position removed.", exact=True).wait_for()
+        self.assertLess(self.page.locator("#puzzle-dialog").bounding_box()["width"], self.page.viewport_size["width"])
         self.assertEqual(self.saved_data()["sets"][0]["puzzles"], {})
         self.assertEqual(self.saved_data()["sets"][0]["exercises"], self.data["sets"][0]["exercises"])
         self.assertEqual(self.page.locator(".open-puzzle").inner_text(), "Add")

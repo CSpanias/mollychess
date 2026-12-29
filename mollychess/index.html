@@ -116,7 +116,14 @@
         <div class="card-heading"><div><p class="eyebrow">YOUR SESSION</p><h3>Exercise log</h3><p class="subtle">Enter each solve directly here. Dates are editable plans until you record a score.</p></div>
           <div class="group-nav"><button id="prev-group" class="icon-button" aria-label="Previous group">←</button><select id="group-select" aria-label="Select exercise group"></select><span id="group-label" class="sr-only"></span><button id="next-group" class="icon-button" aria-label="Next group">→</button></div>
         </div>
-        <label class="inline-label">Puzzle limit (minutes)<input id="puzzle-limit" type="number" min="1" step="1" value="2" required></label>
+        <p class="exercise-save-reminder">Select <strong>Save exercises</strong> before navigating away.</p>
+        <div class="exercise-timer-settings">
+          <label class="inline-label">Puzzle limit (minutes)<input id="puzzle-limit" type="number" min="1" step="1" value="5" required></label>
+          <details class="analysis-info exercise-timer-info">
+            <summary aria-label="About the exercise timer" title="About the exercise timer">i</summary>
+            <p>Start begins the countdown. Stop when you have an answer, before checking the solution. At the limit, an alarm sounds and timing stops automatically without changing your score.</p>
+          </details>
+        </div>
         <div id="puzzle-panel-anchor"></div>
         <dialog id="puzzle-dialog" aria-labelledby="puzzle-title"></dialog>
         <section id="puzzle-panel" class="position-explorer puzzle-panel" aria-label="Puzzle board" hidden>
@@ -178,7 +185,7 @@
           </div>
         </section>
         <div class="table-wrap"><table><thead><tr><th>Exercise</th><th>Position</th><th>Planned / actual date</th><th>Solve seconds</th><th>Score</th><th>Maximum</th><th>Motif</th><th>Timer</th></tr></thead><tbody id="exercise-rows"></tbody></table></div>
-        <div class="exercise-footer"><p class="hint">Start begins the countdown. Stop when you have an answer, before checking the solution. At the limit, an alarm sounds and timing stops automatically without changing your score. Save the group before navigating away.</p><button id="save-exercises" class="button primary">Save exercises</button></div>
+        <div class="exercise-footer"><button id="save-exercises" class="button primary">Save exercises</button></div>
       </section>
     </section>
     <section id="motifs" class="page" hidden>

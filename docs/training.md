@@ -54,7 +54,7 @@ Positions belong to the exercise in that set, so they are available in all seven
 
 1. Choose the set and cycle, then use the group selector or arrows to navigate groups of eight.
 2. Enter the actual date on which the exercise was attempted.
-3. Enter solve time in seconds, or choose a **Puzzle limit (minutes)** and use **Start** and **Stop** for that row. The limit defaults to two minutes each time you open or reload the page.
+3. Enter solve time in seconds, or choose a **Puzzle limit (minutes)** and use **Start** and **Stop** for that row. The limit defaults to five minutes each time you open or reload the page.
 4. Enter the points earned and the maximum points available. If a checkmark count is saved, the maximum defaults to one plus that count and can be changed.
 5. After solving, select **Show** in the **Motif** column, choose any applicable motifs, and select **Save exercises**. Motifs are hidden by default for each puzzle so they do not reveal its theme before you solve it. Select a motif again to remove it. Enter a custom motif and select **Add motif** if it is not listed. Custom motifs become available elsewhere in the set after saving.
 

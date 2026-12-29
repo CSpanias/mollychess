@@ -945,9 +945,9 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertTrue(self.page.locator("#puzzle-dialog").evaluate("(dialog) => dialog.open"))
         self.page.get_by_text("White to move", exact=True).wait_for()
         self.page.locator("#puzzle-timer").click()
-        self.assertEqual(self.page.locator("#puzzle-remaining").inner_text(), "2:00 left")
+        self.assertEqual(self.page.locator("#puzzle-remaining").inner_text(), "5:00 left")
         self.page.clock.run_for(10000)
-        self.assertEqual(self.page.locator("#puzzle-remaining").inner_text(), "1:50 left")
+        self.assertEqual(self.page.locator("#puzzle-remaining").inner_text(), "4:50 left")
         self.page.locator('#puzzle-board [data-square="e2"]').click()
         self.page.locator('#puzzle-board [data-square="e5"]').click()
         self.assertEqual(self.page.locator("#puzzle-timer").inner_text(), "Stop")
@@ -1057,7 +1057,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.reload()
         self.page.wait_for_selector("#set-select option", state="attached")
         self.page.clock.install()
-        self.page.locator('[data-field="seconds"]').fill("119")
+        self.page.locator('[data-field="seconds"]').fill("299")
         self.page.locator(".open-puzzle").click()
         self.page.get_by_text("White to move", exact=True).wait_for()
         self.page.locator("#puzzle-timer").click()
@@ -1068,7 +1068,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertIn("has reached the puzzle limit", self.page.locator("#puzzle-notice").inner_text())
         self.assertEqual(self.page.locator("#puzzle-timer").inner_text(), "Start")
         self.page.locator("#puzzle-close").click()
-        self.assertEqual(self.page.locator('[data-field="seconds"]').input_value(), "120")
+        self.assertEqual(self.page.locator('[data-field="seconds"]').input_value(), "300")
 
     def test_puzzle_position_can_be_removed_without_losing_exercise_records(self):
         self.page.locator(".open-puzzle").click()
@@ -1208,6 +1208,28 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertTrue(self.page.locator("#comparison").is_visible())
         self.assertEqual(self.page.locator("#monthly-stats, #game-rows").count(), 0)
         self.assertFalse(self.page.locator("#motifs").is_visible())
+
+    def test_exercise_save_reminder_and_timer_info(self):
+        reminder = self.page.locator(".exercise-save-reminder")
+        info = self.page.locator(".exercise-timer-info")
+        self.assertTrue(reminder.is_visible())
+        self.assertIn("Save exercises", reminder.inner_text())
+        self.assertLess(reminder.bounding_box()["y"], self.page.locator("#exercise-rows").bounding_box()["y"])
+        self.assertTrue(info.locator("p").is_hidden())
+        info.locator("summary").focus()
+        self.page.keyboard.press("Enter")
+        self.assertTrue(info.locator("p").is_visible())
+        self.assertIn("alarm sounds", info.locator("p").inner_text())
+        self.page.set_viewport_size({"width": 320, "height": 844})
+        panel = info.locator("p").bounding_box()
+        self.assertGreaterEqual(panel["x"], 0)
+        self.assertLessEqual(panel["x"] + panel["width"], 320)
+        info.locator("summary").click()
+        self.assertTrue(info.locator("p").is_hidden())
+        self.page.locator('[aria-label="Exercise 1 score"]').fill("1")
+        self.page.locator("#save-exercises").click()
+        self.page.get_by_text("Exercises saved locally.", exact=False).wait_for()
+        self.assertEqual(self.saved_data()["sets"][0]["exercises"][0]["score"], 1)
 
     def test_training_overview_is_compact_and_responsive(self):
         training = self.data["sets"][0]
@@ -3904,21 +3926,21 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.page.locator("#cycle-select").input_value(), "1")
         self.assertEqual(self.page.locator(".custom-motif").input_value(), "New theme")
 
-    def test_puzzle_countdown_expires_at_two_minutes_and_saves_without_scoring(self):
+    def test_puzzle_countdown_expires_at_five_minutes_and_saves_without_scoring(self):
         self.page.clock.install()
         button = self.page.locator(".timer-button")
         seconds = self.page.locator('[data-field="seconds"]')
         display = self.page.locator(".timer-remaining")
-        self.assertEqual(self.page.locator("#puzzle-limit").input_value(), "2")
+        self.assertEqual(self.page.locator("#puzzle-limit").input_value(), "5")
         button.click()
-        self.assertEqual(display.inner_text(), "2:00 left")
+        self.assertEqual(display.inner_text(), "5:00 left")
         self.assertTrue(seconds.evaluate("(input) => input.readOnly"))
         self.assertTrue(self.page.locator("#puzzle-limit").is_disabled())
-        self.page.clock.fast_forward(119750)
+        self.page.clock.fast_forward(299750)
         self.assertEqual(display.inner_text(), "0:01 left")
         self.assertEqual(button.inner_text(), "Stop")
         self.page.clock.run_for(250)
-        self.assertEqual(seconds.input_value(), "120")
+        self.assertEqual(seconds.input_value(), "300")
         self.assertEqual(display.inner_text(), "0:00 - Time up")
         self.assertEqual(button.inner_text(), "Start")
         self.assertFalse(seconds.evaluate("(input) => input.readOnly"))
@@ -3928,14 +3950,16 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator("#save-exercises").click()
         self.page.wait_for_function("document.querySelector('#notice').textContent === 'Exercises saved locally.'")
         saved = self.saved_data()["sets"][0]["exercises"][0]
-        self.assertEqual(saved["seconds"], 120)
+        self.assertEqual(saved["seconds"], 300)
         self.assertIsNone(saved["score"])
         self.page.reload()
         self.page.wait_for_selector("#set-select option", state="attached")
-        self.assertEqual(seconds.input_value(), "120")
+        self.assertEqual(seconds.input_value(), "300")
+        self.assertEqual(self.page.locator("#puzzle-limit").input_value(), "5")
 
     def test_alarm_scheduled_for_deadline_and_cancelled_when_stopped(self):
         self.page.clock.install()
+        self.page.locator("#puzzle-limit").fill("2")
         self.page.evaluate("""() => {
           window.alarmEvents = [];
           window.AudioContext = class {
@@ -3977,6 +4001,7 @@ class TrackerBrowserTests(unittest.TestCase):
             other_tab.close()
 
     def test_real_audio_alarm_finishes_in_another_tab(self):
+        self.page.locator("#puzzle-limit").fill("2")
         self.page.evaluate("""() => {
           window.alarmEnded = false;
           const create = AudioContext.prototype.createOscillator;
@@ -4000,6 +4025,7 @@ class TrackerBrowserTests(unittest.TestCase):
 
     def test_unavailable_audio_warns_without_blocking_timer(self):
         self.page.clock.install()
+        self.page.locator("#puzzle-limit").fill("2")
         self.page.evaluate("""() => {
           window.AudioContext = class {
             constructor() { this.state = "suspended"; }

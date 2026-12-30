@@ -11,6 +11,7 @@ const USERNAME = /^[A-Za-z0-9_-]{1,50}$/;
 const JOURNAL_FIELDS = ["title", "source", "chapter", "sourceUrl", "notes", "cue"];
 const STUDY_OUTCOMES = {applied: "Applied", missed: "Missed opportunity", unsure: "Not sure"};
 const DEFAULT_MOTIFS = ["Advantage", "Fork", "Pin", "Skewer", "Discovered Attack",
+  "Double Attack",
   "Double Check", "Deflection", "Decoy", "Removal of the Defender", "Overloading", "Interference",
   "Zwischenzug", "Trapped Piece", "Promotion", "M1", "M2", "M3", "M4", "M5"];
 let state;

@@ -10,7 +10,7 @@ const STARTING_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const USERNAME = /^[A-Za-z0-9_-]{1,50}$/;
 const JOURNAL_FIELDS = ["title", "source", "chapter", "sourceUrl", "notes", "cue"];
 const STUDY_OUTCOMES = {applied: "Applied", missed: "Missed opportunity", unsure: "Not sure"};
-const DEFAULT_MOTIFS = ["Advantage", "Fork", "Pin", "Skewer", "Discovered Attack", "Discovered Check",
+const DEFAULT_MOTIFS = ["Advantage", "Fork", "Pin", "Skewer", "Discovered Attack",
   "Double Check", "Deflection", "Decoy", "Removal of the Defender", "Overloading", "Interference",
   "Zwischenzug", "Trapped Piece", "Promotion", "M1", "M2", "M3", "M4", "M5"];
 let state;
@@ -131,6 +131,15 @@ function migrateData(data) {
   return {
     ...rest, version: 2, sets: [set], activeSetId: set.id,
   };
+}
+// "Discovered Check" is stored as "Discovered Attack" in older data.
+function mergeMotifs(motifs) {
+  const merged = new Map();
+  for (const motif of motifs) {
+    const name = motif.trim().toLowerCase() === "discovered check" ? "Discovered Attack" : motif;
+    if (!merged.has(name.trim().toLowerCase())) merged.set(name.trim().toLowerCase(), name);
+  }
+  return [...merged.values()];
 }
 function validStudyLines(lines) {
   return Array.isArray(lines) && lines.length > 0 && lines.length <= 100 && lines.every((line) =>
@@ -282,6 +291,13 @@ function validateData(data) {
         return false;
       }))) {
     throw new Error("Backup contains invalid journal notes.");
+  }
+  for (const set of data.sets) {
+    for (const [position, motifs] of Object.entries(set.motifs || {})) set.motifs[position] = mergeMotifs(motifs);
+  }
+  for (const item of data.customPuzzles || []) {
+    if (item.categories) item.categories = mergeMotifs(item.categories);
+    if (item.category) item.category = mergeMotifs([item.category])[0];
   }
   for (const review of data.gameReviews || []) {
     if (review.openingLink !== undefined) {
@@ -1721,7 +1737,7 @@ function motifsFor(set, position) {
     legacyMotifCache.set(set, earliest);
   }
   const legacy = legacyMotifCache.get(set).get(position);
-  return legacy ? [legacy.note.trim()] : [];
+  return legacy ? mergeMotifs([legacy.note.trim()]) : [];
 }
 function motifOptions(set, selected) {
   const options = [...DEFAULT_MOTIFS];

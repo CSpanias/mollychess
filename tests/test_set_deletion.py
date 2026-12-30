@@ -1542,6 +1542,15 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertFalse(self.page.locator(".motif-picker").evaluate("(el) => el.open"))
         self.assertFalse(self.page.locator("#motifs").is_visible())
 
+    def test_discovered_check_is_merged_into_discovered_attack(self):
+        self.data["sets"][0]["motifs"] = {"1": ["Discovered Check", "Discovered Attack"]}
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.locator(".motif-picker summary").click()
+        self.assertEqual(self.page.locator('.motif-options input[value="Discovered Check"]').count(), 0)
+        self.assertTrue(self.page.locator('.motif-options input[value="Discovered Attack"]').is_checked())
+
     def test_autosaved_motif_does_not_block_next_puzzle(self):
         training = self.data["sets"][0]
         training["last"] = 2

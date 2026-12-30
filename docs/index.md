@@ -8,7 +8,7 @@ No chess exercises are included. Add positions from your own legally obtained tr
 
 - Multiple exercise sets, each with seven cycles and a configurable start date, target, and actual finish
 - An Easy 1–222 template, custom inclusive ranges up to 1,128, and an initial 28-day plan
-- Exercise-by-exercise dates, solve times, scores, maximum points, and spoiler-hidden motifs, with motif analysis by cycle
+- Exercise-by-exercise dates, solve times, solved or not solved results, and spoiler-hidden motifs, with motif analysis by cycle
 - Optional per-exercise timer and cycle solve-time totals
 - Public Chess.com Rapid game and rating refresh by username
 - Rating history and before/during/after cycle comparisons

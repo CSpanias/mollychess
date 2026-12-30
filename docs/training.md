@@ -6,7 +6,7 @@ The weekly plan is currently hidden. Previously saved plans remain in your data 
 
 [The Woodpecker Method](https://www.newinchess.com/the-woodpecker-method) by Axel Smith and Hans Tikkanen contains 222 Easy exercises (1–222), 762 Intermediate exercises (223–984), and 144 Advanced exercises (985–1,128). No book positions are included; add your own.
 
-A **set** is the group of exercises you repeat. A **cycle** is one pass through that set, normally repeated for up to seven cycles. The set and cycle selectors apply throughout Woodpecker Tracker. The submenu beneath the main navigation provides **Training**, **Sets & Cycles**, **Motif Analysis** and **Stats**. The compact cycle summary shows progress, solve time, score and planned finish above the exercise log. Hover over a value for its additional detail.
+A **set** is the group of exercises you repeat. A **cycle** is one pass through that set, normally repeated for up to seven cycles. The set and cycle selectors apply throughout Woodpecker Tracker. The submenu beneath the main navigation provides **Training**, **Sets & Cycles**, **Motif Analysis** and **Stats**. The compact cycle summary shows progress, solve time, solved rate and planned finish above the exercise log. Hover over a value for its additional detail.
 
 A new tracker starts with the Easy set. In **Sets & Cycles**, select **Easy** or **Custom range**, enter an optional name, start date, and target days, then select **Create set**. Custom endpoints are inclusive: for example, 400–700 contains 301 exercises. All seven cycles retain the book's exercise numbers. The new set is selected automatically; use the **Set** selector to return to any previous set. Existing records are not replaced.
 
@@ -35,18 +35,18 @@ Select **Open** to practise in the puzzle window. Start the timer, calculate you
 
 ### Focused sessions and solution lines
 
-Choose **Continue training** on Home to open the first unscored exercise in the selected cycle. Play the moves for both sides, enter or adjust your score, and choose **Save and next**. Each save records the actual date and solve time before opening the next unscored exercise. Close the next puzzle to pause; returning to Continue training finds the next unscored exercise. The exercise log remains available for manual entry.
+Choose **Continue training** on Home to open the first unscored exercise in the selected cycle. Play the moves for both sides, choose your result, and select **Save and next**. Each save records the actual date and solve time before opening the next unscored exercise. Close the next puzzle to pause; returning to Continue training finds the next unscored exercise. The exercise log remains available for manual entry.
 
-Select **Edit** beside a puzzle and use **Manage saved solution lines**. Enter the exercise's total number of checkmarks to set its default maximum to one point for the first move plus one per checkmark. You can save the count without solution lines and change the maximum manually when scoring; existing saved scores and maxima are not changed.
+Each exercise is simply **Solved** or **Not solved**. Count it as solved only if, within the time limit, you saw the first move, the point behind it and the best defence.
 
-Optionally enter each complete variation on its own row in standard chess notation, starting at the saved puzzle position. Add `!` immediately after each later move marked with a checkmark. For example:
+Select **Edit** beside a puzzle and use **Manage saved solution lines**. Optionally enter each complete variation on its own row in standard chess notation, starting at the saved puzzle position. For example:
 
 ```text
-1. e4 e5! 2. Nf3!
-1. e4 c5! 2. Nf3
+1. e4 e5 2. Nf3
+1. e4 c5 2. Nf3
 ```
 
-The first move earns one point if it matches an entered line. Each subsequently played marked move on a matching line adds one point, up to one plus the entered checkmark count. The maximum is shared across variations, not the sum of all marks in the text. If you saw other branches, or a valid line is missing, adjust the score manually before saving. Only your entered lines are checked; a mismatch is not proof that a move is wrong. **Check Solution** stops the timer and displays your entries. Revealing or using engine analysis stops automatic scoring for that attempt. Positions and solution lines are shared across cycles; replacing a position with a different one removes its saved lines, without changing historical scores. Saved PGN moves are not imported as a solution automatically. A position alone does not reliably record the move number, so played moves are numbered from the first number in your saved solution (for example `30... Rxh2`). Without one, the position's own number is used.
+The app suggests **Not solved** if your first move is not in an entered line, and **Solved** if you play an entered line to the end. Change the result before saving if it does not reflect what you saw. Only your entered lines are checked; a mismatch is not proof that a move is wrong. **Check Solution** stops the timer and displays your entries. Revealing or using engine analysis stops the automatic suggestion for that attempt. Positions and solution lines are shared across cycles; replacing a position with a different one removes its saved lines, without changing historical results. Saved PGN moves are not imported as a solution automatically. A position alone does not reliably record the move number, so played moves are numbered from the first number in your saved solution (for example `30... Rxh2`). Without one, the position's own number is used.
 
 Select **Analyse position** in the pop-up to stop the timer and request up to three Stockfish suggestions for the current board. Select a suggestion or a move in its **Full line** to play through it; analysis follows the board as you explore. **Reset board** returns to the saved starting position. Evaluations are from the starting side's perspective, even if you flip the board. Select **Hide analysis**, or restart the timer, to hide suggestions and stop the engine. Analysis requires a local Stockfish installation and uses the depth from **Settings > Game Analysis**. It does not change the saved position or score.
 
@@ -55,14 +55,14 @@ Positions belong to the exercise in that set, so they are available in all seven
 1. Choose the set and cycle, then use the group selector or arrows to navigate groups of eight.
 2. Enter the actual date on which the exercise was attempted.
 3. Enter solve time in seconds, or choose a **Puzzle limit (minutes)** and use **Start** and **Stop** for that row. The limit defaults to five minutes each time you open or reload the page.
-4. Enter the points earned and the maximum points available. If a checkmark count is saved, the maximum defaults to one plus that count and can be changed.
-5. After solving, select **Show** in the **Motif** column and choose any applicable motifs. Motifs save automatically, separately from exercise scores and times, and are hidden by default so they do not reveal the theme before you solve it. Select a motif again to remove it. Enter a custom motif and select **Add motif** if it is not listed. If saving fails, use **Retry saving motifs** or **Save exercises**.
+4. Choose **Solved** or **Not solved** in the **Result** column.
+5. After solving, select **Show** in the **Motif** column and choose any applicable motifs. Motifs save automatically, separately from exercise results and times, and are hidden by default so they do not reveal the theme before you solve it. Select a motif again to remove it. Enter a custom motif and select **Add motif** if it is not listed. If saving fails, use **Retry saving motifs** or **Save exercises**.
 
 Motifs belong to a puzzle within a set and are shared across its cycles. M1 through M5 mean mate in one through five. Existing note text is preserved per cycle. For puzzles without an explicitly saved motif selection, the earliest non-empty cycle note is treated as one legacy motif, without splitting or changing the text. Show the motifs to review and replace it with standard selections if appropriate; clearing the selection prevents the legacy text from reappearing as a motif.
 
-Open **Motif Analysis** when you want to review the selected set. It groups scored attempts by motif and cycle, with points and percentage where every attempt has a maximum. Search motifs, filter by cycle, and sort by name, score or attempts. An attempt with multiple motifs contributes its full score to each motif, so rows overlap. An unscored puzzle does not count as an attempt. Missing maxima hide the percentage rather than implying a result and appear last when sorting by score. Small samples and repeated puzzles may not represent general strengths or weaknesses. Analysis uses saved data and is hidden until opened.
+Open **Motif Analysis** when you want to review the selected set. It groups attempts by motif and cycle, showing how many were solved and the solved rate. Search motifs, filter by cycle, and sort by name, solved rate or attempts. An attempt with multiple motifs counts towards each motif, so rows overlap. A puzzle without a result does not count as an attempt. Small samples and repeated puzzles may not represent general strengths or weaknesses. Analysis uses saved data and is hidden until opened.
 
-**Start** begins a countdown for that puzzle, either from the exercise log or from its puzzle window. Only one timer can run at a time. Making a legal move stops it; you can also stop it manually when you settle on an answer or give up, before consulting the solution. At the limit, an alarm sounds, the timer stops automatically, records the limit in solve seconds, and displays a time-up message. It does not enter or change your score or save automatically; check the solution, enter your score, and select **Save exercises**.
+**Start** begins a countdown for that puzzle, either from the exercise log or from its puzzle window. Only one timer can run at a time. Making a legal move stops it; you can also stop it manually when you settle on an answer or give up, before consulting the solution. At the limit, an alarm sounds, the timer stops automatically, records the limit in solve seconds, and displays a time-up message. It does not enter or change your result or save automatically; check the solution, choose your result, and select **Save exercises**.
 
 Restarting a stopped timer includes any seconds already entered for that puzzle, rather than granting another full allowance. Clear solve seconds for a fresh attempt or increase the limit if the recorded time has already reached it. The limit and active solve-seconds field cannot be edited while timing. Manually entered times and historical records are not capped.
 
@@ -70,9 +70,9 @@ Research, solution review, and breaks are excluded. Session time is the sum of t
 
 The alarm is scheduled when you select **Start**, so you can switch to another browser tab while solving. Keep the tracker tab open and audible, and prevent your computer from sleeping; muted tabs, sound settings, browser restrictions, or sleep can prevent or delay the alarm. Browsers may also delay the visual update in a background tab. Stop the timer before leaving the training group, closing the page, or saving. Unsaved changes and an active timer are not included in exports.
 
-## Scores and totals
+## Results and totals
 
-Zero is a valid score and counts as an attempted exercise. Leave the score blank for unattempted exercises. Maximum points can differ between exercises; enter the maximum from your training material. The score percentage is hidden until a maximum is entered for every scored exercise.
+**Not solved** counts as an attempted exercise; leave the result blank (–) for unattempted ones. The cycle summary shows the percentage of attempted exercises you solved. Results recorded earlier with points show as **Solved** only when they had full marks; the old points stay in your data file unless you change that result.
 
 ## Game Analysis
 

@@ -128,7 +128,7 @@ class TrackerBrowserTests(unittest.TestCase):
 
     def test_puzzle_import_board_timer_and_shared_cycles(self):
         self.page.set_viewport_size({"width": 1365, "height": 900})
-        self.page.locator('[aria-label="Exercise 1 score"]').fill("1")
+        self.page.locator('[aria-label="Exercise 1 result"]').select_option("1")
         self.page.locator(".open-puzzle").click()
         self.assertEqual(self.page.locator("#puzzle-dialog").bounding_box()["width"], 680)
         self.page.locator("#puzzle-text").fill(
@@ -136,7 +136,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator("#puzzle-import-form button").click()
         self.page.get_by_text("Position saved. Check the board and side to move.").wait_for()
         self.assertTrue(self.page.locator("#puzzle-timer").is_visible())
-        self.assertEqual(self.page.locator('[aria-label="Exercise 1 score"]').input_value(), "1")
+        self.assertEqual(self.page.locator('[aria-label="Exercise 1 result"]').input_value(), "1")
         self.assertEqual(self.saved_data()["sets"][0]["puzzles"]["1"],
                          "7k/P7/8/8/8/8/8/7K w - - 0 1")
         self.assertEqual(self.page.locator("#puzzle-turn").inner_text(), "White to move")
@@ -190,8 +190,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.wait_for_selector("#set-select option", state="attached")
         self.page.locator(".edit-puzzle").first.click()
         self.page.locator("#puzzle-board button").first.wait_for()
-        self.page.locator("#puzzle-lines").fill("1. e4 e5! 2. Nf3!\n1. e4 c5! 2. Nf3")
-        self.page.locator("#puzzle-checkmarks").fill("2")
+        self.page.locator("#puzzle-lines").fill("1. e4 e5 2. Nf3\n1. e4 c5 2. Nf3")
         self.page.locator("#puzzle-solutions-form button").click()
         self.page.get_by_text("Solution saved for all cycles.").wait_for()
         self.assertTrue(self.page.locator("#puzzle-session").is_hidden())
@@ -200,27 +199,21 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator(".home-cta").click()
         self.page.locator("#puzzle-board button").first.wait_for()
         self.assertTrue(self.page.locator("#puzzle-solutions").is_hidden())
-        self.page.locator("#puzzle-maximum").fill("4")
-        for expected, (source, target) in enumerate((("e2", "e4"), ("e7", "e5"), ("g1", "f3")), 1):
+        for expected, source, target in (("", "e2", "e4"), ("", "e7", "e5"), ("1", "g1", "f3")):
             self.page.locator(f'#puzzle-board [data-square="{source}"]').click()
             self.page.locator(f'#puzzle-board [data-square="{target}"]').click()
             self.page.wait_for_function(
                 "(target) => document.querySelector('#puzzle-history').textContent.includes(target)",
                 arg={"e4": "e4", "e5": "e5", "f3": "Nf3"}[target])
-            self.assertEqual(self.page.locator("#puzzle-score").input_value(), str(expected))
-        self.assertEqual(self.page.locator("#puzzle-score").input_value(), "3")
-        self.assertEqual(self.page.locator("#puzzle-maximum").input_value(), "4")
-        self.page.locator("#puzzle-maximum").fill("3")
-        self.page.locator("#puzzle-score").fill("2")
+            self.assertEqual(self.page.locator("#puzzle-result").input_value(), expected)
         self.page.locator("#puzzle-save-next").click()
         self.page.locator("#puzzle-title").get_by_text("Exercise 2", exact=True).wait_for()
-        self.assertEqual(self.saved_data()["sets"][0]["exercises"][0]["score"], 2)
-        self.assertEqual(self.saved_data()["sets"][0]["exercises"][0]["maximum"], 3)
+        self.assertEqual(self.saved_data()["sets"][0]["exercises"][0]["score"], 1)
+        self.assertEqual(self.saved_data()["sets"][0]["exercises"][0]["maximum"], 1)
         self.assertEqual(len(self.saved_data()["sets"][0]["solutions"]["1"]["lines"]), 2)
         self.page.locator("#puzzle-close").click()
         self.page.reload()
         self.page.wait_for_selector("#set-select option", state="attached")
-        self.assertEqual(self.saved_data()["sets"][0]["solutions"]["1"]["checkmarks"], 2)
 
     def test_save_next_identifies_other_unsaved_exercises(self):
         training = self.data["sets"][0]
@@ -238,18 +231,18 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator('[aria-label="Exercise 3 solve seconds"]').fill("15")
         self.page.locator('[aria-label="Open puzzle 1"]').click()
         self.page.locator("#puzzle-board button").first.wait_for()
-        self.page.locator("#puzzle-score").fill("1")
+        self.page.locator("#puzzle-result").select_option("1")
         self.page.locator("#puzzle-save-next").click()
         self.assertIn("Save edits for exercises 2, 3 in the log before continuing.",
                       self.page.locator("#puzzle-notice").inner_text())
-        self.assertEqual(self.page.locator("#puzzle-score").input_value(), "1")
+        self.assertEqual(self.page.locator("#puzzle-result").input_value(), "1")
         self.assertIsNone(self.saved_data()["sets"][0]["exercises"][0]["score"])
         self.page.once("dialog", lambda dialog: dialog.accept())
         self.page.locator("#puzzle-close").click()
         self.page.locator('[aria-label="Exercise 3 solve seconds"]').fill("")
         self.page.locator('[aria-label="Open puzzle 1"]').click()
         self.page.locator("#puzzle-board button").first.wait_for()
-        self.page.locator("#puzzle-score").fill("1")
+        self.page.locator("#puzzle-result").select_option("1")
         self.page.locator("#puzzle-save-next").click()
         self.assertIn("Save edits for exercise 2 in the log before continuing.",
                       self.page.locator("#puzzle-notice").inner_text())
@@ -259,7 +252,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.get_by_text("Exercises saved locally.", exact=False).wait_for()
         self.page.locator('[aria-label="Open puzzle 1"]').click()
         self.page.locator("#puzzle-board button").first.wait_for()
-        self.page.locator("#puzzle-score").fill("1")
+        self.page.locator("#puzzle-result").select_option("1")
         self.page.locator("#puzzle-save-next").click()
         self.page.locator("#puzzle-title").get_by_text("Exercise 2", exact=True).wait_for()
         exercises = self.saved_data()["sets"][0]["exercises"]
@@ -273,8 +266,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.wait_for_selector("#set-select option", state="attached")
         self.page.locator(".edit-puzzle").click()
         self.page.locator("#puzzle-board button").first.wait_for()
-        self.page.locator("#puzzle-lines").fill("1. e4 e5!")
-        self.page.locator("#puzzle-checkmarks").fill("1")
+        self.page.locator("#puzzle-lines").fill("1. e4")
         self.page.locator("#puzzle-solutions-form button").click()
         self.page.get_by_text("Solution saved for all cycles.").wait_for()
         self.page.locator("#puzzle-close").click()
@@ -282,61 +274,35 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator("#puzzle-board button").first.wait_for()
         for square in ("e2", "e4"):
             self.page.locator(f'#puzzle-board [data-square="{square}"]').click()
-        self.page.locator("#puzzle-score-feedback").get_by_text("Suggested score: 1", exact=False).wait_for()
+        self.page.locator("#puzzle-score-feedback").get_by_text("You followed a saved line to the end.", exact=True).wait_for()
         self.page.locator("#puzzle-reveal").click()
         for square in ("e7", "e5"):
             self.page.locator(f'#puzzle-board [data-square="{square}"]').click()
         self.page.locator("#puzzle-history").get_by_text("e5", exact=False).wait_for()
-        self.assertEqual(self.page.locator("#puzzle-score").input_value(), "1")
+        self.assertEqual(self.page.locator("#puzzle-result").input_value(), "1")
 
-    def test_checkmarks_without_lines_default_maximum_and_keep_existing_scores(self):
+    def test_old_points_show_as_solved_only_with_full_marks_and_are_kept(self):
         training = self.data["sets"][0]
-        training["puzzles"] = {"1": chess.STARTING_FEN}
-        training["exercises"][1].update(score=1, maximum=2, date="2026-12-07")
+        training["exercises"][0].update(score=1, maximum=2, date="2026-12-07")
+        training["exercises"][1].update(score=2, maximum=2, date="2026-12-07")
         write_json(Handler.data_path, self.data)
         self.page.reload()
-        self.page.locator(".edit-puzzle").click()
-        self.page.locator("#puzzle-board button").first.wait_for()
-        self.page.locator("#puzzle-checkmarks").fill("3")
-        self.page.locator("#puzzle-solutions-form button").click()
-        self.page.get_by_text("Solution saved for all cycles.").wait_for()
-        solution = self.saved_data()["sets"][0]["solutions"]["1"]
-        self.assertEqual((solution["checkmarks"], solution["text"], solution["lines"]), (3, "", []))
-        self.page.locator("#puzzle-close").click()
-        self.page.reload()
-        self.page.locator(".open-puzzle").click()
-        self.page.locator("#puzzle-board button").first.wait_for()
-        self.assertTrue(self.page.locator("#puzzle-solutions").is_hidden())
-        self.assertEqual(self.page.locator("#puzzle-maximum").input_value(), "4")
-        self.page.locator("#puzzle-score").fill("2")
-        self.page.locator("#puzzle-maximum").fill("5")
-        self.page.locator("#puzzle-save-next").click()
-        self.page.get_by_text("Cycle complete.", exact=False).wait_for()
-        saved = self.saved_data()["sets"][0]["exercises"]
-        self.assertEqual((saved[0]["score"], saved[0]["maximum"]), (2, 5))
-        self.assertEqual((saved[1]["score"], saved[1]["maximum"]), (1, 2))
-        self.page.locator("#cycle-select").select_option("2")
-        self.page.locator(".open-puzzle").click()
-        self.page.locator("#puzzle-board button").first.wait_for()
-        self.assertEqual(self.page.locator("#puzzle-maximum").input_value(), "2")
-
-    def test_exercise_log_defaults_maximum_only_for_new_score(self):
-        training = self.data["sets"][0]
-        training["puzzles"] = {"1": chess.STARTING_FEN}
-        training["solutions"] = {"1": {"fen": chess.STARTING_FEN, "text": "", "checkmarks": 2, "lines": []}}
-        write_json(Handler.data_path, self.data)
-        self.page.reload()
-        score = self.page.locator('[aria-label="Exercise 1 score"]')
-        maximum = self.page.locator('[aria-label="Exercise 1 maximum"]')
-        self.assertEqual(maximum.input_value(), "")
-        score.fill("1")
-        self.assertEqual(maximum.input_value(), "3")
-        maximum.fill("4")
-        score.fill("2")
-        self.assertEqual(maximum.input_value(), "4")
+        self.page.wait_for_selector("#set-select option", state="attached")
+        result = self.page.locator('[aria-label="Exercise 1 result"]')
+        self.page.locator("#cycle-select").select_option("1")
+        self.assertEqual(result.input_value(), "0")
         self.page.locator("#save-exercises").click()
         self.page.get_by_text("Exercises saved locally.", exact=False).wait_for()
-        self.assertEqual(self.saved_data()["sets"][0]["exercises"][0]["maximum"], 4)
+        first = self.saved_data()["sets"][0]["exercises"][0]
+        self.assertEqual((first["score"], first["maximum"]), (1, 2))
+        self.assertIn("0 / 1 solved", self.page.locator("#cycle-stats .stat").nth(2).get_attribute("title"))
+        self.page.locator("#cycle-select").select_option("2")
+        self.assertEqual(result.input_value(), "1")
+        result.select_option("0")
+        self.page.locator("#save-exercises").click()
+        self.page.get_by_text("Exercises saved locally.", exact=False).wait_for()
+        second = self.saved_data()["sets"][0]["exercises"][1]
+        self.assertEqual((second["score"], second["maximum"]), (0, 1))
 
     def test_replacing_position_protects_unsaved_solution_edits(self):
         self.data["sets"][0]["puzzles"] = {"1": chess.STARTING_FEN}
@@ -344,12 +310,12 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.reload()
         self.page.locator(".edit-puzzle").click()
         self.page.locator("#puzzle-board button").first.wait_for()
-        self.page.locator("#puzzle-checkmarks").fill("2")
+        self.page.locator("#puzzle-lines").fill("1. e4")
         self.page.locator("#puzzle-text").fill("7k/P7/8/8/8/8/8/7K w - - 0 1")
         self.page.on("dialog", lambda dialog: dialog.accept() if "Replace this position" in dialog.message else dialog.dismiss())
         self.page.locator("#puzzle-import-form button").click()
         self.page.wait_for_function("document.querySelector('#puzzle-import-form button').disabled === false")
-        self.assertEqual(self.page.locator("#puzzle-checkmarks").input_value(), "2")
+        self.assertEqual(self.page.locator("#puzzle-lines").input_value(), "1. e4")
         self.assertEqual(self.saved_data()["sets"][0]["puzzles"]["1"], chess.STARTING_FEN)
 
     def test_opening_lines_notes_and_manual_practice(self):
@@ -973,7 +939,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.page.locator("#puzzle-timer").inner_text(), "Start")
         self.assertTrue(self.page.locator("#puzzle-notice").is_hidden())
         self.assertEqual(self.page.locator('[data-field="seconds"]').input_value(), "10")
-        self.assertEqual(self.page.locator('[data-field="score"]').input_value(), "")
+        self.assertEqual(self.page.locator('[data-field="result"]').input_value(), "")
         self.page.clock.run_for(5000)
         self.assertEqual(self.page.locator('[data-field="seconds"]').input_value(), "10")
         self.page.locator("#puzzle-close").click()
@@ -1010,11 +976,9 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertGreater(dialog["x"], 0)
         self.assertGreater(dialog["y"], 0)
         self.assertTrue(self.page.locator("#puzzle-history").is_hidden())
-        score = self.page.locator("#puzzle-score").bounding_box()
-        maximum = self.page.locator("#puzzle-maximum").bounding_box()
+        score = self.page.locator("#puzzle-result").bounding_box()
         check = self.page.get_by_role("button", name="Check Solution").bounding_box()
         self.assertEqual((check["width"], check["height"]), (score["width"], score["height"]))
-        self.assertEqual((check["width"], check["height"]), (maximum["width"], maximum["height"]))
         self.assertEqual(check["y"], score["y"])
         self.assertEqual(check["y"], self.page.locator("#puzzle-save-next").bounding_box()["y"])
         button = self.page.locator("#puzzle-reveal")
@@ -1239,7 +1203,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertLessEqual(panel["x"] + panel["width"], 320)
         info.locator("summary").click()
         self.assertTrue(info.locator("p").is_hidden())
-        self.page.locator('[aria-label="Exercise 1 score"]').fill("1")
+        self.page.locator('[aria-label="Exercise 1 result"]').select_option("1")
         self.page.locator("#save-exercises").click()
         self.page.get_by_text("Exercises saved locally.", exact=False).wait_for()
         self.assertEqual(self.saved_data()["sets"][0]["exercises"][0]["score"], 1)
@@ -1285,7 +1249,7 @@ class TrackerBrowserTests(unittest.TestCase):
         stat_boxes = [item.bounding_box() for item in self.page.locator("#cycle-stats .stat").all()]
         self.assertEqual(len({round(box["y"]) for box in stat_boxes}), 1)
         self.assertLessEqual(stats["width"] - (stat_boxes[-1]["x"] + stat_boxes[-1]["width"] - stat_boxes[0]["x"]), 27)
-        self.assertEqual(self.page.locator("#cycle-stats .stat").nth(2).get_attribute("title"), "184 / 368 points")
+        self.assertEqual(self.page.locator("#cycle-stats .stat").nth(2).get_attribute("title"), "0 / 184 solved")
         for width in (1280, 1024, 390, 320):
             self.page.set_viewport_size({"width": width, "height": 844})
             stats = self.page.locator("#cycle-stats").bounding_box()
@@ -1320,17 +1284,6 @@ class TrackerBrowserTests(unittest.TestCase):
             box = select.bounding_box()
             self.assertLessEqual(box["x"] + box["width"], width)
 
-    def test_compact_cycle_score_shows_missing_maximum(self):
-        self.data["sets"][0]["exercises"][0].update(score=1, maximum=None)
-        write_json(Handler.data_path, self.data)
-        self.page.reload()
-        self.page.wait_for_selector("#cycle-select option", state="attached")
-        self.page.locator("#cycle-select").select_option("1")
-        self.page.wait_for_function("document.querySelectorAll('#cycle-stats .stat')[2]?.title === '1 missing maximum'")
-        score = self.page.locator("#cycle-stats .stat").nth(2)
-        self.assertIn("1 missing", score.inner_text())
-        self.assertEqual(score.get_attribute("title"), "1 missing maximum")
-
     def test_hidden_weekly_plan_preserves_saved_data(self):
         self.data["weeklyPlans"] = {"2026-12-07": {
             "reviewsDone": 2, "reviewsTarget": 3, "reviewsStretch": 5,
@@ -1350,7 +1303,7 @@ class TrackerBrowserTests(unittest.TestCase):
         nav = self.page.locator(".workspace-nav")
         self.assertEqual(nav.locator(".workspace-link:not(.settings-link)").all_inner_texts(),
                          ["Home", "Tactics", "Journal", "Openings", "Analysis"])
-        self.page.locator('[aria-label="Exercise 1 score"]').fill("1")
+        self.page.locator('[aria-label="Exercise 1 result"]').select_option("1")
         self.page.once("dialog", lambda dialog: dialog.dismiss())
         self.page.locator("#home-brand").click()
         self.assertTrue(self.page.locator("#tracker-workspace").is_visible())
@@ -1364,7 +1317,7 @@ class TrackerBrowserTests(unittest.TestCase):
         with self.page.expect_download() as backup_event:
             self.page.locator("#backup-button").click()
         backup = backup_event.value.path()
-        self.page.locator('[aria-label="Exercise 1 score"]').fill("1")
+        self.page.locator('[aria-label="Exercise 1 result"]').select_option("1")
         self.page.locator("#save-exercises").click()
         self.page.get_by_text("Exercises saved locally.", exact=True).wait_for()
         with self.page.expect_file_chooser() as chooser:
@@ -1450,7 +1403,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.page.locator("#set-select").input_value(), "recorded")
         self.assertEqual(self.page.locator("#cycle-select").input_value(), "2")
         self.page.select_option("#cycle-select", "1")
-        self.assertEqual(self.page.locator('[data-field="score"]').input_value(), "0")
+        self.assertEqual(self.page.locator('[data-field="result"]').input_value(), "0")
         self.assertTrue(self.page.locator("#delete-set").is_disabled())
 
     def test_delete_recorded_set_only_after_confirmation(self):
@@ -1482,13 +1435,13 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.saved_data()["sets"], [self.data["sets"][1]])
 
     def test_unsaved_exercise_cycle_and_timer_block_deletion(self):
-        score = self.page.locator('[aria-label="Exercise 1 score"]')
-        score.fill("1")
+        score = self.page.locator('[aria-label="Exercise 1 result"]')
+        score.select_option("1")
         self.page.once("dialog", lambda dialog: dialog.dismiss())
         self.page.locator('[data-tab="setup"]').click()
         self.assertTrue(self.page.locator("#training").is_visible())
         self.assertEqual(score.input_value(), "1")
-        score.fill("")
+        score.select_option("")
         self.page.locator('[data-tab="setup"]').click()
         self.page.locator("#cycle-target").fill("20")
         self.page.locator("#delete-set").click()
@@ -1548,8 +1501,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator('[data-tab="motifs"]').click()
         rows = self.page.locator("#motif-analysis-rows tr").all_inner_texts()
         self.assertEqual(len(rows), 6)
-        self.assertTrue(any("Fork" in row and "0 / 2" in row and "0.0%" in row for row in rows))
-        self.assertTrue(any("Fork" in row and "1 / 2" in row and "50.0%" in row for row in rows))
+        self.assertEqual(sum("Fork" in row and "0.0%" in row for row in rows), 2)
         self.page.reload()
         self.page.wait_for_selector("#set-select option", state="attached")
         self.assertFalse(self.page.locator(".motif-picker").evaluate("(el) => el.open"))
@@ -1573,7 +1525,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.reload()
         self.page.locator('[aria-label="Open puzzle 1"]').click()
         self.page.locator("#puzzle-board button").first.wait_for()
-        self.page.locator("#puzzle-score").fill("1")
+        self.page.locator("#puzzle-result").select_option("1")
         self.page.locator("#puzzle-save-next").click()
         self.page.locator("#puzzle-title").get_by_text("Exercise 2", exact=True).wait_for()
         self.page.locator("#puzzle-close").click()
@@ -1584,7 +1536,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.saved_data()["sets"][0]["motifs"]["1"], ["Fork"])
         self.page.locator('[aria-label="Open puzzle 2"]').click()
         self.page.locator("#puzzle-board button").first.wait_for()
-        self.page.locator("#puzzle-score").fill("1")
+        self.page.locator("#puzzle-result").select_option("1")
         self.page.locator("#puzzle-save-next").click()
         self.page.get_by_text("Cycle complete.", exact=False).wait_for()
         exercise = next(item for item in self.saved_data()["sets"][0]["exercises"]
@@ -1592,19 +1544,19 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(exercise["score"], 1)
 
     def test_motif_autosave_failure_can_retry_without_saving_exercise_drafts(self):
-        self.page.locator('[aria-label="Exercise 1 score"]').fill("1")
+        self.page.locator('[aria-label="Exercise 1 result"]').select_option("1")
         self.page.locator(".motif-picker summary").click()
         self.page.route("**/api/data", lambda route: route.fulfill(status=500, json={"error": "Storage unavailable"}), times=1)
         self.page.locator('.motif-options input[value="Fork"]').check()
         self.page.get_by_text("Could not save motifs: Storage unavailable", exact=True).wait_for()
         self.assertTrue(self.page.locator('.motif-options input[value="Fork"]').is_checked())
         self.assertEqual(self.saved_data(), self.data)
-        self.assertEqual(self.page.locator('[aria-label="Exercise 1 score"]').input_value(), "1")
+        self.assertEqual(self.page.locator('[aria-label="Exercise 1 result"]').input_value(), "1")
         self.page.locator(".retry-motifs").click()
         self.page.get_by_text("Motifs saved.", exact=True).wait_for()
         self.assertEqual(self.saved_data()["sets"][0]["motifs"]["1"], ["Fork"])
         self.assertIsNone(self.saved_data()["sets"][0]["exercises"][0]["score"])
-        self.assertEqual(self.page.locator('[aria-label="Exercise 1 score"]').input_value(), "1")
+        self.assertEqual(self.page.locator('[aria-label="Exercise 1 result"]').input_value(), "1")
         self.page.locator(".custom-motif").fill("Back rank")
         self.page.locator(".add-motif").click()
         self.page.wait_for_function("document.querySelector('.motif-save-status').textContent === 'Motifs saved.'")
@@ -1666,13 +1618,13 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator("#motif-search").fill("")
         self.page.locator("#motif-cycle").select_option("all")
         self.page.locator("#motif-sort").select_option("score-low")
-        self.assertIn("Pin", rows.first.inner_text())
-        self.assertIn("missing maximum", rows.last.inner_text())
-        self.assertEqual(rows.last.locator("progress").count(), 0)
+        self.assertIn("Fork", rows.first.inner_text())
+        self.assertIn("0.0%", rows.first.inner_text())
+        self.assertIn("Sacrifice", rows.last.inner_text())
         self.page.locator("#motif-sort").select_option("score-high")
         self.assertIn("Fork", rows.first.inner_text())
         self.assertIn("100.0%", rows.first.inner_text())
-        self.assertIn("missing maximum", rows.last.inner_text())
+        self.assertIn("Pin", rows.last.inner_text())
         self.page.locator("#motif-sort").select_option("attempts")
         self.assertIn("Pin", rows.first.inner_text())
         self.assertIn("2", rows.first.locator("td").nth(2).inner_text())
@@ -2826,7 +2778,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.page.locator('[data-field="whyPlayed"]').input_value(), "Keep this draft")
 
     def test_tactics_navigation_protects_woodpecker_changes(self):
-        self.page.locator('[aria-label="Exercise 1 score"]').fill("1")
+        self.page.locator('[aria-label="Exercise 1 result"]').select_option("1")
         self.page.once("dialog", lambda dialog: dialog.dismiss())
         self.page.locator("#tactics-custom").click()
         self.assertTrue(self.page.locator("#woodpecker-content").is_visible())
@@ -2875,7 +2827,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertNotIn("Analysis options", panel.inner_text())
         self.assertEqual(self.page.locator("[data-assess-game]").inner_text(), "Reanalyse all moves")
         self.page.get_by_label("About game analysis").click()
-        self.assertIn("keeps your existing study positions, notes and links", self.page.locator(".analysis-info p").inner_text())
+        self.assertIn("keeps your existing study positions, notes and links", self.page.locator(".game-replay-panel .analysis-info p").inner_text())
         self.page.get_by_label("About game analysis").click()
         for width in (390, 320):
             self.page.set_viewport_size({"width": width, "height": 844})
@@ -4027,7 +3979,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.wait_for_selector("#set-select option", state="attached")
         self.page.select_option("#cycle-select", "1")
         self.page.locator('[data-tab="motifs"]').click()
-        self.assertIn("1 missing maximum", self.page.locator("#motif-analysis-rows").inner_text())
+        self.assertIn("100.0%", self.page.locator("#motif-analysis-rows").inner_text())
         self.page.locator('[data-tab="training"]').click()
         self.page.locator(".motif-picker summary").click()
         self.page.locator('.motif-options input[value="Fork"]').uncheck()
@@ -4073,7 +4025,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(button.inner_text(), "Start")
         self.assertFalse(seconds.evaluate("(input) => input.readOnly"))
         self.assertTrue(self.page.locator("#puzzle-limit").is_enabled())
-        self.assertEqual(self.page.locator('[data-field="score"]').input_value(), "")
+        self.assertEqual(self.page.locator('[data-field="result"]').input_value(), "")
         self.assertEqual(self.saved_data(), self.data)
         self.page.locator("#save-exercises").click()
         self.page.wait_for_function("document.querySelector('#notice').textContent === 'Exercises saved locally.'")
@@ -4322,11 +4274,11 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertIn("Group 3 of 3 · #416–416", group.locator('option[value="2"]').inner_text())
         group.select_option("2")
         self.assertEqual(self.page.locator("#exercise-rows tr").first.get_attribute("data-position"), "416")
-        self.page.locator('[aria-label="Exercise 416 score"]').fill("1")
+        self.page.locator('[aria-label="Exercise 416 result"]').select_option("1")
         self.page.once("dialog", lambda dialog: dialog.dismiss())
         group.select_option("0")
         self.assertEqual(group.input_value(), "2")
-        self.assertEqual(self.page.locator('[aria-label="Exercise 416 score"]').input_value(), "1")
+        self.assertEqual(self.page.locator('[aria-label="Exercise 416 result"]').input_value(), "1")
         self.page.once("dialog", lambda dialog: dialog.accept())
         group.select_option("0")
         self.assertEqual(self.page.locator("#exercise-rows tr").first.get_attribute("data-position"), "400")

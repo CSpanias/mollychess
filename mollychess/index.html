@@ -133,7 +133,7 @@
             <div class="puzzle-side">
               <div class="puzzle-clock"><button type="button" id="puzzle-timer" class="button primary">Start</button>
                 <span id="puzzle-remaining" role="timer"></span></div>
-              <p class="hint puzzle-solve-hint">The timer stops when you make a move. Check your book, then enter your score in the exercise log.</p>
+              <p class="hint puzzle-solve-hint">The timer stops when you make a move. Check your book, then record your result.</p>
               <p id="puzzle-status" role="status"></p>
               <div id="puzzle-import" hidden>
                 <section id="puzzle-import-details">
@@ -151,23 +151,20 @@
                 <p id="puzzle-session-progress" class="subtle"></p>
                 <p id="puzzle-score-feedback" class="subtle" role="status"></p>
                 <div class="explorer-controls">
-                  <label>Score<input id="puzzle-score" type="number" min="0" step="1"></label>
-                  <label>Maximum<input id="puzzle-maximum" type="number" min="1" step="1"></label>
+                  <label>Result<select id="puzzle-result"><option value="">–</option><option value="1">Solved</option><option value="0">Not solved</option></select></label>
                   <button type="button" class="button secondary" id="puzzle-reveal">Check Solution</button>
                   <button type="button" class="button primary" id="puzzle-save-next">Save and next</button>
                 </div>
-                <p class="hint">Only entered lines can be checked. Adjust the score if you found additional branches or a valid alternative.</p>
+                <p class="hint">Solved means you saw the first move, the point behind it and the best defence.</p>
                 <pre id="puzzle-solution-reveal" hidden></pre>
               </section>
               <section id="puzzle-solutions">
                 <h4>Manage saved solution lines</h4>
                 <form id="puzzle-solutions-form" class="stack">
-                  <label>Solution lines (optional)<textarea id="puzzle-lines" rows="4" maxlength="30000" placeholder="One line per row, for example: 1. e4 e5 2. Nf3!"></textarea></label>
-                  <label>Number of checkmarks in the exercise<input id="puzzle-checkmarks" type="number" min="0" max="99" step="1" required></label>
-                  <p class="hint">The maximum is one point for the first move plus one per checkmark. Optionally enter variations in chess notation, one per row, with ! after each checkmarked move. Enter the total checkmarks once, even if a move appears in several lines.</p>
+                  <label>Solution lines (optional)<textarea id="puzzle-lines" rows="4" maxlength="30000" placeholder="One line per row, for example: 1. e4 e5 2. Nf3"></textarea></label>
                   <button type="submit" class="button secondary">Save solution</button>
                 </form>
-                <button type="button" class="button secondary" id="puzzle-remove-solutions">Remove solution and checkmarks</button>
+                <button type="button" class="button secondary" id="puzzle-remove-solutions">Remove solution</button>
               </section>
               <div id="puzzle-analysis" hidden>
                 <p id="puzzle-analysis-status" role="status"></p>
@@ -184,19 +181,19 @@
               <p id="puzzle-history"></p></div>
           </div>
         </section>
-        <div class="table-wrap"><table><thead><tr><th>Exercise</th><th>Position</th><th>Planned / actual date</th><th>Solve seconds</th><th>Score</th><th>Maximum</th><th>Motif</th><th>Timer</th></tr></thead><tbody id="exercise-rows"></tbody></table></div>
+        <div class="table-wrap"><table><thead><tr><th>Exercise</th><th>Position</th><th>Planned / actual date</th><th>Solve seconds</th><th>Result</th><th>Motif</th><th>Timer</th></tr></thead><tbody id="exercise-rows"></tbody></table></div>
         <div class="exercise-footer"><button id="save-exercises" class="button primary">Save exercises</button></div>
       </section>
     </section>
     <section id="motifs" class="page" hidden>
       <section class="card" id="motif-analysis">
-        <p class="hint">Scored attempts in the selected set, grouped by motif and cycle. Each selected motif receives the puzzle's full score. Percentages are hidden when a maximum is missing. Small samples and repeated puzzles do not establish a general weakness.</p>
+        <p class="hint">Scored attempts in the selected set, grouped by motif and cycle. Each selected motif counts the puzzle once. Small samples and repeated puzzles do not establish a general weakness.</p>
         <div class="motif-filters">
           <label>Search motifs<input id="motif-search" type="search" placeholder="Search motifs"></label>
           <label>Cycle<select id="motif-cycle"><option value="all">All cycles</option><option value="1">Cycle 1</option><option value="2">Cycle 2</option><option value="3">Cycle 3</option><option value="4">Cycle 4</option><option value="5">Cycle 5</option><option value="6">Cycle 6</option><option value="7">Cycle 7</option></select></label>
-          <label>Sort by<select id="motif-sort"><option value="name">Motif name</option><option value="score-low">Lowest score</option><option value="score-high">Highest score</option><option value="attempts">Most attempts</option></select></label>
+          <label>Sort by<select id="motif-sort"><option value="name">Motif name</option><option value="score-low">Lowest solved rate</option><option value="score-high">Highest solved rate</option><option value="attempts">Most attempts</option></select></label>
         </div>
-        <div class="table-wrap"><table><thead><tr><th>Motif</th><th>Cycle</th><th>Scored attempts</th><th>Points</th><th>Score</th></tr></thead><tbody id="motif-analysis-rows"></tbody></table></div>
+        <div class="table-wrap"><table><thead><tr><th>Motif</th><th>Cycle</th><th>Scored attempts</th><th>Solved</th><th>Solved rate</th></tr></thead><tbody id="motif-analysis-rows"></tbody></table></div>
       </section>
     </section>
 

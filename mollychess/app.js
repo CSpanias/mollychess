@@ -1759,11 +1759,10 @@ function renderMotifAnalysis() {
     if (item.score === null) continue;
     for (const motif of motifsFor(set, item.position)) {
       const key = `${item.cycle}\0${motif.toLowerCase()}`;
-      if (!rows.has(key)) rows.set(key, {motif, cycle: item.cycle, attempts: 0, points: 0, maximum: 0, missing: 0});
+      if (!rows.has(key)) rows.set(key, {motif, cycle: item.cycle, attempts: 0, solved: 0});
       const row = rows.get(key);
       row.attempts++;
-      row.points += item.score;
-      if (item.maximum === null) row.missing++; else row.maximum += item.maximum;
+      if (isSolved(item)) row.solved++;
     }
   }
   const search = $("#motif-search").value.trim().toLowerCase(), cycle = $("#motif-cycle").value;
@@ -1773,19 +1772,15 @@ function renderMotifAnalysis() {
   visible.sort((a, b) => {
     if (sort === "attempts" && a.attempts !== b.attempts) return b.attempts - a.attempts;
     if (sort === "score-low" || sort === "score-high") {
-      if (!!a.missing !== !!b.missing) return a.missing ? 1 : -1;
-      if (!a.missing) {
-        const difference = a.points / a.maximum - b.points / b.maximum;
-        if (difference) return sort === "score-low" ? difference : -difference;
-      }
+      const difference = a.solved / a.attempts - b.solved / b.attempts;
+      if (difference) return sort === "score-low" ? difference : -difference;
     }
     return a.motif.localeCompare(b.motif) || a.cycle - b.cycle;
   });
   $("#motif-analysis-rows").innerHTML = visible.map((row) => {
-    const percentage = row.missing ? null : 100 * row.points / row.maximum;
-    const score = percentage === null ? `— (${row.missing} missing maximum)` :
-      `<div class="motif-score"><progress max="100" value="${percentage}" aria-label="${escapeHTML(row.motif)} cycle ${row.cycle} score"></progress><span>${percentage.toFixed(1)}%</span></div>`;
-    return `<tr><td>${escapeHTML(row.motif)}</td><td>${row.cycle}</td><td>${row.attempts}</td><td>${row.missing ? "—" : `${row.points} / ${row.maximum}`}</td><td>${score}</td></tr>`;
+    const percentage = 100 * row.solved / row.attempts;
+    const rate = `<div class="motif-score"><progress max="100" value="${percentage}" aria-label="${escapeHTML(row.motif)} cycle ${row.cycle} solved rate"></progress><span>${percentage.toFixed(1)}%</span></div>`;
+    return `<tr><td>${escapeHTML(row.motif)}</td><td>${row.cycle}</td><td>${row.attempts}</td><td>${row.solved}</td><td>${rate}</td></tr>`;
   }).join("") || `<tr><td colspan="5" class="muted">${rows.size ? "No motifs match these filters." : "No scored exercises with motifs yet."}</td></tr>`;
 }
 function elapsedDays(c) {
@@ -1806,13 +1801,23 @@ function plannedFinish(cycle) {
 function stat(label, value, detail, compact = false) {
   return `<div class="stat"${compact ? ` title="${escapeHTML(detail)}"` : ""}><span>${escapeHTML(label)}</span><strong>${escapeHTML(value)}</strong><small>${escapeHTML(detail)}</small></div>`;
 }
+// Older results were scored in points; only full marks count as solved, and the stored points are kept.
+function isSolved(item) {
+  return item.score > 0 && (item.maximum === null || item.score >= item.maximum);
+}
+function resultValue(item) {
+  return item.score === null ? "" : isSolved(item) ? "1" : "0";
+}
+function setResult(item, value) {
+  if (value === resultValue(item)) return;
+  item.score = value === "" ? null : Number(value);
+  item.maximum = value === "" ? null : 1;
+}
 function trainingStats(items) {
   const scored = items.filter((e) => e.score !== null);
   const timed = items.filter((e) => e.seconds !== null);
-  const points = scored.reduce((sum, e) => sum + e.score, 0);
-  const missing = scored.filter((e) => e.maximum === null).length;
-  const maximum = scored.reduce((sum, e) => sum + (e.maximum || 0), 0);
-  return {scored, timed, points, missing, maximum, seconds: timed.reduce((s, e) => s + e.seconds, 0)};
+  const solved = scored.filter(isSolved).length;
+  return {scored, timed, solved, seconds: timed.reduce((s, e) => s + e.seconds, 0)};
 }
 function renderTraining() {
   closePuzzle();
@@ -1826,12 +1831,11 @@ function renderTraining() {
   const cycle = chosenCycle();
   const items = exercisesFor(cycleNo);
   const stats = trainingStats(items);
-  const percentage = !stats.missing && stats.maximum ? `${(100 * stats.points / stats.maximum).toFixed(1)}%` : "—";
+  const percentage = stats.scored.length ? `${(100 * stats.solved / stats.scored.length).toFixed(1)}%` : "—";
   $("#cycle-stats").innerHTML =
     stat("Completed", `${stats.scored.length} / ${items.length}`, `Cycle ${cycleNo}: scored exercises`, true) +
     stat("Time", `${(stats.seconds / 60).toFixed(1)} min`, `${stats.timed.length} timed exercises`, true) +
-    stat("Score", stats.missing ? `${percentage} (${stats.missing} missing)` : percentage,
-      stats.missing ? `${stats.missing} missing maximum` : `${stats.points} / ${stats.maximum} points`, true) +
+    stat("Solved", percentage, `${stats.solved} / ${stats.scored.length} solved`, true) +
     stat("Finish", displayDate(plannedFinish(cycle)), cycle.finish ? `Finished ${cycle.finish}` : "not yet completed", true);
   $("#cycle-status").textContent = cycle.finish ? "Completed" : cycle.start ? "In progress / planned" : "Not scheduled";
   $("#cycle-start").value = cycle.start;
@@ -1841,6 +1845,10 @@ function renderTraining() {
   $("#planned-finish").textContent = displayDate(plannedFinish(cycle));
   renderExercises(items);
   renderMotifAnalysis();
+}
+function resultOptions(selected) {
+  return [["", "–"], ["1", "Solved"], ["0", "Not solved"]].map(([value, label]) =>
+    `<option value="${value}"${value === selected ? " selected" : ""}>${label}</option>`).join("");
 }
 function renderExercises(items) {
   const groups = Math.ceil(items.length / GROUP_SIZE);
@@ -1866,8 +1874,7 @@ function renderExercises(items) {
     <td><div class="position-actions"><button type="button" class="button secondary open-puzzle" aria-label="${action} puzzle ${e.position}">${action}</button><button type="button" class="button secondary edit-puzzle" aria-label="Edit position for exercise ${e.position}"${hasPosition ? "" : " hidden"}>Edit</button></div></td>
     <td><input data-field="date" type="date" aria-label="Exercise ${e.position} date" value="${escapeHTML(e.date)}"></td>
     <td><input data-field="seconds" type="number" min="0" step="1" aria-label="Exercise ${e.position} solve seconds" value="${escapeHTML(e.seconds ?? "")}"></td>
-    <td><input data-field="score" type="number" min="0" step="1" aria-label="Exercise ${e.position} score" value="${escapeHTML(e.score ?? "")}"></td>
-    <td><input data-field="maximum" type="number" min="1" step="1" aria-label="Exercise ${e.position} maximum" value="${escapeHTML(e.maximum ?? "")}"></td>
+    <td><select data-field="result" aria-label="Exercise ${e.position} result">${resultOptions(resultValue(e))}</select></td>
     <td><details class="motif-picker"><summary><span class="motif-show">Show</span><span class="motif-hide">Hide</span><span class="sr-only"> motifs for exercise ${e.position}</span></summary><div class="motif-options">${options.map((motif) => `<label><input type="checkbox" value="${escapeHTML(motif)}"${selected.some((value) => value.toLowerCase() === motif.toLowerCase()) ? " checked" : ""}>${escapeHTML(motif)}</label>`).join("")}</div><label>Custom motif<input class="custom-motif" maxlength="100" aria-label="Custom motif for exercise ${e.position}"></label><button class="button secondary add-motif" type="button">Add motif</button><p class="motif-save-status" role="status"></p><button class="button secondary retry-motifs" type="button" hidden>Retry saving motifs</button></details></td><td><button class="button secondary timer-button" type="button" aria-label="Start timer for exercise ${e.position}">Start</button><span class="timer-remaining" role="timer" aria-label="Exercise ${e.position} time remaining"></span></td></tr>`;
   }).join("");
 }
@@ -1927,7 +1934,7 @@ function stopPuzzleTimer(expired = false) {
   button.setAttribute("aria-label", `Start timer for exercise ${button.closest("tr").dataset.position}`);
   if (expired) {
     display.textContent = "0:00 - Time up";
-    notify(`Time is up for exercise ${button.closest("tr").dataset.position}. Check the solution, enter your score, and save exercises.`);
+    notify(`Time is up for exercise ${button.closest("tr").dataset.position}. Check the solution, choose your result, and save exercises.`);
   } else {
     display.textContent = "";
     $("#puzzle-notice").hidden = true;
@@ -1939,18 +1946,18 @@ function stopPuzzleTimer(expired = false) {
 }
 function dirtyPuzzleInput() { return !!puzzle && !!$("#puzzle-text").value.trim(); }
 function dirtySolutionInput() {
-  return !!puzzle && JSON.stringify([$("#puzzle-lines").value, $("#puzzle-checkmarks").value]) !== puzzle.solutionDraft;
+  return !!puzzle && $("#puzzle-lines").value !== puzzle.solutionDraft;
 }
 function dirtyPuzzleScore() {
-  return !!puzzle && JSON.stringify([$("#puzzle-score").value, $("#puzzle-maximum").value]) !== puzzle.scoreDraft;
+  return !!puzzle && $("#puzzle-result").value !== puzzle.scoreDraft;
 }
 function dirtyExerciseRow(row) {
     const item = selectedSet().exercises.find((e) => e.cycle === cycleNo && e.position === Number(row.dataset.position));
     return !!row.querySelector(".custom-motif").value.trim() ||
       !sameMotifs(selectedMotifs(row), motifsFor(selectedSet(), item.position)) ||
-      [...row.querySelectorAll("input[data-field]")].some((input) => {
-      const old = item[input.dataset.field];
-      return input.value !== String(old ?? "");
+      [...row.querySelectorAll("[data-field]")].some((input) => {
+      const field = input.dataset.field;
+      return input.value !== (field === "result" ? resultValue(item) : String(item[field] ?? ""));
     });
 }
 function dirtyExerciseRows() {
@@ -2016,17 +2023,14 @@ function updatePuzzleScore() {
   const moves = puzzle.history.slice(1).map((item) => item.uci);
   if (!solution?.lines.length || !moves.length) return;
   const matches = solution.lines.filter((line) => line[0].uci === moves[0]);
-  let score = matches.length ? 1 : 0;
-  let matched = matches;
-  for (let i = 1; i < moves.length && matched.length; i++) {
-    matched = matched.filter((line) => line[i]?.uci === moves[i]);
-    if (matched.some((line) => line[i].marked)) score++;
-  }
-  score = Math.min(score, 1 + solution.checkmarks);
-  $("#puzzle-score").value = String(score);
-  $("#puzzle-score-feedback").textContent = matches.length
-    ? `Suggested score: ${score}. Only moves on a matching saved line are counted.`
-    : "The first move is not in your saved lines. Adjust the score if it is another valid answer.";
+  const complete = matches.some((line) => line.every((move, i) => move.uci === moves[i]));
+  const onLine = matches.some((line) => moves.every((move, i) => line[i]?.uci === move));
+  $("#puzzle-result").value = !matches.length ? "0" : complete ? "1" : puzzle.scoreDraft;
+  $("#puzzle-score-feedback").textContent = !matches.length
+    ? "The first move is not in your saved lines. Change the result if yours also wins."
+    : complete ? "You followed a saved line to the end."
+    : onLine ? "Your moves match a saved line so far."
+    : "This differs from your saved lines. Choose the result yourself.";
 }
 function hidePuzzleAnalysis() {
   if (!puzzle) return;
@@ -2151,11 +2155,9 @@ function openPuzzle(number, editing = false) {
   const row = $(`#exercise-rows tr[data-position="${number}"]`);
   const solution = selectedSet().solutions?.[number];
   $("#puzzle-lines").value = solution?.text ?? "";
-  $("#puzzle-checkmarks").value = solution?.checkmarks ?? "";
-  puzzle.solutionDraft = JSON.stringify([$("#puzzle-lines").value, $("#puzzle-checkmarks").value]);
-  $("#puzzle-score").value = row.querySelector('[data-field="score"]').value;
-  $("#puzzle-maximum").value = row.querySelector('[data-field="maximum"]').value || (solution ? String(1 + solution.checkmarks) : "");
-  puzzle.scoreDraft = JSON.stringify([$("#puzzle-score").value, $("#puzzle-maximum").value]);
+  puzzle.solutionDraft = $("#puzzle-lines").value;
+  $("#puzzle-result").value = row.querySelector('[data-field="result"]').value;
+  puzzle.scoreDraft = $("#puzzle-result").value;
   $("#puzzle-score-feedback").textContent = "";
   $("#puzzle-solution-reveal").textContent = "";
   $("#puzzle-solution-reveal").hidden = true;
@@ -3679,15 +3681,6 @@ function registerEvents() {
     }
     openPuzzle(number, editing);
   });
-  $("#exercise-rows").addEventListener("input", (event) => {
-    const input = event.target, row = input.closest("tr");
-    if (!row) return;
-    const maximum = row.querySelector('[data-field="maximum"]');
-    if (input === maximum) maximum.dataset.userEdited = "true";
-    if (input.dataset.field !== "score" || !input.value || maximum.value || maximum.dataset.userEdited) return;
-    const solution = selectedSet().solutions?.[row.dataset.position];
-    if (solution) maximum.value = String(1 + solution.checkmarks);
-  });
   function dismissPuzzle() {
     if (analysing) return;
     if (timer) { notify("Stop the exercise timer before closing the puzzle.", true); return; }
@@ -3708,24 +3701,19 @@ function registerEvents() {
     if (!puzzle || analysing || timer) { notify("Stop the timer before editing solutions.", true); return; }
     const current = puzzle, button = event.submitter;
     try {
-      const checkmarks = readNumber($("#puzzle-checkmarks"), 0);
-      if (checkmarks === null || checkmarks > 99) throw new Error("Enter a checkmark count from 0 to 99.");
       const text = $("#puzzle-lines").value.trim();
       analysing = true; setBusy(button, true, "Saving…");
       let lines = [];
       if (text) {
-        const response = await request("/api/study-lines", {fen: current.history[0].fen, text});
+        const response = await request("/api/study-lines", {fen: current.history[0].fen, text, allowFirstMark: true});
         ({lines} = await response.json());
       }
-      if (lines.some((line) => line.filter((move) => move.marked).length > checkmarks)) {
-        throw new Error("A line has more marked moves than the exercise's checkmark count.");
-      }
       const next = clone(state);
+      const checkmarks = selectedSet().solutions?.[current.number]?.checkmarks ?? 0;
       (selectedSet(next).solutions ||= {})[current.number] = {fen: current.history[0].fen, text, checkmarks, lines};
       await persist(next);
       $("#puzzle-lines").value = text;
-      $("#puzzle-checkmarks").value = String(checkmarks);
-      current.solutionDraft = JSON.stringify([text, String(checkmarks)]);
+      current.solutionDraft = text;
       renderPuzzle();
       notify("Solution saved for all cycles.");
     } catch (error) { notify(error.message, true); }
@@ -3733,16 +3721,16 @@ function registerEvents() {
   });
   $("#puzzle-remove-solutions").addEventListener("click", async (event) => {
     if (!puzzle || analysing || timer) return;
-    if (!window.confirm("Remove saved solution lines and checkmarks from all cycles? Scores will be kept.")) return;
+    if (!window.confirm("Remove saved solution lines from all cycles? Results will be kept.")) return;
     const button = event.currentTarget;
     try {
       analysing = true; setBusy(button, true, "Removing…");
       const next = clone(state);
       delete selectedSet(next).solutions[puzzle.number];
       await persist(next);
-      $("#puzzle-lines").value = ""; $("#puzzle-checkmarks").value = "";
-      puzzle.solutionDraft = JSON.stringify(["", ""]);
-      renderPuzzle(); notify("Solution and checkmarks removed.");
+      $("#puzzle-lines").value = "";
+      puzzle.solutionDraft = "";
+      renderPuzzle(); notify("Solution removed.");
     } catch (error) { notify(error.message, true); }
     finally { analysing = false; setBusy(button, false); }
   });
@@ -3769,24 +3757,23 @@ function registerEvents() {
         const numbers = otherEdits.map((row) => row.dataset.position).join(", ");
         throw new Error(`Save edits for exercise${otherEdits.length === 1 ? "" : "s"} ${numbers} in the log before continuing.`);
       }
-      const score = readNumber($("#puzzle-score"), 0), maximum = readNumber($("#puzzle-maximum"), 1);
-      if (score === null) throw new Error("Enter a score before saving.");
-      if (maximum !== null && score > maximum) throw new Error("Score cannot exceed maximum.");
+      const result = $("#puzzle-result").value;
+      if (!result) throw new Error("Choose Solved or Not solved before saving.");
       const row = $(`#exercise-rows tr[data-position="${current.number}"]`), next = clone(state);
       const set = selectedSet(next), item = set.exercises.find((e) => e.cycle === cycleNo && e.position === current.number);
       if (row.querySelector(".custom-motif").value.trim() ||
           !sameMotifs(selectedMotifs(row), motifsFor(selectedSet(), current.number)) ||
-          ["date", "score", "maximum"].some((field) =>
-            row.querySelector(`[data-field="${field}"]`).value !== String(item[field] ?? ""))) {
+          row.querySelector('[data-field="date"]').value !== item.date ||
+          row.querySelector('[data-field="result"]').value !== resultValue(item)) {
         throw new Error("Save edits in the exercise log before continuing.");
       }
       item.date = today(); item.seconds = readNumber(row.querySelector('[data-field="seconds"]'), 0);
-      item.score = score; item.maximum = maximum;
+      setResult(item, result);
       const cycle = set.cycles.find((c) => c.cycle === cycleNo);
       const warning = updateAutomaticFinish(set, cycle);
       analysing = true; setBusy(button, true, "Saving…");
       await persist(next);
-      current.scoreDraft = JSON.stringify([$("#puzzle-score").value, $("#puzzle-maximum").value]);
+      current.scoreDraft = result;
       closePuzzle();
       const remaining = exercisesFor(cycleNo);
       const nextIndex = remaining.findIndex((exercise) => exercise.score === null);
@@ -3883,8 +3870,8 @@ function registerEvents() {
       (selectedSet(next).puzzles ||= {})[current.number] = position.fen;
       await persist(next);
       if (positionChanged) {
-        $("#puzzle-lines").value = ""; $("#puzzle-checkmarks").value = "";
-        current.solutionDraft = JSON.stringify(["", ""]);
+        $("#puzzle-lines").value = "";
+        current.solutionDraft = "";
       }
       current.controller?.abort();
       current.position = position; current.color = position.turn === "Black" ? "black" : "white";
@@ -3922,8 +3909,8 @@ function registerEvents() {
       await persist(next);
       current.controller?.abort();
       current.position = null; current.selected = ""; current.history = [];
-      $("#puzzle-lines").value = ""; $("#puzzle-checkmarks").value = "";
-      current.solutionDraft = JSON.stringify(["", ""]);
+      $("#puzzle-lines").value = "";
+      current.solutionDraft = "";
       const openButton = $(`#exercise-rows tr[data-position="${current.number}"] .open-puzzle`);
       openButton.textContent = "Add";
       openButton.setAttribute("aria-label", `Add puzzle ${current.number}`);
@@ -4069,8 +4056,7 @@ function registerEvents() {
         const item = selectedSet(next).exercises.find((e) => e.cycle === cycleNo && e.position === Number(row.dataset.position));
         item.date = row.querySelector('[data-field="date"]').value;
         item.seconds = readNumber(row.querySelector('[data-field="seconds"]'), 0);
-        item.score = readNumber(row.querySelector('[data-field="score"]'), 0);
-        item.maximum = readNumber(row.querySelector('[data-field="maximum"]'), 1);
+        setResult(item, row.querySelector('[data-field="result"]').value);
         if (row.querySelector(".custom-motif").value.trim()) throw new Error(`Exercise ${item.position}: add or clear the custom motif before saving.`);
         const motifs = selectedMotifs(row);
         const set = selectedSet(next);
@@ -4079,7 +4065,6 @@ function registerEvents() {
           set.motifs[item.position] = motifs;
         }
         if (item.score !== null && !item.date) throw new Error(`Exercise ${item.position}: a scored exercise needs its actual date.`);
-        if (item.score !== null && item.maximum !== null && item.score > item.maximum) throw new Error(`Exercise ${item.position}: score cannot exceed maximum.`);
       }
       const set = selectedSet(next), cycle = set.cycles.find((c) => c.cycle === cycleNo);
       const warning = updateAutomaticFinish(set, cycle);

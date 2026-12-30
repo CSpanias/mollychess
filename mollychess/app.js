@@ -447,7 +447,7 @@ function renderExplorerPosition() {
   panel.querySelector(".explorer-turn").textContent = position.result
     ? `Game over: ${position.result}` : `${position.turn} to move`;
   panel.querySelector(".explorer-history").textContent = explorer.history.length > 1
-    ? `Exploring: ${explorer.history.slice(1).map((item) => item.san).join(" ")}`
+    ? `Exploring: ${moveText(explorer.history[0].fen, explorer.history.slice(1))}`
     : "Starting position";
   panel.querySelector(".explorer-choice").textContent = explorer.choice ? `Following: ${explorer.choice}` : "";
   panel.querySelector('[data-explorer="back"]').disabled = explorer.history.length < 2;
@@ -1004,7 +1004,11 @@ async function loadReplayPosition(history = []) {
   $("#game-replay-variation-controls").hidden = !history.length;
   $("#game-replay-journal").hidden = !!history.length;
   $("#game-replay-journal-variation").hidden = !history.length;
-  $("#game-replay-variation").textContent = history.length ? `Trying: ${history.map((item) => item.san).join(" ")}` : "";
+  const showVariation = () => {
+    $("#game-replay-variation").textContent = history.length
+      ? `Trying: ${moveText(rootFen, history.filter((item) => item.san))}` : "";
+  };
+  showVariation();
   try {
     const response = await request("/api/explore-position", {fen: rootFen, moves: history.map((item) => item.uci)}, current.controller.signal);
     const position = await response.json();
@@ -1016,7 +1020,7 @@ async function loadReplayPosition(history = []) {
       if (!history.at(-1).san) history.at(-1).san = position.san;
       history.at(-1).fen = position.fen;
     }
-    $("#game-replay-variation").textContent = history.length ? `Trying: ${history.map((item) => item.san).join(" ")}` : "";
+    showVariation();
     board.innerHTML = explorerBoard(position, selectedReview().color, "", "");
     status.textContent = position.result ? `Game over: ${position.result}` : `${position.turn} to move. Select a piece to try a move.`;
     if (replayEngineEnabled) {
@@ -3280,10 +3284,11 @@ function registerEvents() {
       const position = gameVariation?.position || explorer?.position, review = selectedReview();
       if (!position || position.result || !review) { notify("Wait for a playable position before saving a puzzle.", true); return; }
       const game = `${review.white} vs ${review.black}`;
-      const location = gameVariation
-        ? `${$("#game-replay-current").textContent}${gameVariation.history.length ? ` · Trying ${gameVariation.history.map((move) => move.san).join(" ")}` : ""}`
-        : `Study position ${reviewPositionIndex + 1}${explorer.history.length > 1 ? ` · Exploring ${explorer.history.slice(1).map((move) => move.san).join(" ")}` : ""}`;
-      openCustomEditor({name: game.slice(0, 100), fen: position.fen, source: `${game} · ${location}`.slice(0, 500), text: ""});
+      // A tried line becomes the solution, so the puzzle starts where that line began.
+      const tried = gameVariation ? gameVariation.history : explorer.history.slice(1);
+      const fen = !tried.length ? position.fen : gameVariation ? gameVariation.rootFen : explorer.history[0].fen;
+      const location = gameVariation ? $("#game-replay-current").textContent : `Study position ${reviewPositionIndex + 1}`;
+      openCustomEditor({name: game.slice(0, 100), fen, source: `${game} · ${location}`.slice(0, 500), text: moveText(fen, tried)});
       return;
     }
     const addReplayLink = event.target.closest("[data-replay-link-add]");

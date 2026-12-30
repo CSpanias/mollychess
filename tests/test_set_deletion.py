@@ -2774,17 +2774,18 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.wait_for_function("document.querySelector('#game-replay-explore-status').textContent.includes('Black to move')")
         self.page.locator('#game-replay-board [data-square="c7"]').click()
         self.page.locator('#game-replay-board [data-square="c5"]').click()
-        self.page.get_by_text("Trying: c5", exact=True).wait_for()
+        self.page.get_by_text("Trying: 1... c5", exact=True).wait_for()
         self.page.locator("#snapshot-replay").click()
-        self.page.locator("#custom-puzzle-lines").fill("2. Nf3")
+        self.assertEqual(self.page.locator("#custom-puzzle-lines").input_value(), "1... c5")
+        self.page.locator("#custom-puzzle-lines").fill("1... c5 2. Nf3")
         self.page.once("dialog", lambda dialog: dialog.dismiss())
         self.page.locator("#custom-dialog-close").click()
         self.assertTrue(self.page.locator("#custom-puzzle-dialog").evaluate("(el) => el.open"))
         self.page.locator('#custom-puzzle-form button[type="submit"]').click()
         self.page.get_by_text("Custom puzzle saved.", exact=True).wait_for()
         self.assertEqual(self.saved_data()["customPuzzles"][0]["fen"],
-                         game_replay("1. e4 c5 1-0")["moves"][1]["fen"])
-        self.assertIn("Trying c5", self.saved_data()["customPuzzles"][0]["source"])
+                         game_replay("1. e4 c5 1-0")["moves"][0]["fen"])
+        self.assertNotIn("c5", self.saved_data()["customPuzzles"][0]["source"])
         self.open_study()
         self.page.locator('[data-field="whyPlayed"]').fill("Keep this draft")
         self.page.locator("#snapshot-study").click()
@@ -2893,7 +2894,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.wait_for_function("document.querySelector('#game-replay-explore-status').textContent.includes('Black to move')")
         self.page.locator('#game-replay-board [data-square="c7"]').click()
         self.page.locator('#game-replay-board [data-square="c5"]').click()
-        self.page.get_by_text("Trying: c5", exact=True).wait_for()
+        self.page.get_by_text("Trying: 1... c5", exact=True).wait_for()
         self.assertIn("black pawn", self.page.locator('#game-replay-board [data-square="c5"]').get_attribute("aria-label"))
         records = [{"index": 1, "depth": 16, "cp": 15, "mate": None, "line": "2. Nf3"},
                    {"complete": True, "depth": 16}]
@@ -3589,7 +3590,8 @@ class TrackerBrowserTests(unittest.TestCase):
 
         def expect_history(value):
             self.page.wait_for_function(
-                "(value) => document.querySelector('.explorer-history').textContent === value", arg=value)
+                r"(value) => document.querySelector('.explorer-history').textContent.replace(/\d+\.+ /g, '') === value",
+                arg=value)
 
         self.page.route("**/api/stream-position", stream)
         self.page.locator("#analysis-workspace-button").click()
@@ -3683,20 +3685,20 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.wait_for_function("document.querySelector('.explorer-status').textContent === 'Analysis complete'")
         self.page.locator('[data-line="1"] summary').click()
         self.page.get_by_role("button", name="Play through d5").click()
-        self.page.wait_for_function("document.querySelector('.explorer-history').textContent === 'Exploring: d4 d5'")
+        self.page.wait_for_function("document.querySelector('.explorer-history').textContent === 'Exploring: 1. d4 d5'")
         self.assertIn("black pawn", self.page.locator('[data-square="d5"]').get_attribute("aria-label"))
         self.page.locator('[data-explorer="next"]').click()
-        self.page.wait_for_function("document.querySelector('.explorer-history').textContent === 'Exploring: d4 d5 c4'")
+        self.page.wait_for_function("document.querySelector('.explorer-history').textContent === 'Exploring: 1. d4 d5 2. c4'")
         self.page.locator('[data-explorer="back"]').click()
-        self.page.wait_for_function("document.querySelector('.explorer-history').textContent === 'Exploring: d4 d5'")
+        self.page.wait_for_function("document.querySelector('.explorer-history').textContent === 'Exploring: 1. d4 d5'")
         self.page.locator('[data-explorer="back"]').click()
-        self.page.wait_for_function("document.querySelector('.explorer-history').textContent === 'Exploring: d4'")
+        self.page.wait_for_function("document.querySelector('.explorer-history').textContent === 'Exploring: 1. d4'")
         self.page.locator('[data-explorer="reset"]').click()
         self.page.wait_for_function("document.querySelector('.explorer-status').textContent === 'Analysis complete'")
         self.page.locator(".played-result summary").click()
         self.assertEqual(self.page.locator(".played-line").inner_text(), "1. e4 c5")
         self.page.get_by_role("button", name="Play through c5").click()
-        self.page.wait_for_function("document.querySelector('.explorer-history').textContent === 'Exploring: e4 c5'")
+        self.page.wait_for_function("document.querySelector('.explorer-history').textContent === 'Exploring: 1. e4 c5'")
         self.page.locator('[data-explorer="reset"]').click()
         self.page.wait_for_function("document.querySelector('.explorer-status').textContent === 'Analysis complete'")
         if not self.page.locator(".played-result details").evaluate("(details) => details.open"):
@@ -3708,12 +3710,12 @@ class TrackerBrowserTests(unittest.TestCase):
         if not self.page.locator('[data-line="1"] details').evaluate("(details) => details.open"):
             self.page.locator('[data-line="1"] summary').click()
         self.page.get_by_role("button", name="Play through Nf3").click()
-        self.page.wait_for_function("document.querySelector('.explorer-history').textContent === 'Exploring: e4 c5 Nf3'")
+        self.page.wait_for_function("document.querySelector('.explorer-history').textContent === 'Exploring: 1. e4 c5 2. Nf3'")
         self.assertIn("white knight", self.page.locator('[data-square="f3"]').get_attribute("aria-label"))
         self.page.locator('[data-explorer="back"]').click()
-        self.page.wait_for_function("document.querySelector('.explorer-history').textContent === 'Exploring: e4 c5'")
+        self.page.wait_for_function("document.querySelector('.explorer-history').textContent === 'Exploring: 1. e4 c5'")
         self.page.locator('[data-explorer="game"]').click()
-        self.page.wait_for_function("document.querySelector('.explorer-history').textContent === 'Exploring: e4'")
+        self.page.wait_for_function("document.querySelector('.explorer-history').textContent === 'Exploring: 1. e4'")
         self.page.locator('[data-explorer="next"]').click()
         self.page.wait_for_function("document.querySelector('.explorer-history').textContent.includes('e5')")
 

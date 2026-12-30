@@ -818,6 +818,19 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.get_by_text("Position saved. Check the board and side to move.").wait_for()
         self.assertFalse(self.page.locator("#tracker-workspace").evaluate("(tracker) => tracker.inert"))
 
+    def test_puzzle_moves_take_their_number_from_the_saved_solution(self):
+        self.data["sets"][0]["puzzles"] = {"1": chess.STARTING_FEN}
+        self.data["sets"][0]["solutions"] = {"1": {
+            "fen": chess.STARTING_FEN, "text": "23. e4", "checkmarks": 0,
+            "lines": [[{"uci": "e2e4", "san": "e4", "marked": False}]],
+        }}
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.locator(".open-puzzle").click()
+        self.page.locator('#puzzle-board [data-square="e2"]').click()
+        self.page.locator('#puzzle-board [data-square="e4"]').click()
+        self.page.get_by_text("Moves: 23. e4", exact=True).wait_for()
+
     def test_puzzle_turn_is_only_shown_at_start(self):
         fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 17"
         self.page.locator(".open-puzzle").click()

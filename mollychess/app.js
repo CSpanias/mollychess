@@ -1606,7 +1606,7 @@ function renderCustomPractice() {
   $("#custom-practice-board").innerHTML = explorerBoard(position, current.color, current.selected, "");
   $("#custom-practice-turn").textContent = position.result ? `Game over: ${position.result}` : `${position.turn} to move`;
   $("#custom-practice-history").textContent = current.history.length > 1
-    ? `Moves: ${current.history.slice(1).map((move) => move.san).join(" ")}` : "";
+    ? `Moves: ${moveText(numberedFen(current.item.fen, current.item.text), current.history.slice(1))}` : "";
   $('[data-custom-action="back"]').disabled = current.history.length < 2;
   $('[data-custom-action="reset"]').disabled = current.history.length < 2;
 }
@@ -1973,6 +1973,19 @@ function closePuzzle() {
   $("#puzzle-text").value = "";
   $("#puzzle-notice").hidden = true;
 }
+// Set-up positions often carry a placeholder move number of 1, so prefer the one written in the solution.
+function numberedFen(fen, solutionText) {
+  const number = solutionText?.match(/^\s*([1-9]\d{0,2})\s*\./)?.[1];
+  return number ? [...fen.split(" ").slice(0, 5), number].join(" ") : fen;
+}
+function moveText(fen, moves) {
+  const [, turn, , , , fullmove] = fen.split(" ");
+  const startingPly = (Number(fullmove || 1) - 1) * 2 + (turn === "b" ? 1 : 0);
+  return moves.map((move, index) => {
+    const ply = startingPly + index, number = Math.floor(ply / 2) + 1;
+    return `${ply % 2 === 0 ? `${number}. ` : index === 0 ? `${number}... ` : ""}${move.san}`;
+  }).join(" ");
+}
 function renderPuzzle() {
   if (!puzzle) return;
   const position = puzzle.position;
@@ -1980,13 +1993,9 @@ function renderPuzzle() {
   $("#puzzle-board").innerHTML = position ? explorerBoard(position, puzzle.color, puzzle.selected, "") : "";
   $("#puzzle-turn").textContent = position ? (position.result ? `Game over: ${position.result}` : `${position.turn} to move`) : "No position saved.";
   $("#puzzle-turn").hidden = puzzle.history.length > 1 && !position?.result;
-  const [, startingTurn, , , , fullmove] = puzzle.history[0]?.fen.split(" ") || [];
-  const startingPly = (Number(fullmove) - 1) * 2 + (startingTurn === "b" ? 1 : 0);
   $("#puzzle-history").textContent = puzzle.history.length > 1
-    ? `Moves: ${puzzle.history.slice(1).map((item, index) => {
-      const ply = startingPly + index, number = Math.floor(ply / 2) + 1;
-      return `${ply % 2 === 0 ? `${number}. ` : index === 0 ? `${number}... ` : ""}${item.san}`;
-    }).join(" ")}` : "";
+    ? `Moves: ${moveText(numberedFen(puzzle.history[0].fen, selectedSet().solutions?.[puzzle.number]?.text),
+      puzzle.history.slice(1))}` : "";
   $("#puzzle-panel").querySelector('[data-puzzle-action="back"]').disabled = !position || puzzle.history.length < 2;
   $("#puzzle-panel").querySelector('[data-puzzle-action="reset"]').disabled = !position || puzzle.history.length < 2;
   $("#puzzle-panel").querySelector('[data-puzzle-action="flip"]').disabled = !position;
@@ -2039,7 +2048,8 @@ async function analysePuzzlePosition() {
   if (current.position.result) { status.textContent = "This position has ended."; return; }
   status.textContent = "Stockfish is analysing…";
   const depth = state.analysisSettings?.explorerDepth ?? DEFAULT_EXPLORER_DEPTH;
-  const payload = {fen: current.history[0].fen, moves: current.history.slice(1).map((item) => item.uci), depth};
+  const payload = {fen: numberedFen(current.history[0].fen, selectedSet().solutions?.[current.number]?.text),
+    moves: current.history.slice(1).map((item) => item.uci), depth};
   let completed = false, top = false, analysedDepth = 0;
   try {
     await readEngineStream(payload, controller.signal, (info) => {

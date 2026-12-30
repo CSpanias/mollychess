@@ -760,7 +760,6 @@ function renderJournal() {
       <span class="journal-card-preview">${escapeHTML(item.notes)}</span><span class="journal-card-open">Read note <span aria-hidden="true">→</span></span></button>`
   ).join("") : '<p class="journal-empty">Your notebook is empty. Add a note to start collecting your ideas.</p>';
   for (const field of JOURNAL_FIELDS) $(`#journal-${field}`).value = note?.[field] ?? "";
-  $("#journal-source-details").open = false;
   $("#journal-reading-title").textContent = note?.title ?? "";
   void renderMarkdown($("#journal-reading-notes"), journalView === "read" ? note?.notes ?? "" : "");
   $("#journal-reading-cue").hidden = !note?.cue;

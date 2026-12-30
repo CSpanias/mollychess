@@ -1839,7 +1839,6 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertIn("Your notebook is empty", self.page.locator("#journal-list").inner_text())
         self.page.locator("#journal-new").click()
         self.page.locator("#journal-title").fill("Bishops <and> knights")
-        self.page.locator("#journal-source-details summary").click()
         self.page.locator("#journal-source").fill("A chess book")
         self.page.locator("#journal-chapter").fill("Chapter 1")
         self.page.locator("#journal-sourceUrl").fill("https://example.com/book")
@@ -2091,7 +2090,6 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator("#journal-new").click()
         self.page.locator("#journal-title").fill("My plan")
         self.page.locator("#journal-notes").fill(markdown)
-        self.page.locator("#journal-source-details summary").click()
         self.page.locator("#journal-source").fill("Study material")
         self.page.locator("#journal-sourceUrl").fill("javascript:alert(1)")
         self.page.locator("#journal-save").click()
@@ -2115,7 +2113,6 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(note["sourceUrl"], "https://example.com/study")
         self.page.locator("#journal-edit").click()
         self.assertEqual(self.page.locator("#journal-notes").input_value(), markdown)
-        self.page.locator("#journal-source-details summary").click()
         self.assertEqual(self.page.locator("#journal-sourceUrl").input_value(), "https://example.com/study")
 
     def test_journal_renders_saved_markdown_table(self):

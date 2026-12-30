@@ -28,6 +28,86 @@ EXPLORER_DEPTH = 16
 MAX_EXPLORER_DEPTH = 30
 MIN_REVIEW_LOSS = 50
 WINNING_ADVANTAGE = 300
+EXPLAINED_PLIES = 10
+PIECE_VALUES = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9}
+
+
+def material_change(board, line):
+    """Net pieces won by the side to move, at the last quiet point within the explained moves."""
+    def balance(position):
+        return {piece: len(position.pieces(piece, board.turn)) - len(position.pieces(piece, not board.turn))
+                for piece in PIECE_VALUES}
+
+    position, start, settled = board.copy(stack=False), balance(board), ({}, 0)
+    for ply, move in enumerate(line[:EXPLAINED_PLIES], 1):
+        captured = position.is_capture(move)
+        position.push(move)
+        if ply < len(line):
+            unsettled = position.is_capture(line[ply]) or line[ply].promotion
+        else:
+            unsettled = captured or position.is_check()
+        if not unsettled:
+            change = {piece: count - start[piece] for piece, count in balance(position).items() if count != start[piece]}
+            if change != settled[0]:
+                settled = (change, ply)
+    return settled
+
+
+def winning_text(san, change, ply):
+    moves = (ply + 1) // 2
+    return f"{san} wins {material_name(change)} within {moves} move{'s' if moves > 1 else ''}."
+
+
+def material_points(change):
+    return sum(PIECE_VALUES[piece] * count for piece, count in change.items())
+
+
+def material_name(change):
+    """Name a favourable material change."""
+    won = {piece: count for piece, count in change.items() if count > 0}
+    given = {piece: -count for piece, count in change.items() if count < 0}
+    if won == {chess.ROOK: 1} and given in ({chess.KNIGHT: 1}, {chess.BISHOP: 1}):
+        return "the exchange"
+    if given or not won:
+        return "material"
+    names = [f"{'a' if count == 1 else 'two' if count == 2 else count} {chess.piece_name(piece)}{'s' if count > 1 else ''}"
+             for piece, count in sorted(won.items(), reverse=True)]
+    return " and ".join(names)
+
+
+def explain_move(board, move, best, played):
+    """A short factual reason based only on mate scores and material in the engine's lines."""
+    side, other = ("White", "Black") if board.turn else ("Black", "White")
+    played_san, best_san = board.san(move), board.san(best["pv"][0])
+    best_score, played_score = best["score"].pov(board.turn), played["score"].pov(board.turn)
+    best_mate, played_mate = best_score.mate(), played_score.mate()
+    rating, loss = move_assessment(move, best["pv"][0], best_score, played_score)
+    best_change, best_ply = material_change(board, best["pv"])
+    best_points = material_points(best_change)
+    if rating == "best":
+        if best_mate is not None and best_mate > 0:
+            return f"{played_san} leads to mate in {best_mate}."
+        if best_points > 0:
+            return winning_text(played_san, best_change, best_ply)
+        return f"{played_san} is the engine's first choice."
+    if loss is not None and loss < MIN_REVIEW_LOSS:
+        return f"{played_san} is fine."
+    if played_mate is not None and played_mate < 0:
+        if best_mate is not None and best_mate < 0:
+            return f"{other} has a forced mate either way."
+        return f"After {played_san}, {other} has mate in {-played_mate}."
+    if best_mate is not None and best_mate > 0:
+        if played_mate is not None:
+            return f"{best_san} mates in {best_mate}; {played_san} takes {played_mate}."
+        return f"{best_san} leads to mate in {best_mate}."
+    change, ply = material_change(board, played["pv"])
+    points = material_points(change)
+    if points < 0 and best_points - points > 0:
+        lost = material_name({piece: -count for piece, count in change.items()})
+        return f"After {played_san}, {side} loses {lost}: {board.variation_san(played['pv'][:ply])}."
+    if best_points > 0 and best_points - points > 0:
+        return winning_text(best_san, best_change, best_ply)
+    return f"{best_san} gives {side} a better position, with no mate or material win in the next five moves."
 
 
 def review_candidate(best_score, played_score):
@@ -125,8 +205,9 @@ def analyse_game(pgn, color, engine_path, depth=EXPLORER_DEPTH):
             assessments.append({
                 "ply": board.ply() + 1, "fen": board.fen(), "uci": move.uci(),
                 "played": board.san(move), "best": board.san(best_move),
-                "line": board.variation_san(best["pv"]), "rating": rating, "loss": loss,
+                "line": board.variation_san(best["pv"][:EXPLAINED_PLIES]), "rating": rating, "loss": loss,
                 "bestEvaluation": str(best_score), "playedEvaluation": str(played_score),
+                "why": explain_move(board, move, best, played),
             })
             if is_player:
                 candidate = review_candidate(best_score, played_score)
@@ -135,7 +216,7 @@ def analyse_game(pgn, color, engine_path, depth=EXPLORER_DEPTH):
                     candidates.append((priority, loss or 0, {
                         "ply": board.ply() + 1, "fen": board.fen(),
                         "moveNumber": board.fullmove_number, "played": board.san(move),
-                        "best": board.san(best_move), "line": board.variation_san(best["pv"]),
+                        "best": board.san(best_move), "line": board.variation_san(best["pv"][:EXPLAINED_PLIES]),
                         "bestEvaluation": str(best_score), "playedEvaluation": str(played_score),
                         "loss": loss, "selectionReason": reason,
                         "whyPlayed": "", "whyBetter": "", "takeaways": "",

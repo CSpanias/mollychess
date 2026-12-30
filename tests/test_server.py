@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 import chess
 import chess.engine
-from mollychess.server import Handler, analyse_game, default_data_path, exploration_position, game_continuation, game_replay, import_puzzle, main, move_assessment, parse_study_lines, review_candidate, score_details, stream_position
+from mollychess.server import Handler, analyse_game, default_data_path, exploration_position, explain_move, game_continuation, game_replay, import_puzzle, main, move_assessment, parse_study_lines, review_candidate, score_details, stream_position
 
 
 class AnalysisTests(unittest.TestCase):
@@ -62,6 +62,34 @@ class AnalysisTests(unittest.TestCase):
                     '[Result "1-0"]\n\n1. e4 e5 2. Qz9 1-0'):
             with self.subTest(pgn=pgn), self.assertRaises(ValueError):
                 game_replay(pgn)
+
+    def test_explains_moves_from_mate_and_material_only(self):
+        def info(board, score, *sans):
+            position, line = board.copy(), []
+            for san in sans:
+                line.append(position.push_san(san))
+            return {"pv": line, "score": chess.engine.PovScore(score, board.turn)}
+
+        cp, mate = chess.engine.Cp, chess.engine.Mate
+        board = chess.Board("4k3/8/8/3n4/8/8/3Q4/4K3 w - - 0 1")
+        win = info(board, cp(900), "Qxd5", "Kf8")
+        quiet = info(board, cp(500), "Kf1", "Kf8")
+        self.assertEqual(explain_move(board, win["pv"][0], win, win), "Qxd5 wins a knight within 1 move.")
+        self.assertEqual(explain_move(board, quiet["pv"][0], win, quiet), "Qxd5 wins a knight within 1 move.")
+        close = info(board, cp(880), "Kf1", "Kf8")
+        self.assertEqual(explain_move(board, close["pv"][0], win, close), "Kf1 is fine.")
+        hang = info(board, cp(-600), "Qe3", "Nxe3", "Ke2")
+        self.assertEqual(explain_move(board, hang["pv"][0], win, hang),
+                         "After Qe3+, White loses a queen: 1. Qe3+ Nxe3.")
+        mated = info(board, mate(-3), "Kf1", "Kf8")
+        self.assertEqual(explain_move(board, mated["pv"][0], win, mated), "After Kf1, Black has mate in 3.")
+        mating = info(board, mate(5), "Qxd5")
+        self.assertEqual(explain_move(board, quiet["pv"][0], mating, quiet), "Qxd5 leads to mate in 5.")
+        better = info(board, cp(700), "Qd4", "Kf8")
+        self.assertIn("better position", explain_move(board, quiet["pv"][0], better, quiet))
+        unfinished = chess.Board("3rk3/8/8/3n4/8/8/3Q4/4K3 w - - 0 1")
+        greedy = info(unfinished, cp(100), "Qxd5")
+        self.assertNotIn("wins", explain_move(unfinished, greedy["pv"][0], greedy, greedy))
 
     def test_ranks_only_selected_player_moves_using_same_position(self):
         depths = []

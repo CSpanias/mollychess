@@ -258,6 +258,7 @@ function validateData(data) {
             !/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(assessment.uci) ||
             ["played", "best", "line", "bestEvaluation", "playedEvaluation"].some((key) => typeof assessment[key] !== "string") ||
             !["best", "good", "inaccuracy", "mistake", "blunder", "allowed_mate", "missed_mate", "alternative"].includes(assessment.rating) ||
+            (assessment.why !== undefined && typeof assessment.why !== "string") ||
             (assessment.loss !== null && !isInteger(assessment.loss))))) ||
         !Array.isArray(review.moves) || review.moves.some((move) =>
           !move || typeof move.fen !== "string" || typeof move.whyPlayed !== "string" ||
@@ -945,6 +946,16 @@ function replayAssessment(move) {
   return selectedReview().assessments?.find((item) =>
     item.ply === move.ply && item.fen === move.before && item.uci === move.uci);
 }
+function shortLine(line) {
+  let moves = 0;
+  return line.split(" ").filter((token) => /^\d+\.+$/.test(token) ? moves < 10 : ++moves <= 10).join(" ");
+}
+function applyReplayEngine() {
+  $("#game-replay")?.classList.toggle("engine-off", !replayEngineEnabled);
+  for (const button of $("#game-replay-moves")?.querySelectorAll("[data-engine-label]") || []) {
+    button.setAttribute("aria-label", button.dataset[replayEngineEnabled ? "engineLabel" : "moveLabel"]);
+  }
+}
 function replayOpeningStatus() {
   const opening = (state.openings || []).find((item) => item.id === selectedReview().openingLink?.openingId);
   if (!opening) return "";
@@ -1038,7 +1049,7 @@ async function analyseReplayPosition() {
       if (info.index === 1) {
         top = info;
         output.innerHTML = `<strong>Live engine</strong><p>${escapeHTML(evaluationLabel(info, selectedReview().color))} · depth ${escapeHTML(info.depth)}</p>
-          <p><strong>Suggested line:</strong> ${escapeHTML(info.line)}</p>`;
+          <p><strong>Suggested line:</strong> ${escapeHTML(shortLine(info.line))}</p>`;
       }
     });
     if (!controller.signal.aborted && (!complete || !top)) throw new Error("Engine analysis ended without a top choice.");
@@ -1094,9 +1105,10 @@ function renderGameReplaySelection() {
   assessmentPanel.hidden = !assessment && !(move && review.assessments);
   assessmentPanel.innerHTML = assessment
     ? `<div class="replay-assessment-heading"><strong>Move assessment</strong><span class="replay-assessment-rating rating-${escapeHTML(assessment.rating)}">${escapeHTML(assessmentLabel(assessment.rating))}</span></div>
+      ${assessment.why ? `<p class="replay-assessment-why">${escapeHTML(assessment.why)}</p>` : '<p class="hint">Reanalyse all moves to add explanations.</p>'}
       <div class="replay-assessment-row"><span>Played</span><strong>${escapeHTML(assessment.played)}</strong><span>${escapeHTML(replayScore(assessment.playedEvaluation))}</span></div>
-      <div class="replay-assessment-row"><span>Engine suggests</span><strong>${escapeHTML(assessment.best)}</strong><span>${escapeHTML(replayScore(assessment.bestEvaluation))}</span></div>
-      <details><summary>Engine continuation</summary><p>${escapeHTML(assessment.line)}</p></details>
+      ${["best", "good"].includes(assessment.rating) ? "" : `<div class="replay-assessment-row"><span>Engine suggests</span><strong>${escapeHTML(assessment.best)}</strong><span>${escapeHTML(replayScore(assessment.bestEvaluation))}</span></div>
+      <details><summary>Engine continuation</summary><p>${escapeHTML(shortLine(assessment.line))}</p></details>`}
       <p class="hint">Scores are from the moving side's perspective.</p>`
     : move && review.assessments ? "Assessment unavailable for this move." : "";
   $("#game-replay-opening").innerHTML = replayOpeningStatus();
@@ -1135,7 +1147,7 @@ function renderGameReplayContent() {
     const study = flags.get(index);
     const assessment = replayAssessment(move);
     const label = `${move.moveNumber}${move.color === "black" ? "..." : "."} ${move.san}`;
-    row[move.color] = `<button type="button" class="game-move${study === undefined ? "" : " key-move"}" data-game-index="${index + 1}" aria-label="${escapeHTML(label)}${assessment ? `, ${assessmentLabel(assessment.rating)}` : ""}${study === undefined ? "" : `, study position ${study + 1}`}">${escapeHTML(move.san)}${assessment ? `<small class="move-rating rating-${assessment.rating}">${assessmentLabel(assessment.rating)}</small>` : ""}${study === undefined ? "" : `<span class="game-move-flag">${study + 1}</span>`}</button>`;
+    row[move.color] = `<button type="button" class="game-move${study === undefined ? "" : " key-move"}" data-game-index="${index + 1}" data-move-label="${escapeHTML(label)}" data-engine-label="${escapeHTML(label)}${assessment ? `, ${assessmentLabel(assessment.rating)}` : ""}${study === undefined ? "" : `, study position ${study + 1}`}">${escapeHTML(move.san)}${assessment ? `<small class="move-rating rating-${assessment.rating}">${assessmentLabel(assessment.rating)}</small>` : ""}${study === undefined ? "" : `<span class="game-move-flag">${study + 1}</span>`}</button>`;
   }
   const highlights = reviewDraft.map((study, index) =>
     `<button type="button" class="study-position-button" data-open-study="${index}"><span>${index + 1}</span> ${escapeHTML(study.moveNumber)}${review.color === "black" ? "..." : "."} ${escapeHTML(study.played)}</button>`).join("");
@@ -1156,7 +1168,7 @@ function renderGameReplayContent() {
         <button type="button" class="button secondary" data-replay-variation="back">Back in variation</button>
         <button type="button" class="button secondary" data-replay-variation="reset">Return to game</button></div>
       <p id="game-replay-explore-status" role="status"></p>
-      <label class="replay-engine-switch"><input type="checkbox" id="replay-engine-toggle" role="switch"${replayEngineEnabled ? " checked" : ""}><span>Live engine</span></label>
+      <label class="replay-engine-switch"><input type="checkbox" id="replay-engine-toggle" role="switch"${replayEngineEnabled ? " checked" : ""}><span>Engine</span></label>
       <div id="game-replay-live" role="status" hidden></div></div>
     <div class="game-replay-panel"><div class="game-replay-panel-heading"><h4>Game moves</h4><div class="game-replay-analysis-actions">
       <span class="subtle">${escapeHTML(review.result)}</span>
@@ -1174,6 +1186,7 @@ function renderGameReplayContent() {
           `<p class="subtle">No significant evaluation drops found at depth ${escapeHTML(review.depth)}. This is an estimate, not proof of perfect play.</p>`}
         ${indexes.some((index) => index < 0) ? '<p class="error-text">Some study positions could not be matched to the game moves.</p>' : ""}
       </div></div></div>`;
+  applyReplayEngine();
   renderGameReplaySelection();
 }
 function renderGameReplay(studyIndex = null, replayTarget = null) {
@@ -2441,6 +2454,7 @@ async function analyseSelectedGame(pgn, color, button, sourceGame = null, existi
   gameVariation?.analysisController?.abort();
   replayEngineEnabled = false;
   if ($("#replay-engine-toggle")) $("#replay-engine-toggle").checked = false;
+  applyReplayEngine();
   if ($("#game-replay-live")) $("#game-replay-live").hidden = true;
   analysing = true;
   $("#delete-review").disabled = true;
@@ -3205,6 +3219,7 @@ function registerEvents() {
   $("#analysis-review").addEventListener("change", (event) => {
     if (event.target.id === "replay-engine-toggle") {
       replayEngineEnabled = event.target.checked;
+      applyReplayEngine();
       const output = $("#game-replay-live");
       if (!replayEngineEnabled) {
         gameVariation?.analysisController?.abort();

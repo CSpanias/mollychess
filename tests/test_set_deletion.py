@@ -93,7 +93,13 @@ class TrackerBrowserTests(unittest.TestCase):
     def saved_data(self):
         return read_data(Handler.data_path)[0]
 
+    def show_engine_results(self):
+        """Reveal saved engine output without starting a live search."""
+        self.page.wait_for_selector("#game-replay-moves, #game-replay .error-text", state="attached")
+        self.page.evaluate("document.querySelector('#game-replay').classList.remove('engine-off')")
+
     def open_study(self):
+        self.show_engine_results()
         self.page.locator('#game-replay [data-open-study="0"]').first.click()
 
     def open_games(self):
@@ -2364,17 +2370,20 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertIn("1... e5", self.page.locator("#game-replay-current").inner_text())
         self.page.keyboard.press("ArrowRight")
         self.assertIn("2. Nf3", self.page.locator("#game-replay-current").inner_text())
+        self.show_engine_results()
         self.page.get_by_role("button", name="Study this position").click()
         self.assertIn("POSITION 2 OF 3", self.page.locator(".review-heading").inner_text())
         self.page.locator('[data-field="whyPlayed"]').fill("Unsaved replay note")
         self.page.locator("[data-return-game]").click()
         self.assertIn("2. Nf3", self.page.locator("#game-replay-current").inner_text())
+        self.show_engine_results()
         self.page.get_by_role("button", name="Study this position").click()
         self.assertEqual(self.page.locator('[data-field="whyPlayed"]').input_value(), "Unsaved replay note")
         self.page.locator("[data-return-game]").click()
         self.page.locator("#game-replay-last").click()
         self.assertIn("3... Nf6", self.page.locator("#game-replay-current").inner_text())
         self.assertTrue(self.page.locator("#game-replay-next").is_disabled())
+        self.show_engine_results()
         self.page.locator('[data-open-study="0"]').click()
         self.page.locator("[data-return-game]").click()
         self.assertIn("3... Nf6", self.page.locator("#game-replay-current").inner_text())
@@ -2388,6 +2397,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.once("dialog", lambda dialog: dialog.accept())
         self.select_review("zero")
         self.page.wait_for_selector("#game-replay-moves")
+        self.show_engine_results()
         self.assertIn("No significant evaluation drops", self.page.locator(".game-review-highlights").inner_text())
         self.page.locator("#game-replay-next").click()
         self.assertIn("1. e4", self.page.locator("#game-replay-current").inner_text())
@@ -2410,6 +2420,16 @@ class TrackerBrowserTests(unittest.TestCase):
         page_y = self.page.evaluate("window.scrollY")
         self.page.keyboard.press("ArrowRight")
         assessment = self.page.locator("#game-replay-assessment")
+        move = self.page.locator('#game-replay-moves [data-game-index="1"]')
+        for hidden in (assessment, move.locator(".move-rating"), self.page.locator(".game-review-highlights")):
+            self.assertTrue(hidden.is_hidden())
+        self.assertEqual(move.get_attribute("aria-label"), "1. e4")
+        self.page.route("**/api/stream-position", lambda route: route.fulfill(
+            content_type="application/x-ndjson", body='{"index":1,"depth":16,"cp":0,"mate":null,"line":"1. d4"}\n{"complete":true}\n'))
+        self.page.locator("#replay-engine-toggle").check()
+        self.assertTrue(move.locator(".move-rating").is_visible())
+        self.assertEqual(move.get_attribute("aria-label"), "1. e4, Inaccuracy")
+        self.assertIn("Reanalyse all moves", assessment.inner_text())
         self.assertIn("Inaccuracy", assessment.locator(".replay-assessment-heading").inner_text())
         self.assertIn("Played", assessment.locator(".replay-assessment-row").nth(0).inner_text())
         self.assertIn("e4", assessment.locator(".replay-assessment-row").nth(0).inner_text())
@@ -2464,7 +2484,7 @@ class TrackerBrowserTests(unittest.TestCase):
               return Promise.resolve(new Response(stream, {headers: {'Content-Type': 'application/x-ndjson'}}));
             };
         }""")
-        toggle = self.page.get_by_role("switch", name="Live engine")
+        toggle = self.page.get_by_role("switch", name="Engine")
         self.assertFalse(toggle.is_checked())
         self.page.keyboard.press("ArrowRight")
         self.assertEqual(self.page.evaluate("window.engineCalls.length"), 0)
@@ -2498,7 +2518,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.select_review("other")
         self.page.wait_for_selector("#replay-engine-toggle")
         self.assertTrue(self.page.evaluate("window.engineCalls[3].aborted"))
-        toggle = self.page.get_by_role("switch", name="Live engine")
+        toggle = self.page.get_by_role("switch", name="Engine")
         self.assertFalse(toggle.is_checked())
         self.page.wait_for_function("document.querySelector('#game-replay-explore-status').textContent.includes('White to move')")
         toggle.check()
@@ -2544,7 +2564,7 @@ class TrackerBrowserTests(unittest.TestCase):
         }""")
         self.page.locator("#game-replay-next").click()
         self.page.wait_for_function("typeof window.resumePosition === 'function'")
-        toggle = self.page.get_by_role("switch", name="Live engine")
+        toggle = self.page.get_by_role("switch", name="Engine")
         toggle.check()
         self.assertIn("Loading position", self.page.locator("#game-replay-live").inner_text())
         toggle.uncheck()
@@ -2858,7 +2878,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.get_by_text("Engine unavailable", exact=True).wait_for()
         self.assertEqual(self.saved_data()["gameReviews"][0], review)
         self.page.locator("[data-assess-game]").click()
-        self.page.wait_for_selector(".move-rating")
+        self.page.wait_for_selector(".move-rating", state="attached")
         self.assertEqual(self.page.locator(".move-rating").all_text_contents(), ["Best", "Best"])
         saved = self.saved_data()["gameReviews"][0]
         self.assertEqual(saved["moves"], review["moves"])
@@ -2879,7 +2899,7 @@ class TrackerBrowserTests(unittest.TestCase):
                    {"complete": True, "depth": 16}]
         self.page.route("**/api/stream-position", lambda route: route.fulfill(
             content_type="application/x-ndjson", body="".join(json.dumps(record) + "\n" for record in records)))
-        self.page.get_by_role("switch", name="Live engine").check()
+        self.page.get_by_role("switch", name="Engine").check()
         self.page.wait_for_function("document.querySelector('#game-replay-live').textContent.includes('2. Nf3')")
         self.page.locator('[data-replay-variation="reset"]').click()
         self.page.wait_for_function("document.querySelector('#game-replay-explore-status').textContent.includes('Black to move')")
@@ -2889,7 +2909,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.wait_for_selector("#set-select option", state="attached")
         self.page.locator("#analysis-workspace-button").click()
         self.select_review("review")
-        self.page.wait_for_selector(".move-rating")
+        self.page.wait_for_selector(".move-rating", state="attached")
         self.assertEqual(self.page.locator(".move-rating").count(), 2)
 
     def test_opening_match_prompts_link_and_shows_longest_lines(self):
@@ -3029,6 +3049,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.wait_for_selector("#game-replay-board button[data-square]")
         self.assertEqual(self.page.locator("#game-replay-board [data-square]").first.get_attribute("data-square"), "h1")
         self.assertEqual(self.page.locator(".game-move.key-move").count(), 0)
+        self.show_engine_results()
         self.assertIn("could not be matched", self.page.locator(".game-review-highlights").inner_text())
         self.page.locator("#game-replay-next").click()
         self.assertIn("42... Kg8", self.page.locator("#game-replay-current").inner_text())
@@ -3716,7 +3737,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator("#analysis-form button").click()
         self.page.wait_for_function("document.querySelector('#analysis-status').textContent.includes('complete')")
         self.assertEqual(requests[0]["depth"], 18)
-        self.page.wait_for_selector(".game-review-highlights")
+        self.show_engine_results()
         self.assertIn("No significant evaluation drops found at depth 18", self.page.locator("#analysis-review").inner_text())
         self.assertEqual(self.saved_data()["gameReviews"][0]["moves"], [])
         self.assertTrue(self.page.locator("#delete-review").is_enabled())

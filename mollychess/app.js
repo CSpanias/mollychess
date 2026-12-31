@@ -1632,7 +1632,7 @@ async function loadCustomPosition(history, move = null) {
   current.controller?.abort();
   const controller = new AbortController();
   current.controller = controller; current.loading = true;
-  $("#custom-practice-status").classList.remove("correct");
+  $("#custom-practice-status").classList.remove("correct", "wrong");
   $("#custom-practice-status").textContent = "Loading position…";
   try {
     const moves = history.slice(1).map((item) => item.uci);
@@ -2175,6 +2175,7 @@ function openPuzzle(number, editing = false) {
   $("#puzzle-result").value = row.querySelector('[data-field="result"]').value;
   puzzle.scoreDraft = $("#puzzle-result").value;
   $("#puzzle-score-feedback").textContent = "";
+  $("#puzzle-score-feedback").className = "subtle";
   $("#puzzle-solution-reveal").textContent = "";
   $("#puzzle-solution-reveal").hidden = true;
   $("#puzzle-timer").textContent = timer ? "Stop" : "Start";
@@ -2597,7 +2598,7 @@ function registerEvents() {
         if (promotion === null) return;
         move = candidates.find((candidate) => candidate[4] === promotion.trim().toLowerCase());
         if (!move) {
-          $("#custom-practice-status").classList.remove("correct");
+          $("#custom-practice-status").classList.remove("correct", "wrong");
           $("#custom-practice-status").textContent = "Choose q, r, b, or n for promotion."; return;
         }
       }
@@ -2620,9 +2621,10 @@ function registerEvents() {
       const matches = current.item.lines.filter((line) => moves.every((move, index) => line[index]?.uci === move));
       const correct = moves.length > 0 && matches.some((line) => line.length === moves.length);
       $("#custom-practice-status").classList.toggle("correct", correct);
+      $("#custom-practice-status").classList.toggle("wrong", moves.length > 0 && !matches.length);
       $("#custom-practice-status").textContent = !moves.length ? "Play a line before checking." :
         correct ? "Correct ✓" :
-        matches.length ? "This line matches so far. Continue the line." : "This line is not in the saved solutions.";
+        matches.length ? "This line matches so far. Continue the line." : "Wrong ✗";
     }
   });
   document.addEventListener("click", (event) => {
@@ -3758,7 +3760,15 @@ function registerEvents() {
     const solution = selectedSet().solutions?.[puzzle.number];
     if (!solution?.lines.length) { notify("No solution lines saved for this exercise.", true); return; }
     if (timer) { updatePuzzleTimer(); if (timer) stopPuzzleTimer(); }
-    puzzle.revealed = true;
+    const moves = puzzle.history.slice(1).map((item) => item.uci);
+    // Judge only the first check, so replaying the shown solution does not turn it correct.
+    if (!puzzle.checked && moves.length) {
+      const correct = solution.lines.some((line) => line.every((move, i) => move.uci === moves[i]));
+      const feedback = $("#puzzle-score-feedback");
+      feedback.textContent = correct ? "Correct ✓" : "Wrong ✗";
+      feedback.className = correct ? "correct" : "wrong";
+    }
+    puzzle.checked = puzzle.revealed = true;
     $("#puzzle-solution-reveal").textContent = solution.text;
     $("#puzzle-solution-reveal").hidden = false;
   });

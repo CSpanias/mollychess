@@ -282,10 +282,29 @@ class TrackerBrowserTests(unittest.TestCase):
             self.page.locator(f'#puzzle-board [data-square="{square}"]').click()
         self.page.locator("#puzzle-score-feedback").get_by_text("You followed a saved line to the end.", exact=True).wait_for()
         self.page.locator("#puzzle-reveal").click()
+        feedback = self.page.locator("#puzzle-score-feedback")
+        self.assertEqual(feedback.inner_text(), "Correct ✓")
         for square in ("e7", "e5"):
             self.page.locator(f'#puzzle-board [data-square="{square}"]').click()
         self.page.locator("#puzzle-history").get_by_text("e5", exact=False).wait_for()
         self.assertEqual(self.page.locator("#puzzle-result").input_value(), "1")
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        self.page.locator("#puzzle-close").click()
+        self.page.locator(".open-puzzle").click()
+        self.page.locator("#puzzle-board button").first.wait_for()
+        self.assertEqual(feedback.inner_text(), "")
+        for square in ("d2", "d4"):
+            self.page.locator(f'#puzzle-board [data-square="{square}"]').click()
+        self.page.locator("#puzzle-history").get_by_text("d4", exact=False).wait_for()
+        self.page.locator("#puzzle-reveal").click()
+        self.assertEqual(feedback.inner_text(), "Wrong ✗")
+        self.page.locator('#puzzle-panel [data-puzzle-action="reset"]').click()
+        self.page.wait_for_function("document.querySelector('#puzzle-history').textContent === ''")
+        for square in ("e2", "e4"):
+            self.page.locator(f'#puzzle-board [data-square="{square}"]').click()
+        self.page.locator("#puzzle-history").get_by_text("e4", exact=False).wait_for()
+        self.page.locator("#puzzle-reveal").click()
+        self.assertEqual(feedback.inner_text(), "Wrong ✗")
 
     def test_old_points_show_as_solved_only_with_full_marks_and_are_kept(self):
         training = self.data["sets"][0]
@@ -2677,7 +2696,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator('#custom-practice-board [data-square="a6"]').click()
         self.page.wait_for_function("document.querySelector('#custom-practice-history').textContent.includes('a6')")
         self.page.locator('[data-custom-action="check"]').click()
-        self.assertIn("not in the saved solutions", self.page.locator("#custom-practice-status").inner_text())
+        self.assertEqual(self.page.locator("#custom-practice-status").inner_text(), "Wrong ✗")
         self.assertNotEqual(self.page.locator("#custom-practice-status").evaluate("(el) => getComputedStyle(el).color"), "rgb(37, 107, 81)")
         self.page.get_by_role("button", name="Check solution").click()
         self.assertIn("c5", self.page.locator("#custom-practice-solution").inner_text())

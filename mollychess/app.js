@@ -1172,7 +1172,6 @@ function renderGameReplayContent() {
         <button type="button" class="button secondary" data-replay-variation="back">Back in variation</button>
         <button type="button" class="button secondary" data-replay-variation="reset">Return to game</button></div>
       <p id="game-replay-explore-status" role="status"></p>
-      <label class="replay-engine-switch"><input type="checkbox" id="replay-engine-toggle" role="switch"${replayEngineEnabled ? " checked" : ""}><span>Engine</span></label>
       <div id="game-replay-live" role="status" hidden></div></div>
     <div class="game-replay-panel"><div class="game-replay-panel-heading"><h4>Game moves</h4><div class="game-replay-analysis-actions">
       <span class="subtle">${escapeHTML(review.result)}</span>
@@ -1190,6 +1189,8 @@ function renderGameReplayContent() {
           `<p class="subtle">No significant evaluation drops found at depth ${escapeHTML(review.depth)}. This is an estimate, not proof of perfect play.</p>`}
         ${indexes.some((index) => index < 0) ? '<p class="error-text">Some study positions could not be matched to the game moves.</p>' : ""}
       </div></div></div>`;
+  $("#replay-engine-toggle").checked = replayEngineEnabled;
+  $("#replay-engine-toggle").parentElement.hidden = false;
   applyReplayEngine();
   renderGameReplaySelection();
 }
@@ -1199,7 +1200,8 @@ function renderGameReplay(studyIndex = null, replayTarget = null) {
   const review = selectedReview();
   $("#review-opening-anchor").append($("#review-opening"));
   $("#analysis-review").innerHTML = `<article id="game-replay">
-    <div class="review-heading"><div><p class="eyebrow">YOUR GAME</p><h3>${escapeHTML(review.white)} vs ${escapeHTML(review.black)}</h3></div>
+    <div class="review-heading"><div class="review-title"><div><p class="eyebrow">YOUR GAME</p><h3>${escapeHTML(review.white)} vs ${escapeHTML(review.black)}</h3></div>
+        <label class="replay-engine-switch" hidden><input type="checkbox" id="replay-engine-toggle" role="switch"><span>Engine</span></label></div>
       <div class="review-heading-actions"><button type="button" class="button secondary" id="snapshot-replay" data-snapshot-puzzle disabled>Save as puzzle</button><div id="replay-opening-control"></div>
         <details id="game-replay-journal" hidden${pendingJournalLinkId ? " open" : ""}><summary class="button secondary">Link journal notes</summary>
           <div class="replay-journal-panel"><p class="hint">Links refer to the current position in the game.</p><div id="replay-journal-links"></div></div></details>

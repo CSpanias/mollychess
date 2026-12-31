@@ -86,7 +86,17 @@ class AnalysisTests(unittest.TestCase):
         mating = info(board, mate(5), "Qxd5")
         self.assertEqual(explain_move(board, quiet["pv"][0], mating, quiet), "Qxd5 leads to mate in 5.")
         better = info(board, cp(700), "Qd4", "Kf8")
-        self.assertIn("better position", explain_move(board, quiet["pv"][0], better, quiet))
+        self.assertEqual(explain_move(board, quiet["pv"][0], better, quiet),
+                         "Kf1 costs about 2.0 pawns: White is still winning. Black's best reply is Kf8. "
+                         "Best was Qd4.")
+        opening = chess.Board()
+        for san in ("d4", "Nf6", "c4"):
+            opening.push_san(san)
+        passive = info(opening, cp(-90), "a6", "Nc3")
+        centre = info(opening, cp(0), "d5", "Nc3")
+        self.assertEqual(explain_move(opening, passive["pv"][0], centre, passive),
+                         "a6 costs about 0.9 pawns: the position goes from equal to slightly better for White. "
+                         "White's best reply is Nc3. d5 was better: it attacks the pawn and takes space in the centre.")
         unfinished = chess.Board("3rk3/8/8/3n4/8/8/3Q4/4K3 w - - 0 1")
         greedy = info(unfinished, cp(100), "Qxd5")
         self.assertNotIn("wins", explain_move(unfinished, greedy["pv"][0], greedy, greedy))

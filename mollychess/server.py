@@ -75,8 +75,98 @@ def material_name(change):
     return " and ".join(names)
 
 
+def standing(centipawns, side, other):
+    if abs(centipawns) < 50:
+        return "equal"
+    better = side if centipawns > 0 else other
+    size = "slightly better" if abs(centipawns) < 150 else "clearly better" if abs(centipawns) < 300 else "winning"
+    return f"{size} for {better}"
+
+
+def new_targets(board, move):
+    """Enemy pieces the moved piece now attacks that are worth more than it or undefended."""
+    after = board.copy(stack=False)
+    after.push(move)
+    attacker = PIECE_VALUES.get(after.piece_type_at(move.to_square), 100)
+    targets = []
+    for square in after.attacks(move.to_square):
+        piece = after.piece_at(square)
+        if (piece and piece.color != board.turn and piece.piece_type != chess.KING
+                and not board.is_attacked_by(board.turn, square)
+                and (PIECE_VALUES[piece.piece_type] > attacker or not after.is_attacked_by(piece.color, square))):
+            targets.append(piece.piece_type)
+    return [chess.piece_name(piece) for piece in sorted(targets, reverse=True)]
+
+
+def move_ideas(board, move):
+    """Plain facts about what a move does, keyed so that two moves can be compared."""
+    piece, ideas = board.piece_type_at(move.from_square), {}
+    home = 0 if board.turn else 7
+    enemies = board.attackers(not board.turn, move.from_square)
+    if (piece not in (chess.PAWN, chess.KING) and enemies
+            and (not board.attackers(board.turn, move.from_square)
+                 or min(PIECE_VALUES.get(board.piece_type_at(square), 100) for square in enemies) < PIECE_VALUES[piece])):
+        after = board.copy(stack=False)
+        after.push(move)
+        if not after.is_attacked_by(after.turn, move.to_square):
+            ideas["safety"] = f"moves the attacked {chess.piece_name(piece)} to safety"
+    if board.is_castling(move):
+        ideas["castles"] = "gets the king castled"
+    if board.gives_check(move):
+        ideas["check"] = "gives check"
+    targets = new_targets(board, move)
+    if targets:
+        ideas["attack"] = f"attacks the {' and the '.join(targets[:2])}"
+    if piece in (chess.KNIGHT, chess.BISHOP) and chess.square_rank(move.from_square) == home:
+        ideas["develops"] = f"develops the {chess.piece_name(piece)}"
+    if piece == chess.PAWN and move.to_square in (chess.D4, chess.E4, chess.D5, chess.E5) and not board.is_capture(move):
+        ideas["centre"] = "takes space in the centre"
+    if piece == chess.ROOK:
+        file = chess.square_file(move.to_square)
+        pawn_files = {chess.square_file(square) for color in chess.COLORS for square in board.pieces(chess.PAWN, color)}
+        if file not in pawn_files and file != chess.square_file(move.from_square):
+            ideas["file"] = "puts the rook on an open file"
+    return ideas
+
+
+def positional_text(board, move, best, played, side, other):
+    """Describe a loss that involves no mate or material."""
+    played_san, best_move = board.san(move), best["pv"][0]
+    before, after = (info["score"].pov(board.turn).score(mate_score=100000) for info in (best, played))
+    old, new = standing(before, side, other), standing(after, side, other)
+    if old == new:
+        result = "the position is still equal" if new == "equal" else f"{new.split(' for ')[1]} is still {new.split(' for ')[0]}"
+    elif old.split(" for ")[-1] == new.split(" for ")[-1]:
+        result = f"{new.split(' for ')[1]} goes from {old.split(' for ')[0]} to {new.split(' for ')[0]}"
+    else:
+        result = f"the position goes from {old} to {new}"
+    sentences = [f"{played_san} costs about {(before - after) / 100:.1f} pawns: {result}."]
+
+    if len(played["pv"]) > 1:
+        position = board.copy(stack=False)
+        position.push(move)
+        reply = played["pv"][1]
+        san, targets = position.san(reply), new_targets(position, reply)
+        if targets:
+            sentences.append(f"{other} can reply {san}, attacking the {' and the '.join(targets[:2])}.")
+        else:
+            sentences.append(f"{other}'s best reply is {san}.")
+    castling = board.has_castling_rights(board.turn) and not board.is_castling(move)
+    if castling:
+        position = board.copy(stack=False)
+        position.push(move)
+        if not position.has_castling_rights(board.turn):
+            sentences.append(f"It also gives up {side}'s right to castle.")
+
+    played_ideas = move_ideas(board, move)
+    ideas = [text for key, text in move_ideas(board, best_move).items() if key not in played_ideas][:2]
+    best_san = board.san(best_move)
+    sentences.append(f"{best_san} was better: it {' and '.join(ideas)}." if ideas else f"Best was {best_san}.")
+    return " ".join(sentences)
+
+
 def explain_move(board, move, best, played):
-    """A short factual reason based only on mate scores and material in the engine's lines."""
+    """A short factual reason drawn from the engine's scores, lines and the board."""
     side, other = ("White", "Black") if board.turn else ("Black", "White")
     played_san, best_san = board.san(move), board.san(best["pv"][0])
     best_score, played_score = best["score"].pov(board.turn), played["score"].pov(board.turn)
@@ -107,7 +197,7 @@ def explain_move(board, move, best, played):
         return f"After {played_san}, {side} loses {lost}: {board.variation_san(played['pv'][:ply])}."
     if best_points > 0 and best_points - points > 0:
         return winning_text(best_san, best_change, best_ply)
-    return f"{best_san} gives {side} a better position, with no mate or material win in the next five moves."
+    return positional_text(board, move, best, played, side, other)
 
 
 def review_candidate(best_score, played_score):

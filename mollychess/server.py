@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import io
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -26,8 +27,9 @@ MAX_BODY = 20 * 1024 * 1024
 ANALYSIS_DEPTH = 12
 EXPLORER_DEPTH = 16
 MAX_EXPLORER_DEPTH = 30
-MIN_REVIEW_LOSS = 50
 WINNING_ADVANTAGE = 300
+# Drops in winning chances, in percentage points, for inaccuracy, mistake and blunder.
+INACCURACY_DROP, MISTAKE_DROP, BLUNDER_DROP = 7, 12, 20
 EXPLAINED_PLIES = 10
 PIECE_VALUES = {chess.PAWN: 1, chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9}
 
@@ -180,7 +182,7 @@ def explain_move(board, move, best, played):
         if best_points > 0:
             return winning_text(played_san, best_change, best_ply)
         return f"{played_san} is the engine's first choice."
-    if loss is not None and loss < MIN_REVIEW_LOSS:
+    if rating == "good":
         return f"{played_san} is fine."
     if played_mate is not None and played_mate < 0:
         if best_mate is not None and best_mate < 0:
@@ -200,6 +202,12 @@ def explain_move(board, move, best, played):
     return positional_text(board, move, best, played, side, other)
 
 
+def win_drop(best_score, played_score):
+    """Winning chances lost, in percentage points, between two centipawn scores."""
+    best, played = (100 / (1 + math.exp(-0.00368208 * score.score())) for score in (best_score, played_score))
+    return max(0, best - played)
+
+
 def review_candidate(best_score, played_score):
     best_mate, played_mate = best_score.is_mate(), played_score.is_mate()
     if played_mate and played_score < chess.engine.Cp(0) and not (best_mate and best_score < chess.engine.Cp(0)):
@@ -207,9 +215,8 @@ def review_candidate(best_score, played_score):
     if best_mate and best_score > chess.engine.Cp(0) and not played_mate and played_score.score() < WINNING_ADVANTAGE:
         return 1, None, "missed_mate"
     if not best_mate and not played_mate:
-        loss = max(0, best_score.score() - played_score.score())
-        if loss >= MIN_REVIEW_LOSS:
-            return 0, loss, "pawn_loss"
+        if win_drop(best_score, played_score) >= INACCURACY_DROP:
+            return 0, max(0, best_score.score() - played_score.score()), "pawn_loss"
     return None
 
 
@@ -218,8 +225,9 @@ def move_assessment(move, best_move, best_score, played_score):
         return "best", None if best_score.is_mate() else 0
     if not best_score.is_mate() and not played_score.is_mate():
         loss = max(0, best_score.score() - played_score.score())
-        return ("good" if loss < 50 else "inaccuracy" if loss < 100 else
-                "mistake" if loss < 200 else "blunder"), loss
+        drop = win_drop(best_score, played_score)
+        return ("good" if drop < INACCURACY_DROP else "inaccuracy" if drop < MISTAKE_DROP else
+                "mistake" if drop < BLUNDER_DROP else "blunder"), loss
     candidate = review_candidate(best_score, played_score)
     if candidate and candidate[2] in ("allowed_mate", "missed_mate"):
         return candidate[2], None
@@ -303,7 +311,8 @@ def analyse_game(pgn, color, engine_path, depth=EXPLORER_DEPTH):
                 candidate = review_candidate(best_score, played_score)
                 if candidate:
                     priority, loss, reason = candidate
-                    candidates.append((priority, loss or 0, {
+                    drop = win_drop(best_score, played_score) if reason == "pawn_loss" else 0
+                    candidates.append((priority, drop, {
                         "ply": board.ply() + 1, "fen": board.fen(),
                         "moveNumber": board.fullmove_number, "played": board.san(move),
                         "best": board.san(best_move), "line": board.variation_san(best["pv"][:EXPLAINED_PLIES]),

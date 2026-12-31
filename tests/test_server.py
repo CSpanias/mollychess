@@ -85,9 +85,9 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(explain_move(board, mated["pv"][0], win, mated), "After Kf1, Black has mate in 3.")
         mating = info(board, mate(5), "Qxd5")
         self.assertEqual(explain_move(board, quiet["pv"][0], mating, quiet), "Qxd5 leads to mate in 5.")
-        better = info(board, cp(700), "Qd4", "Kf8")
+        better = info(board, cp(900), "Qd4", "Kf8")
         self.assertEqual(explain_move(board, quiet["pv"][0], better, quiet),
-                         "Kf1 costs about 2.0 pawns: White is still winning. Black's best reply is Kf8. "
+                         "Kf1 costs about 4.0 pawns: White is still winning. Black's best reply is Kf8. "
                          "Best was Qd4.")
         opening = chess.Board()
         for san in ("d4", "Nf6", "c4"):
@@ -117,7 +117,7 @@ class AnalysisTests(unittest.TestCase):
                 depths.append(limit.depth)
                 best = next(iter(board.legal_moves))
                 move = root_moves[0] if root_moves else best
-                score = 0 if root_moves is None else -board.ply() * 10
+                score = 0 if root_moves is None else -board.ply() * 20
                 return {"pv": [move], "score": chess.engine.PovScore(chess.engine.Cp(score), board.turn)}
 
         with patch("mollychess.server.chess.engine.SimpleEngine.popen_uci", return_value=FakeEngine()):
@@ -130,7 +130,7 @@ class AnalysisTests(unittest.TestCase):
                          [move["uci"] for move in game_replay(self.pgn)["moves"]])
         self.assertEqual([move["ply"] for move in result["moves"]], [6])
         self.assertEqual([move["played"] for move in result["moves"]], ["Nf6"])
-        self.assertEqual([move["loss"] for move in result["moves"]], [50])
+        self.assertEqual([move["loss"] for move in result["moves"]], [100])
         self.assertTrue(all(move["whyPlayed"] == "" and move["whyBetter"] == "" and move["takeaways"] == ""
                             for move in result["moves"]))
 
@@ -153,13 +153,13 @@ class AnalysisTests(unittest.TestCase):
                 if board.ply() == 0:
                     score = (chess.engine.Mate(6) if not root_moves else chess.engine.Cp(1498)) if limit.depth == 12 else chess.engine.Mate(5)
                 else:
-                    score = chess.engine.Cp(({2: 51, 4: 50, 6: -150}.get(board.ply(), 100) if root_moves else 100))
+                    score = chess.engine.Cp(({2: 30, 4: 0, 6: -150}.get(board.ply(), 100) if root_moves else 100))
                 return {"pv": [move], "score": chess.engine.PovScore(score, board.turn)}
 
         with patch("mollychess.server.chess.engine.SimpleEngine.popen_uci", return_value=FakeEngine()):
             result = analyse_game(self.pgn, "white", "engine", 18)
         self.assertEqual([item["ply"] for item in result["moves"]], [7, 5])
-        self.assertEqual([item["loss"] for item in result["moves"]], [250, 50])
+        self.assertEqual([item["loss"] for item in result["moves"]], [250, 100])
         self.assertEqual({(ply, depth) for ply, depth, _ in calls},
                          {(ply, depth) for ply in range(7) for depth in (12, 18)})
         self.assertEqual(result["depth"], 18)
@@ -167,10 +167,13 @@ class AnalysisTests(unittest.TestCase):
     def test_move_assessments_use_thresholds_and_preserve_mate_scores(self):
         cp, mate = chess.engine.Cp, chess.engine.Mate
         move, best = chess.Move.from_uci("e2e4"), chess.Move.from_uci("d2d4")
-        for loss, label in ((0, "good"), (49, "good"), (50, "inaccuracy"), (99, "inaccuracy"),
-                            (100, "mistake"), (199, "mistake"), (200, "blunder")):
+        for loss, label in ((0, "good"), (77, "good"), (78, "inaccuracy"), (131, "inaccuracy"),
+                            (132, "mistake"), (220, "mistake"), (221, "blunder")):
             with self.subTest(loss=loss):
                 self.assertEqual(move_assessment(move, best, cp(100), cp(100 - loss)), (label, loss))
+        # The same pawn loss matters less when already well ahead.
+        self.assertEqual(move_assessment(move, best, cp(231), cp(169)), ("good", 62))
+        self.assertEqual(move_assessment(move, best, cp(900), cp(600)), ("good", 300))
         self.assertEqual(move_assessment(move, move, mate(3), mate(3)), ("best", None))
         self.assertEqual(move_assessment(move, best, cp(0), mate(-4)), ("allowed_mate", None))
         self.assertEqual(move_assessment(move, best, mate(3), cp(0)), ("missed_mate", None))
@@ -178,8 +181,8 @@ class AnalysisTests(unittest.TestCase):
 
     def test_review_selection_handles_mates_and_thresholds_without_fake_pawn_scores(self):
         cp, mate = chess.engine.Cp, chess.engine.Mate
-        self.assertIsNone(review_candidate(cp(100), cp(51)))
-        self.assertEqual(review_candidate(cp(100), cp(50)), (0, 50, "pawn_loss"))
+        self.assertIsNone(review_candidate(cp(100), cp(23)))
+        self.assertEqual(review_candidate(cp(100), cp(22)), (0, 78, "pawn_loss"))
         self.assertIsNone(review_candidate(mate(5), mate(5)))
         self.assertIsNone(review_candidate(mate(3), mate(5)))
         self.assertIsNone(review_candidate(mate(5), cp(1498)))

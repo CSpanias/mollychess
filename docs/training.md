@@ -118,7 +118,7 @@ Deleting a journal note also deletes its links and observations in game reviews,
 
 ## Openings
 
-Open **Openings**, name an opening and choose the colour you play. Each card shows its total lines and linked games. Open a card to see repertoire lines grouped by their first differing move; shorter and empty lines are shown separately when needed. Game-derived lines remain under **From games** and are grouped independently. Linked games can also be opened from this view.
+Open **Openings**, name an opening and choose the colour you play. Each card shows its total lines and linked games. Open a card to see repertoire lines grouped by their first differing move; shorter and empty lines are shown separately when needed. Game-derived lines remain under **From games** and are grouped independently. Use the **Linked games** dropdown beside **Add line** at the top to open a linked game review.
 
 Choose **Add line**, enter a line name and select **Start on board**, then play the moves for both sides. Each move is saved automatically. After a move, add an optional note in **Note for this move**; it saves automatically when you pause typing. Use **Back** and **Next move** to revisit moves and their notes. Playing a different move from an earlier position replaces the remaining moves and notes only after confirmation. You can also remove the current move and everything after it, with confirmation. Use **Edit** to continue an existing line.
 

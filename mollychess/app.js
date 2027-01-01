@@ -1469,14 +1469,14 @@ function renderOpenings() {
   $("#opening-view").innerHTML = `<div class="opening-view-heading">
     <div><button type="button" class="button secondary" data-opening-action="back-to-openings">← Openings</button>
       <h2 tabindex="-1">${escapeHTML(opening.name)}</h2><p class="subtle">Play as ${escapeHTML(opening.color)}</p></div>
-    <button type="button" class="button primary" data-opening-action="add-line">Add line</button></div>
-    <section class="card opening-lines"><h3>Repertoire</h3>${renderOpeningLines(repertoire, opening.color)}
-      ${gameLines.length ? `<h3>From games</h3>${renderOpeningLines(gameLines, opening.color)}` : ""}
-      ${reviews.length ? `<details class="opening-linked-reviews"><summary>Linked games (${reviews.length})</summary>
+    <div class="opening-view-actions">${reviews.length ? `<select class="opening-linked-reviews" aria-label="Linked games (${reviews.length})">
+        <option value="">Linked games (${reviews.length})</option>
         ${reviews.map((review) => {
           const line = opening.lines.find((entry) => entry.id === review.openingLink.lineId);
-          return `<button type="button" class="journal-history-button" data-opening-review="${escapeHTML(review.id)}">${escapeHTML(review.white)} vs ${escapeHTML(review.black)}${line ? ` · ${escapeHTML(line.name)}` : ""}</button>`;
-        }).join("")}</details>` : ""}</section>`;
+          return `<option value="${escapeHTML(review.id)}">${escapeHTML(review.white)} vs ${escapeHTML(review.black)}${line ? ` · ${escapeHTML(line.name)}` : ""}</option>`;
+        }).join("")}</select>` : ""}<button type="button" class="button primary" data-opening-action="add-line">Add line</button></div></div>
+    <section class="card opening-lines"><h3>Repertoire</h3>${renderOpeningLines(repertoire, opening.color)}
+      ${gameLines.length ? `<h3>From games</h3>${renderOpeningLines(gameLines, opening.color)}` : ""}</section>`;
   $("#opening-title").textContent = `${opening.name} · ${opening.color}`;
 }
 function renderOpeningBoard() {
@@ -2848,14 +2848,16 @@ function registerEvents() {
     } catch (error) { notify(error.message, true); }
     finally { analysing = false; setBusy(button, false); }
   });
-  $("#openings-workspace").addEventListener("click", async (event) => {
-    const reviewButton = event.target.closest("[data-opening-review]");
-    if (reviewButton && !analysing) {
+  $("#opening-view").addEventListener("change", (event) => {
+    const select = event.target.closest(".opening-linked-reviews");
+    if (select?.value) {
       const previous = selectedReviewId;
-      selectedReviewId = reviewButton.dataset.openingReview;
+      selectedReviewId = select.value;
       if (!openWorkspace("analysis")) selectedReviewId = previous;
-      return;
+      select.value = "";
     }
+  });
+  $("#openings-workspace").addEventListener("click", async (event) => {
     const button = event.target.closest("[data-opening-action]");
     if (!button || analysing) return;
     const opening = (state.openings || []).find((item) => item.id === button.closest("[data-opening-id]").dataset.openingId);

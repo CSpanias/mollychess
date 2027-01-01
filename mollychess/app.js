@@ -1486,7 +1486,7 @@ function renderOpeningBoard() {
   $("#opening-board-title").textContent = `${current.line.name} · ${{study: "Study", practice: "Practice", edit: "Edit"}[current.mode]}`;
   $("#opening-board-progress").hidden = current.mode !== "practice";
   const countMoves = current.color === "white" ? Math.ceil : Math.floor;
-  const completed = countMoves(index / 2), total = countMoves(current.line.moves.length / 2);
+  const completed = countMoves((current.mode === "practice" ? current.frontier : index) / 2), total = countMoves(current.line.moves.length / 2);
   $("#opening-board-count").textContent = `${completed}/${total}`;
   $("#opening-board-bar").max = Math.max(1, total);
   $("#opening-board-bar").value = completed;
@@ -1494,10 +1494,9 @@ function renderOpeningBoard() {
     `${ply % 2 === 0 ? `${Math.floor(ply / 2) + 1}. ` : ""}${move.san}`).join(" ") || "Starting position";
   $("#opening-board-note").textContent = current.mode === "study" && index
     ? (openingNotes(current.line)[index - 1] || "") : "";
-  $("#opening-board-back").hidden = current.mode === "practice";
-  $("#opening-board-next").hidden = current.mode === "practice";
-  $("#opening-board-back").disabled = current.loading || index === 0;
-  $("#opening-board-next").disabled = current.loading || index === current.line.moves.length;
+  $("#opening-board-back").disabled = current.loading || !!current.pendingReview || index === 0;
+  $("#opening-board-next").disabled = current.loading || !!current.pendingReview ||
+    index >= (current.mode === "practice" ? current.frontier : current.line.moves.length);
   $("#opening-board-reset").disabled = current.loading || !!current.pendingReview;
   $("#opening-board-reset").textContent = current.mode === "edit" ? "Start of line" : "Restart";
   $("#opening-board-editor").hidden = current.mode !== "edit";
@@ -1506,7 +1505,7 @@ function renderOpeningBoard() {
   $("#opening-move-note").disabled = current.mode !== "edit" || !index || current.loading;
   $("#opening-board-remove").disabled = !index || current.loading;
 }
-async function loadOpeningBoard(index) {
+async function loadOpeningBoard(index, navigating = false) {
   const current = openingBoard;
   if (!current || current.loading) return;
   current.loading = true;
@@ -1519,6 +1518,7 @@ async function loadOpeningBoard(index) {
     const position = await response.json();
     if (openingBoard !== current) return;
     current.position = position; current.index = index; current.selected = "";
+    if (current.mode === "practice" && !navigating) current.frontier = Math.max(current.frontier, index);
     if (current.mode === "edit") {
       $("#opening-move-note").value = index ? (openingNotes(current.line)[index - 1] || "") : "";
       $("#opening-note-status").textContent = "";
@@ -1526,7 +1526,9 @@ async function loadOpeningBoard(index) {
     }
     $("#opening-board-status").classList.remove("error-text");
     $("#opening-board-status").textContent = current.mode === "edit" ? (position.result ? `Game over: ${position.result}` : `${position.turn} to move. Moves save automatically.`) :
-      index === current.line.moves.length ? "End of line." : current.mode === "practice" ? "Your move." : `${position.turn} to move.`;
+      index === current.line.moves.length ? "End of line." : current.mode === "practice"
+        ? index < current.frontier ? "Reviewing played moves. Use Next move to return to practice." : "Your move."
+        : `${position.turn} to move.`;
   } catch (error) {
     if (openingBoard === current) {
       $("#opening-board-status").textContent = `Unable to load position: ${error.message}`;
@@ -1537,7 +1539,7 @@ async function loadOpeningBoard(index) {
     current.loading = false;
     if (openingBoard === current) renderOpeningBoard();
   }
-  if (openingBoard === current && current.mode === "practice" &&
+  if (!navigating && openingBoard === current && current.mode === "practice" &&
       current.index < current.line.moves.length &&
       (current.index % 2 === 0 ? "white" : "black") !== current.color) {
     current.loading = true;
@@ -1547,7 +1549,7 @@ async function loadOpeningBoard(index) {
     if (openingBoard !== current) return;
     current.loading = false;
     await loadOpeningBoard(current.index + 1);
-  } else if (openingBoard === current && current.mode === "practice" &&
+  } else if (!navigating && openingBoard === current && current.mode === "practice" &&
       current.index === current.line.moves.length && current.played && !current.failed && !current.completed) {
     current.completed = true;
     await saveOpeningReview(current, false);
@@ -1589,7 +1591,7 @@ async function saveOpeningReview(current, failed) {
 function startOpeningBoard(line, mode, color) {
   clearTimeout(openingNoteTimer);
   openingBoard = {line, mode, color, index: 0, selected: "", position: null, loading: false,
-    failed: false, played: false, completed: false, pendingReview: null};
+    failed: false, played: false, completed: false, pendingReview: null, frontier: 0};
   $("#opening-detail").hidden = false;
   $("#opening-board-section").hidden = false;
   $("#opening-board-title").textContent = `${line.name} · ${{study: "Study", practice: "Practice", edit: "Edit"}[mode]}`;
@@ -2946,20 +2948,31 @@ function registerEvents() {
   });
   $("#opening-board-back").addEventListener("click", async () => {
     const current = openingBoard;
-    if (current && current.mode !== "practice" && current.index > 0 && await saveOpeningNote() && openingBoard === current) {
-      void loadOpeningBoard(current.index - 1);
+    if (current && !current.loading && !current.pendingReview && current.index > 0 && await saveOpeningNote() && openingBoard === current) {
+      void loadOpeningBoard(current.index - 1, true);
     }
   });
   $("#opening-board-next").addEventListener("click", async () => {
     const current = openingBoard;
-    if (current && current.mode !== "practice" && current.index < current.line.moves.length && await saveOpeningNote() && openingBoard === current) {
-      void loadOpeningBoard(current.index + 1);
+    if (current && !current.loading && !current.pendingReview &&
+        current.index < (current.mode === "practice" ? current.frontier : current.line.moves.length) &&
+        await saveOpeningNote() && openingBoard === current) {
+      void loadOpeningBoard(current.index + 1, true);
     }
+  });
+  document.addEventListener("keydown", (event) => {
+    if ($("#openings-workspace").hidden || $("#opening-board-section").hidden || analysing ||
+        event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing ||
+        !["ArrowLeft", "ArrowRight"].includes(event.key) || document.querySelector("dialog[open]") ||
+        (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])"))) return;
+    event.preventDefault();
+    const button = $(event.key === "ArrowLeft" ? "#opening-board-back" : "#opening-board-next");
+    if (!button.disabled) button.click();
   });
   $("#opening-board-reset").addEventListener("click", async () => {
     const current = openingBoard;
     if (current && !current.pendingReview && !current.loading && await saveOpeningNote() && openingBoard === current) {
-      if (current.mode === "practice") { current.failed = false; current.played = false; current.completed = false; }
+      if (current.mode === "practice") { current.failed = false; current.played = false; current.completed = false; current.frontier = 0; }
       void loadOpeningBoard(0);
     }
   });
@@ -3024,7 +3037,7 @@ function registerEvents() {
   $("#opening-board").addEventListener("click", async (event) => {
     const current = openingBoard, square = event.target.closest("[data-square]")?.dataset.square;
     if (!current || !current.position || current.loading || current.pendingReview || analysing || current.mode === "study" || !square ||
-        (current.mode === "practice" && current.index >= current.line.moves.length)) return;
+        (current.mode === "practice" && (current.index < current.frontier || current.index >= current.line.moves.length))) return;
     const candidates = current.position.moves.filter((move) => move.slice(0, 4) === current.selected + square);
     if (candidates.length) {
       let move = candidates[0];

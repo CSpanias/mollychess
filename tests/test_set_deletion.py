@@ -395,6 +395,21 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator("#opening-board-status").get_by_text("Your move.", exact=True).wait_for()
         self.assertEqual(self.page.locator("#opening-board-count").inner_text(), "1/11")
         self.assertAlmostEqual(self.page.locator("#opening-board-bar").evaluate("(el) => el.value / el.max"), 1 / 11)
+        self.assertTrue(self.page.locator("#opening-board-next").is_disabled())
+        self.page.locator("#opening-board-back").click()
+        self.page.wait_for_function("document.querySelector('#opening-board-history').textContent === '1. e4'")
+        self.assertEqual(self.page.locator("#opening-board-count").inner_text(), "1/11")
+        self.page.keyboard.press("ArrowLeft")
+        self.page.wait_for_function("document.querySelector('#opening-board-history').textContent === 'Starting position'")
+        self.assertTrue(self.page.locator("#opening-board-back").is_disabled())
+        for square in ("d2", "d4"):
+            self.page.locator(f'#opening-board [data-square="{square}"]').click()
+        self.assertNotIn("review", self.saved_data()["openings"][0]["lines"][0])
+        self.page.keyboard.press("ArrowRight")
+        self.page.wait_for_function("document.querySelector('#opening-board-history').textContent === '1. e4'")
+        self.page.locator("#opening-board-next").click()
+        self.page.wait_for_function("document.querySelector('#opening-board-history').textContent === '1. e4 e5'")
+        self.assertTrue(self.page.locator("#opening-board-next").is_disabled())
         for square in ("g1", "f3"):
             self.page.locator(f'#opening-board [data-square="{square}"]').click()
         self.page.locator("#opening-board-status").get_by_text("Your move.", exact=True).wait_for()
@@ -429,6 +444,12 @@ class TrackerBrowserTests(unittest.TestCase):
             self.page.locator("#opening-board-status").get_by_text("Next review:", exact=False).wait_for()
             self.assertEqual(self.page.locator("#opening-board-count").inner_text(), "2/2")
             self.assertEqual(self.page.locator("#opening-board-bar").evaluate("(el) => el.value / el.max"), 1)
+            review = self.saved_data()["openings"][0]["lines"][0]["review"]
+            self.page.locator("#opening-board-back").click()
+            self.page.wait_for_function("document.querySelector('#opening-board-history').textContent === '1. d4 d5'")
+            self.page.locator("#opening-board-next").click()
+            self.page.wait_for_function("document.querySelector('#opening-board-history').textContent === '1. d4 d5 2. Nf3'")
+            self.assertEqual(self.saved_data()["openings"][0]["lines"][0]["review"], review)
 
         finish_line()
         line = self.saved_data()["openings"][0]["lines"][0]
@@ -564,6 +585,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.page.locator("#opening-board-history").inner_text(), "1. d4 d5")
         self.page.locator("#opening-board-reset").click()
         self.page.get_by_text("0/2", exact=True).wait_for()
+        self.page.wait_for_function("document.querySelector('#opening-board-history').textContent === 'Starting position'")
         self.assertEqual(self.page.locator("#opening-board-history").inner_text(), "Starting position")
         for square in ("d2", "d4"):
             self.page.locator(f'#opening-board [data-square="{square}"]').click()

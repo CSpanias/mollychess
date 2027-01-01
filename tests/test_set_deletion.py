@@ -1204,6 +1204,41 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertTrue(self.page.locator("#game-analysis").is_visible())
         self.assertEqual(self.page.locator("#analysis-workspace-button").get_attribute("aria-current"), "page")
 
+    def test_cycle_planned_finish_previews_suggested_and_custom_targets(self):
+        first = self.data["sets"][0]["cycles"][0]
+        first["start"], first["finish"] = "2026-12-05", "2027-01-01"
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.locator("#cycle-select").select_option("2")
+        self.page.locator('[data-tab="setup"]').click()
+        start = self.page.locator("#cycle-start")
+        target = self.page.locator("#cycle-target")
+        finish = self.page.locator("#planned-finish")
+        self.assertEqual(target.get_attribute("placeholder"), "Suggested: 14")
+        self.assertEqual(finish.inner_text(), "—")
+        start.fill("2027-01-02")
+        self.assertEqual(finish.inner_text(), "2027-01-15")
+        self.assertEqual(self.page.locator("#cycle-finish").input_value(), "")
+        self.assertEqual(self.saved_data()["sets"][0]["cycles"][1]["start"], "")
+        target.fill("7")
+        self.assertEqual(finish.inner_text(), "2027-01-08")
+        target.fill("0")
+        self.assertEqual(finish.inner_text(), "—")
+        target.fill("")
+        start.fill("2028-02-20")
+        self.assertEqual(finish.inner_text(), "2028-03-04")
+        start.fill("")
+        self.assertEqual(finish.inner_text(), "—")
+        start.fill("2027-01-02")
+        self.page.locator("#cycle-form button[type=submit]").click()
+        self.page.get_by_text("Cycle saved.", exact=True).wait_for()
+        self.assertEqual(finish.inner_text(), "2027-01-15")
+        cycle = self.saved_data()["sets"][0]["cycles"][1]
+        self.assertEqual((cycle["start"], cycle["targetDays"], cycle["finish"]), ("2027-01-02", None, ""))
+        self.page.locator("#cycle-select").select_option("3")
+        start.fill("2027-02-01")
+        self.assertEqual(finish.inner_text(), "—")
+
     def test_tracker_tabs_separate_setup_and_analysis_and_guard_changes(self):
         self.assertTrue(self.page.locator("#cycle-stats").is_visible())
         self.assertTrue(self.page.locator(".woodpecker-subnav").is_visible())

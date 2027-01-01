@@ -20,7 +20,7 @@ The first cycle is scheduled across the chosen target days. The app divides the 
 
 A new tracker contains seven cycles of 222 set positions. Cycle one defaults to a 28-day target, starting the day after the tracker is first opened. The first cycle is scheduled as eight exercises per day for 27 days, then six on the final day. Change the start or target to match your plan.
 
-**Planned finish** is calculated from the start and target. **Actual finish** is filled automatically with the latest exercise date once all exercises in that cycle are scored and dated. A start date on or before that finish is required. You can enter or override the actual finish manually; a manually entered date is preserved. If a score is removed, an automatically filled finish is cleared until the cycle is complete again.
+**Planned finish** updates as you enter the start and target, using the suggested target when no target is entered. It is a preview until you save the cycle. **Actual finish** is filled automatically with the latest exercise date once all exercises in that cycle are scored and dated. A start date on or before that finish is required. You can enter or override the actual finish manually; a manually entered date is preserved. If a score is removed, an automatically filled finish is cleared until the cycle is complete again.
 
 For later cycles, a suggested target is half the previous cycle's actual elapsed days, rounded up. Set the next start date after your chosen break. Once the cycle details are saved, use **Plan exercise dates** to distribute unscored exercises over the target days.
 

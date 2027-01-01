@@ -1872,6 +1872,11 @@ function plannedFinish(cycle) {
   const target = targetFor(cycle);
   return cycle.start && target ? addDays(cycle.start, target - 1) : "";
 }
+function renderPlannedFinish() {
+  const start = $("#cycle-start"), target = $("#cycle-target");
+  const cycle = {...chosenCycle(), start: start.value, targetDays: target.value === "" ? null : Number(target.value)};
+  $("#planned-finish").textContent = start.validity.valid && target.validity.valid ? displayDate(plannedFinish(cycle)) : "—";
+}
 function stat(label, value, detail, compact = false) {
   return `<div class="stat"${compact ? ` title="${escapeHTML(detail)}"` : ""}><span>${escapeHTML(label)}</span><strong>${escapeHTML(value)}</strong><small>${escapeHTML(detail)}</small></div>`;
 }
@@ -1916,7 +1921,7 @@ function renderTraining({keepPuzzle = false} = {}) {
   $("#cycle-target").value = cycle.targetDays ?? "";
   $("#cycle-target").placeholder = targetFor(cycle) ? `Suggested: ${targetFor(cycle)}` : "Set a target";
   $("#cycle-finish").value = cycle.finish;
-  $("#planned-finish").textContent = displayDate(plannedFinish(cycle));
+  renderPlannedFinish();
   renderExercises(items);
   renderMotifAnalysis();
 }
@@ -4174,6 +4179,8 @@ function registerEvents() {
       updatePuzzleTimer();
     } catch (error) { notify(error.message, true); }
   });
+  $("#cycle-start").addEventListener("input", renderPlannedFinish);
+  $("#cycle-target").addEventListener("input", renderPlannedFinish);
   $("#cycle-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const button = event.submitter;

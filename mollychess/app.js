@@ -753,8 +753,11 @@ async function loadGameContinuation(current, review, move) {
 }
 function resizeJournalField(textarea) {
   if (!textarea.getClientRects().length) return;
+  const {scrollX, scrollY} = window;
   textarea.style.height = "0px";
   textarea.style.height = `${textarea.scrollHeight + textarea.offsetHeight - textarea.clientHeight}px`;
+  // Collapsing the field shortens the page, which can move the scroll position.
+  window.scrollTo({left: scrollX, top: scrollY, behavior: "instant"});
 }
 function resizeJournalFields() {
   for (const field of ["notes", "cue"]) resizeJournalField($(`#journal-${field}`));

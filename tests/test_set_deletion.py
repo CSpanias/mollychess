@@ -2598,6 +2598,17 @@ class TrackerBrowserTests(unittest.TestCase):
         scroll = self.page.evaluate("window.scrollY")
         cue.press("a")
         self.assertAlmostEqual(self.page.evaluate("window.scrollY"), scroll, delta=2)
+        notes.fill("\n".join(["Middle of a long note"] * 100))
+        notes.evaluate("""(el) => {
+            el.focus({preventScroll: true});
+            const middle = el.value.length / 2;
+            el.setSelectionRange(middle, middle);
+            const box = el.getBoundingClientRect();
+            window.scrollTo({top: box.top + window.scrollY + box.height / 2 - 200, behavior: "instant"});
+        }""")
+        scroll = self.page.evaluate("window.scrollY")
+        notes.press("a")
+        self.assertAlmostEqual(self.page.evaluate("window.scrollY"), scroll, delta=2)
 
     def test_journal_backup_validation_accepts_older_data_and_rejects_bad_links(self):
         validate = "(data) => { try { validateData(data); return 'ok'; } catch (error) { return error.message; } }"

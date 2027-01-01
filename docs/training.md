@@ -1,5 +1,7 @@
 # Training
 
+Under **Settings > Interface**, choose Light, Dark or System. System follows your device's colour preference. The setting is saved with your app data and included in backups.
+
 The weekly plan is currently hidden. Previously saved plans remain in your data and backups.
 
 ## Sets and cycles

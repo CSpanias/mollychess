@@ -5,6 +5,8 @@ const DAY = 86400000;
 const GROUP_SIZE = 8;
 const DEFAULT_EXPLORER_DEPTH = 16;
 const MAX_EXPLORER_DEPTH = 30;
+const INTERFACE_THEMES = ["light", "dark", "system"];
+const systemDarkMode = window.matchMedia("(prefers-color-scheme: dark)");
 const RECENT_GAME_LIMIT = 20;
 const STARTING_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const USERNAME = /^[A-Za-z0-9_-]{1,50}$/;
@@ -57,6 +59,12 @@ function addDays(date, count) {
 }
 const displayDate = (date) => date || "—";
 const isInteger = (v, min = 0) => Number.isInteger(v) && v >= min;
+function applyInterfaceTheme(theme) {
+  document.documentElement.dataset.theme = theme === "system" ? (systemDarkMode.matches ? "dark" : "light") : theme;
+}
+systemDarkMode.addEventListener("change", () => {
+  if ((state?.interfaceTheme ?? "light") === "system") applyInterfaceTheme("system");
+});
 function validSourceUrl(value) {
   if (typeof value !== "string") return false;
   if (!value) return true;
@@ -153,6 +161,9 @@ function validateData(data) {
       !data.profiles || typeof data.profiles !== "object" ||
       Array.isArray(data.profiles)) {
     throw new Error("Unsupported or incomplete backup.");
+  }
+  if (data.interfaceTheme !== undefined && !INTERFACE_THEMES.includes(data.interfaceTheme)) {
+    throw new Error("Backup contains an invalid interface theme.");
   }
   if (data.customPuzzles !== undefined) {
     const ids = new Set();
@@ -1745,7 +1756,10 @@ function openWorkspace(id, position = null, replayTarget = null) {
   if (id === "analysis") renderReviews(position, replayTarget);
   if (id === "journal") { selectedJournalId = ""; journalView = "list"; renderJournal(); }
   if (id === "openings") renderOpenings();
-  if (id === "settings") $("#explorer-depth-setting").value = state.analysisSettings?.explorerDepth ?? DEFAULT_EXPLORER_DEPTH;
+  if (id === "settings") {
+    $("#explorer-depth-setting").value = state.analysisSettings?.explorerDepth ?? DEFAULT_EXPLORER_DEPTH;
+    $("#interface-theme").value = state.interfaceTheme ?? "light";
+  }
   $("#home-workspace").hidden = id !== "home";
   $("#tracker-workspace").hidden = id !== "tracker";
   $("#tactics-nav").hidden = id !== "tracker";
@@ -3233,6 +3247,25 @@ function registerEvents() {
       if (!selectedReview()) $("#analysis-menu summary").focus({preventScroll: true});
     }
   });
+  $("#interface-theme").addEventListener("change", async (event) => {
+    const input = event.currentTarget, theme = input.value;
+    if (analysing) {
+      input.value = state.interfaceTheme ?? "light";
+      notify("Wait for the current operation before changing the interface theme.", true);
+      return;
+    }
+    if (!INTERFACE_THEMES.includes(theme)) { input.value = state.interfaceTheme ?? "light"; notify("Invalid interface theme.", true); return; }
+    analysing = true; input.disabled = true;
+    try {
+      const next = clone(state);
+      next.interfaceTheme = theme;
+      await persist(next);
+      applyInterfaceTheme(theme);
+    } catch (error) {
+      input.value = state.interfaceTheme ?? "light";
+      notify(`Could not save interface theme: ${error.message}`, true);
+    } finally { analysing = false; input.disabled = false; }
+  });
   $("#analysis-settings-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     if (analysing) return;
@@ -4186,7 +4219,7 @@ function registerEvents() {
       if (!window.confirm("Restoring replaces all current app data. Continue?")) return;
       setBusy(button, true, "Restoring…");
       const next = migrateData(JSON.parse(await file.text()));
-      validateData(next); await persist(next); cycleNo = 1; groupNo = 0; $("#cycle-select").value = "1";
+      validateData(next); await persist(next); applyInterfaceTheme(state.interfaceTheme ?? "light"); cycleNo = 1; groupNo = 0; $("#cycle-select").value = "1";
       activeUser = state.activeUser || Object.keys(state.profiles)[0] || ""; $("#username").value = activeUser;
       $("#recent-username").value = state.recentGames?.[$("#recent-platform").value]?.username || activeUser;
       selectedReviewId = ""; selectedJournalId = ""; journalView = "list"; openingId = ""; openingBoard = null;
@@ -4206,6 +4239,7 @@ async function main() {
     revision = responseData.revision;
     state = data ? migrateData(data) : emptyData();
     validateData(state);
+    applyInterfaceTheme(state.interfaceTheme ?? "light");
     for (const cycle of [...selectedSet().cycles].sort((a, b) => a.cycle - b.cycle)) {
       const items = exercisesFor(cycle.cycle);
       if (!items.length) continue;

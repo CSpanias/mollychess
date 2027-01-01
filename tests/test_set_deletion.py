@@ -3882,6 +3882,99 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator('[data-square="a3"]').click()
         self.page.wait_for_function("document.querySelector('.explorer-history').textContent.includes('a3')")
 
+    def test_interface_theme_persists_and_follows_system(self):
+        self.page.emulate_media(color_scheme="dark")
+        self.page.locator("#settings-workspace-button").click()
+        theme = self.page.locator("#interface-theme")
+        self.assertEqual(theme.input_value(), "light")
+        self.assertEqual(self.page.locator("html").get_attribute("data-theme"), "light")
+        theme.select_option("dark")
+        self.page.wait_for_function("document.documentElement.dataset.theme === 'dark'")
+        self.assertEqual(self.saved_data()["interfaceTheme"], "dark")
+        self.page.reload()
+        self.page.locator("#settings-workspace-button").click()
+        self.assertEqual(theme.input_value(), "dark")
+        self.assertEqual(self.page.locator("html").get_attribute("data-theme"), "dark")
+        self.page.emulate_media(color_scheme="light")
+        self.assertEqual(self.page.locator("html").get_attribute("data-theme"), "dark")
+        theme.select_option("system")
+        self.page.wait_for_function("document.documentElement.dataset.theme === 'light'")
+        self.assertEqual(self.saved_data()["interfaceTheme"], "system")
+        self.page.emulate_media(color_scheme="dark")
+        self.page.wait_for_function("document.documentElement.dataset.theme === 'dark'")
+        self.page.reload()
+        self.page.locator("#settings-workspace-button").click()
+        self.assertEqual(theme.input_value(), "system")
+        self.assertEqual(self.page.locator("html").get_attribute("data-theme"), "dark")
+        self.page.locator("#tracker-workspace-button").click()
+        with self.page.expect_download() as backup_event:
+            self.page.locator("#backup-button").click()
+        with open(backup_event.value.path(), encoding="utf-8") as file:
+            self.assertEqual(json.load(file)["interfaceTheme"], "system")
+        self.page.locator("#settings-workspace-button").click()
+        theme.select_option("light")
+        self.page.wait_for_function("document.documentElement.dataset.theme === 'light'")
+        self.page.locator("#tracker-workspace-button").click()
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        self.page.locator("#backup-file").set_input_files(backup_event.value.path())
+        self.page.wait_for_function("document.documentElement.dataset.theme === 'dark'")
+        self.page.locator("#settings-workspace-button").click()
+        self.assertEqual(theme.input_value(), "system")
+        invalid = copy.deepcopy(self.saved_data())
+        invalid["interfaceTheme"] = "sepia"
+        self.assertIn("invalid interface theme", self.page.evaluate(
+            "(data) => { try { validateData(data); return 'valid'; } catch (e) { return e.message; } }", invalid))
+        self.page.route("**/api/data", lambda route: route.fulfill(status=500, json={"error": "Storage unavailable"}), times=1)
+        theme.select_option("light")
+        self.page.get_by_text("Could not save interface theme: Storage unavailable", exact=True).wait_for()
+        self.assertEqual(theme.input_value(), "system")
+        self.assertEqual(self.page.locator("html").get_attribute("data-theme"), "dark")
+        self.assertEqual(self.saved_data()["interfaceTheme"], "system")
+
+    def test_dark_theme_keeps_puzzle_and_navigation_readable(self):
+        self.data["interfaceTheme"] = "dark"
+        self.data["gameReviews"] = [game_review("review", "Alice")]
+        self.data["customPuzzles"] = [{
+            "id": "one", "name": "One", "fen": chess.STARTING_FEN, "source": "Saved position",
+            "text": "1. e4", "lines": [[{"uci": "e2e4", "san": "e4", "marked": False}]],
+        }]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.locator("#tactics-custom").click()
+        self.page.locator('[data-custom-open="one"]').click()
+        self.page.locator("#custom-practice-board button").first.wait_for()
+        contrast = """([text, background]) => {
+          const rgb = (selector, property) => getComputedStyle(document.querySelector(selector))[property]
+            .match(/\\d+/g).slice(0, 3).map(Number);
+          const luminance = (values) => values.map((value) => {
+            const channel = value / 255;
+            return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+          }).reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0);
+          const a = luminance(rgb(text, "color")), b = luminance(rgb(background, "backgroundColor"));
+          return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        }"""
+        for text, background in (("#custom-practice-title", "#custom-practice"),
+                                 ("#custom-practice-turn", "#custom-practice"),
+                                 ('[data-custom-action="check"]', '[data-custom-action="check"]'),
+                                 ('[data-custom-action="reset"]', '[data-custom-action="reset"]'),
+                                 (".tracker-subnav .tab.active", "#tactics-nav")):
+            self.assertGreaterEqual(self.page.evaluate(contrast, [text, background]), 4.5, text)
+        self.assertEqual(self.page.locator("#custom-practice-board .light").first.evaluate(
+            "(el) => getComputedStyle(el).backgroundColor"), "rgb(223, 196, 160)")
+        self.page.locator("#custom-practice-close").click()
+        self.assertGreaterEqual(self.page.evaluate(contrast, ['.chess-refresh-info summary', '.card']), 4.5)
+        self.page.locator("#home-workspace-button").click()
+        self.assertGreaterEqual(self.page.evaluate(contrast, [".home-card h3", ".home-card"]), 4.5)
+        self.page.locator("#analysis-workspace-button").click()
+        self.assertGreaterEqual(self.page.evaluate(contrast, [".recent-games-list th", ".recent-games-list th"]), 4.5)
+        self.assertGreaterEqual(self.page.evaluate(contrast, [".analysis-resource span", ".analysis-menu-panel"]), 4.5)
+        self.select_review("review")
+        self.page.wait_for_selector("#game-replay-moves")
+        switch = self.page.get_by_role("switch", name="Engine")
+        off = switch.evaluate("(el) => getComputedStyle(el).backgroundColor")
+        switch.check()
+        self.assertNotEqual(switch.evaluate("(el) => getComputedStyle(el).backgroundColor"), off)
+
     def test_explorer_depth_setting_and_black_evaluation(self):
         self.data["gameReviews"] = [{
             "id": "review", "pgn": "1. e4 e5 1-0", "color": "black",

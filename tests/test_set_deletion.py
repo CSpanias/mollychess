@@ -377,6 +377,30 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.page.locator("#puzzle-lines").input_value(), "1. e4")
         self.assertEqual(self.saved_data()["sets"][0]["puzzles"]["1"], chess.STARTING_FEN)
 
+    def test_opening_progress_counts_eleven_white_moves(self):
+        replay = game_replay("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 "
+                             "6. Re1 b5 7. Bb3 d6 8. c3 O-O 9. h3 Nb8 10. d4 Nbd7 11. c4 1-0")
+        self.data["openings"] = [{"id": "ruy", "name": "Ruy Lopez", "color": "white", "lines": [{
+            "id": "main", "name": "Main", "text": "Main line", "notes": "",
+            "moves": [{"uci": move["uci"], "san": move["san"], "marked": False} for move in replay["moves"]],
+        }]}]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.locator("#openings-workspace-button").click()
+        self.opening_action("practice")
+        self.page.locator("#opening-board-status").get_by_text("Your move.", exact=True).wait_for()
+        self.assertEqual(self.page.locator("#opening-board-count").inner_text(), "0/11")
+        for square in ("e2", "e4"):
+            self.page.locator(f'#opening-board [data-square="{square}"]').click()
+        self.page.locator("#opening-board-status").get_by_text("Your move.", exact=True).wait_for()
+        self.assertEqual(self.page.locator("#opening-board-count").inner_text(), "1/11")
+        self.assertAlmostEqual(self.page.locator("#opening-board-bar").evaluate("(el) => el.value / el.max"), 1 / 11)
+        for square in ("g1", "f3"):
+            self.page.locator(f'#opening-board [data-square="{square}"]').click()
+        self.page.locator("#opening-board-status").get_by_text("Your move.", exact=True).wait_for()
+        self.assertEqual(self.page.locator("#opening-board-count").inner_text(), "2/11")
+        self.assertAlmostEqual(self.page.locator("#opening-board-bar").evaluate("(el) => el.value / el.max"), 2 / 11)
+
     def test_opening_review_schedule_and_opponent_delay(self):
         self.data["openings"] = [{"id": "colle", "name": "Colle", "color": "white", "lines": [{
             "id": "main", "name": "Main", "text": "d4 d5 Nf3", "notes": "",
@@ -396,18 +420,22 @@ class TrackerBrowserTests(unittest.TestCase):
             for square in ("d2", "d4"):
                 self.page.locator(f'#opening-board [data-square="{square}"]').click()
             self.page.get_by_text("Opponent is thinking…", exact=True).wait_for()
-            self.assertEqual(self.page.locator("#opening-board-progress").inner_text(), "1 of 3 half-moves")
-            self.page.get_by_text("2 of 3 half-moves", exact=True).wait_for()
+            self.assertEqual(self.page.locator("#opening-board-progress").inner_text(), "1/2")
+            self.assertEqual(self.page.locator("#opening-board-bar").evaluate("(el) => el.value / el.max"), 0.5)
+            self.page.locator("#opening-board-status").get_by_text("Your move.", exact=True).wait_for()
             self.assertGreaterEqual(self.page.evaluate("performance.now()") - started, 900)
             for square in ("g1", "f3"):
                 self.page.locator(f'#opening-board [data-square="{square}"]').click()
             self.page.locator("#opening-board-status").get_by_text("Next review:", exact=False).wait_for()
+            self.assertEqual(self.page.locator("#opening-board-count").inner_text(), "2/2")
+            self.assertEqual(self.page.locator("#opening-board-bar").evaluate("(el) => el.value / el.max"), 1)
 
         finish_line()
         line = self.saved_data()["openings"][0]["lines"][0]
         self.assertEqual(line["review"], {"interval": 1, "due": "2027-01-02", "needsPractice": False})
         self.page.locator("#opening-board-reset").click()
-        self.page.get_by_text("0 of 3 half-moves", exact=True).wait_for()
+        self.page.get_by_text("0/2", exact=True).wait_for()
+        self.assertEqual(self.page.locator("#opening-board-bar").evaluate("(el) => el.value"), 0)
         finish_line()
         self.assertEqual(self.saved_data()["openings"][0]["lines"][0]["review"],
                          {"interval": 2, "due": "2027-01-03", "needsPractice": False})
@@ -429,7 +457,7 @@ class TrackerBrowserTests(unittest.TestCase):
                          {"interval": 0, "due": "2027-01-04", "needsPractice": True})
         for square in ("d2", "d4"):
             self.page.locator(f'#opening-board [data-square="{square}"]').click()
-        self.page.get_by_text("2 of 3 half-moves", exact=True).wait_for()
+        self.page.locator("#opening-board-status").get_by_text("Your move.", exact=True).wait_for()
         for square in ("g1", "f3"):
             self.page.locator(f'#opening-board [data-square="{square}"]').click()
         self.page.locator("#opening-board-status").get_by_text("End of line.", exact=True).wait_for()
@@ -531,14 +559,15 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.page.locator("#opening-board-history").inner_text(), "Starting position")
         for square in ("d2", "d4"):
             self.page.locator(f'#opening-board [data-square="{square}"]').click()
-        self.page.get_by_text("2 of 3 half-moves").wait_for()
+        self.page.locator("#opening-board-status").get_by_text("Your move.", exact=True).wait_for()
+        self.assertEqual(self.page.locator("#opening-board-count").inner_text(), "1/2")
         self.assertEqual(self.page.locator("#opening-board-history").inner_text(), "1. d4 d5")
         self.page.locator("#opening-board-reset").click()
-        self.page.get_by_text("0 of 3 half-moves").wait_for()
+        self.page.get_by_text("0/2", exact=True).wait_for()
         self.assertEqual(self.page.locator("#opening-board-history").inner_text(), "Starting position")
         for square in ("d2", "d4"):
             self.page.locator(f'#opening-board [data-square="{square}"]').click()
-        self.page.get_by_text("2 of 3 half-moves").wait_for()
+        self.page.locator("#opening-board-status").get_by_text("Your move.", exact=True).wait_for()
         for square in ("g1", "f3"):
             self.page.locator(f'#opening-board [data-square="{square}"]').click()
         self.page.locator("#opening-board-status").get_by_text("End of line.", exact=False).wait_for()
@@ -583,11 +612,15 @@ class TrackerBrowserTests(unittest.TestCase):
             self.page.locator(f'#opening-board [data-square="{square}"]').click()
         self.page.get_by_text("White to move. Move saved.", exact=True).wait_for()
         self.opening_action("practice")
-        self.page.get_by_text("1 of 2 half-moves").wait_for()
+        self.page.locator("#opening-board-status").get_by_text("Your move.", exact=True).wait_for()
+        self.assertEqual(self.page.locator("#opening-board-count").inner_text(), "0/1")
+        self.assertEqual(self.page.locator("#opening-board-bar").evaluate("(el) => el.value"), 0)
         self.assertNotIn("review", self.saved_data()["openings"][0]["lines"][0])
         for square in ("e7", "e5"):
             self.page.locator(f'#opening-board [data-square="{square}"]').click()
         self.page.locator("#opening-board-status").get_by_text("End of line.", exact=False).wait_for()
+        self.assertEqual(self.page.locator("#opening-board-count").inner_text(), "1/1")
+        self.assertEqual(self.page.locator("#opening-board-bar").evaluate("(el) => el.value / el.max"), 1)
         self.page.locator("#home-workspace-button").click()
         self.page.locator("#openings-workspace-button").click()
         self.assertTrue(self.page.locator("#opening-list").is_visible())

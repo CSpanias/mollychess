@@ -1485,7 +1485,11 @@ function renderOpeningBoard() {
   $("#opening-board").innerHTML = explorerBoard(current.position, current.color, current.selected, "");
   $("#opening-board-title").textContent = `${current.line.name} · ${{study: "Study", practice: "Practice", edit: "Edit"}[current.mode]}`;
   $("#opening-board-progress").hidden = current.mode !== "practice";
-  $("#opening-board-progress").textContent = `${index} of ${current.line.moves.length} half-moves`;
+  const countMoves = current.color === "white" ? Math.ceil : Math.floor;
+  const completed = countMoves(index / 2), total = countMoves(current.line.moves.length / 2);
+  $("#opening-board-count").textContent = `${completed}/${total}`;
+  $("#opening-board-bar").max = Math.max(1, total);
+  $("#opening-board-bar").value = completed;
   $("#opening-board-history").textContent = current.line.moves.slice(0, index).map((move, ply) =>
     `${ply % 2 === 0 ? `${Math.floor(ply / 2) + 1}. ` : ""}${move.san}`).join(" ") || "Starting position";
   $("#opening-board-note").textContent = current.mode === "study" && index
@@ -1592,7 +1596,8 @@ function startOpeningBoard(line, mode, color) {
   $("#opening-board-close").textContent = "Back to lines";
   $("#opening-board").replaceChildren();
   $("#opening-board-progress").hidden = mode !== "practice";
-  $("#opening-board-progress").textContent = "";
+  $("#opening-board-count").textContent = "";
+  $("#opening-board-bar").value = 0;
   $("#opening-board-history").textContent = "";
   $("#opening-board-note").textContent = "";
   $("#opening-board-status").classList.remove("error-text");

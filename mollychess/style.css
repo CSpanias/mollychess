@@ -127,3 +127,6 @@ main:has(#journal-workspace:not([hidden]) #journal-entry:not([hidden])){max-widt
 :root[data-theme="dark"] .motif-menu{background:#1d2c26;border-color:#3b5044;color:#e3ebe5}
 .opening-review-status{font-size:12px;color:#526b60}
 :root[data-theme="dark"] .opening-review-status{color:#b4c7ba}
+.opening-practice-progress{display:flex;align-items:center;gap:12px;margin:16px 0;color:#526b60;font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}.opening-practice-progress progress{appearance:none;flex:1;max-width:240px;min-width:0;height:8px;border:0;border-radius:8px;overflow:hidden;background:#dce8d7;accent-color:#438d69}.opening-practice-progress progress::-webkit-progress-bar{background:#dce8d7;border-radius:8px}.opening-practice-progress progress::-webkit-progress-value{background:#438d69;border-radius:8px}.opening-practice-progress progress::-moz-progress-bar{background:#438d69;border-radius:8px}
+:root[data-theme="dark"] .opening-practice-progress{color:#b4c7ba}
+:root[data-theme="dark"] .opening-practice-progress progress,:root[data-theme="dark"] .opening-practice-progress progress::-webkit-progress-bar{background:#40564a}

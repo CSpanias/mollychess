@@ -359,7 +359,7 @@
           <p id="opening-board-status" role="status"></p>
           <button type="button" id="opening-review-retry" class="button secondary" hidden>Retry saving review</button>
           <div class="opening-board-layout"><div id="opening-board"></div><div>
-            <p id="opening-board-progress" hidden></p><p id="opening-board-history"></p><p id="opening-board-note"></p>
+            <div id="opening-board-progress" class="opening-practice-progress" hidden><span id="opening-board-count"></span><progress id="opening-board-bar" max="1" value="0" aria-label="Opening practice moves completed"></progress></div><p id="opening-board-history"></p><p id="opening-board-note"></p>
             <div class="explorer-controls"><button type="button" id="opening-board-back" class="button secondary">Back</button><button type="button" id="opening-board-next" class="button secondary">Next move</button><button type="button" id="opening-board-reset" class="button secondary">Restart</button></div>
             <div id="opening-board-editor" class="stack" hidden>
               <label>Line name<input id="opening-board-name" maxlength="160"></label>

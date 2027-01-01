@@ -1815,6 +1815,18 @@ function selectedMotifs(row) {
 function sameMotifs(a, b) {
   return a.length === b.length && a.every((value) => b.some((other) => other.toLowerCase() === value.toLowerCase()));
 }
+function positionMotifMenu(menu) {
+  const trigger = menu.closest(".motif-picker").querySelector(".motif-trigger");
+  const rect = trigger.getBoundingClientRect(), margin = 12, gap = 6;
+  const width = Math.min(300, window.innerWidth - margin * 2);
+  const above = rect.top - margin, below = window.innerHeight - rect.bottom - margin;
+  const openAbove = above > below;
+  menu.style.width = `${width}px`;
+  menu.style.left = `${Math.max(margin, Math.min(rect.left, window.innerWidth - width - margin))}px`;
+  menu.style.maxHeight = `${Math.max(0, (openAbove ? above : below) - gap)}px`;
+  menu.style.top = openAbove ? "auto" : `${rect.bottom + gap}px`;
+  menu.style.bottom = openAbove ? `${window.innerHeight - rect.top + gap}px` : "auto";
+}
 function renderMotifAnalysis() {
   const set = selectedSet(), rows = new Map();
   for (const item of set.exercises) {
@@ -1881,8 +1893,8 @@ function trainingStats(items) {
   const solved = scored.filter(isSolved).length;
   return {scored, timed, solved, seconds: timed.reduce((s, e) => s + e.seconds, 0)};
 }
-function renderTraining() {
-  closePuzzle();
+function renderTraining({keepPuzzle = false} = {}) {
+  if (!keepPuzzle) closePuzzle();
   $("#set-select").innerHTML = state.sets.map((set) => {
     const start = set.cycles.find((c) => c.cycle === 1)?.start || "not scheduled";
     const scored = set.exercises.filter((e) => e.score !== null).length;
@@ -1937,8 +1949,14 @@ function renderExercises(items) {
     <td><input data-field="date" type="date" aria-label="Exercise ${e.position} date" value="${escapeHTML(e.date)}"></td>
     <td><input data-field="seconds" type="number" min="0" step="1" aria-label="Exercise ${e.position} solve seconds" value="${escapeHTML(e.seconds ?? "")}"></td>
     <td><select data-field="result" aria-label="Exercise ${e.position} result">${resultOptions(resultValue(e))}</select></td>
-    <td><details class="motif-picker"><summary><span class="motif-show">Show</span><span class="motif-hide">Hide</span><span class="sr-only"> motifs for exercise ${e.position}</span></summary><div class="motif-options">${options.map((motif) => `<label><input type="checkbox" value="${escapeHTML(motif)}"${selected.some((value) => value.toLowerCase() === motif.toLowerCase()) ? " checked" : ""}>${escapeHTML(motif)}</label>`).join("")}</div><label>Custom motif<input class="custom-motif" maxlength="100" aria-label="Custom motif for exercise ${e.position}"></label><button class="button secondary add-motif" type="button">Add motif</button><p class="motif-save-status" role="status"></p><button class="button secondary retry-motifs" type="button" hidden>Retry saving motifs</button></details></td><td><button class="button secondary timer-button" type="button" aria-label="Start timer for exercise ${e.position}">Start</button><span class="timer-remaining" role="timer" aria-label="Exercise ${e.position} time remaining"></span></td></tr>`;
+    <td><div class="motif-picker"><button type="button" class="button secondary motif-trigger" popovertarget="motif-menu-${e.position}" aria-label="Select motifs for exercise ${e.position}" aria-expanded="false">Select motifs ▾</button><div class="motif-menu" id="motif-menu-${e.position}" popover="auto" role="group" aria-label="Motifs for exercise ${e.position}"><div class="motif-options">${options.map((motif) => `<label><input type="checkbox" value="${escapeHTML(motif)}"${selected.some((value) => value.toLowerCase() === motif.toLowerCase()) ? " checked" : ""}>${escapeHTML(motif)}</label>`).join("")}</div><label>Custom motif<input class="custom-motif" maxlength="100" aria-label="Custom motif for exercise ${e.position}"></label><button class="button secondary add-motif" type="button">Add motif</button><p class="motif-save-status" role="status"></p><button class="button secondary retry-motifs" type="button" hidden>Retry saving motifs</button></div></div></td><td><button class="button secondary timer-button" type="button" aria-label="Start timer for exercise ${e.position}">Start</button><span class="timer-remaining" role="timer" aria-label="Exercise ${e.position} time remaining"></span></td></tr>`;
   }).join("");
+  for (const menu of $("#exercise-rows").querySelectorAll(".motif-menu")) {
+    menu.addEventListener("beforetoggle", (event) => {
+      menu.closest(".motif-picker").querySelector(".motif-trigger").setAttribute("aria-expanded", String(event.newState === "open"));
+      if (event.newState === "open") positionMotifMenu(menu);
+    });
+  }
 }
 function updatePuzzleTimer() {
   const elapsed = Math.max(0, performance.now() - timer.started);
@@ -3864,7 +3882,7 @@ function registerEvents() {
     $("#puzzle-solution-reveal").textContent = solution.text;
     $("#puzzle-solution-reveal").hidden = false;
   });
-  $("#puzzle-save-next").addEventListener("click", async (event) => {
+  async function savePuzzleResult(event, advance) {
     if (!puzzle || analysing) return;
     const current = puzzle, button = event.currentTarget;
     try {
@@ -3895,6 +3913,12 @@ function registerEvents() {
       analysing = true; setBusy(button, true, "Saving…");
       await persist(next);
       current.scoreDraft = result;
+      if (!advance) {
+        renderTraining({keepPuzzle: true}); renderChess(); renderPuzzle();
+        notify(`Exercise saved.${warning ? ` ${warning}` : ""}`);
+        void automaticChessRefresh();
+        return;
+      }
       closePuzzle();
       const remaining = exercisesFor(cycleNo);
       const nextIndex = remaining.findIndex((exercise) => exercise.score === null);
@@ -3907,7 +3931,9 @@ function registerEvents() {
       void automaticChessRefresh();
     } catch (error) { notify(error.message, true); }
     finally { analysing = false; setBusy(button, false); }
-  });
+  }
+  $("#puzzle-save").addEventListener("click", (event) => { void savePuzzleResult(event, false); });
+  $("#puzzle-save-next").addEventListener("click", (event) => { void savePuzzleResult(event, true); });
   $("#puzzle-panel").addEventListener("click", (event) => {
     if (!puzzle?.position || analysing) return;
     if (event.target.closest("#puzzle-analyse")) {
@@ -4078,6 +4104,20 @@ function registerEvents() {
       if (focused?.isConnected && !focused.hidden) focused.focus({preventScroll: true});
     }
   }
+  const repositionMotifMenu = (event) => {
+    const menu = document.querySelector(".motif-menu:popover-open");
+    if (!menu || (event && menu.contains(event.target))) return;
+    const trigger = menu.closest(".motif-picker").querySelector(".motif-trigger");
+    const rect = trigger.getBoundingClientRect(), container = trigger.closest(".table-wrap").getBoundingClientRect();
+    if (rect.right <= container.left || rect.left >= container.right ||
+        rect.bottom <= 0 || rect.top >= window.innerHeight) {
+      menu.hidePopover();
+      return;
+    }
+    positionMotifMenu(menu);
+  };
+  document.addEventListener("scroll", repositionMotifMenu, true);
+  window.addEventListener("resize", () => repositionMotifMenu());
   $("#exercise-rows").addEventListener("change", (event) => {
     const input = event.target;
     if (input.matches('.motif-options input[type="checkbox"]')) void saveRowMotifs(input.closest("tr"));

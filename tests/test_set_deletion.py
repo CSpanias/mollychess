@@ -185,6 +185,40 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.saved_data()["sets"][0]["puzzles"]["1"],
                          "7k/P7/8/8/8/8/8/7K w - - 0 1")
 
+    def test_save_puzzle_result_keeps_current_puzzle_open(self):
+        training = self.data["sets"][0]
+        training["last"] = 2
+        training["puzzles"] = {"1": chess.STARTING_FEN, "2": chess.STARTING_FEN}
+        training["exercises"].extend({**exercise, "position": 2} for exercise in list(training["exercises"]))
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.locator('[aria-label="Exercise 1 solve seconds"]').fill("23")
+        self.page.locator('[aria-label="Open puzzle 1"]').click()
+        self.page.locator("#puzzle-board button").first.wait_for()
+        self.page.locator("#puzzle-save").click()
+        self.assertIn("Choose Solved or Not solved", self.page.locator("#puzzle-notice").inner_text())
+        self.page.locator("#puzzle-result").select_option("1")
+        self.page.route("**/api/data", lambda route: route.fulfill(status=500, json={"error": "Storage unavailable"}), times=1)
+        self.page.locator("#puzzle-save").click()
+        self.page.get_by_text("Storage unavailable", exact=True).wait_for()
+        self.assertIsNone(self.saved_data()["sets"][0]["exercises"][0]["score"])
+        self.assertEqual(self.page.locator("#puzzle-result").input_value(), "1")
+        self.page.locator("#puzzle-save").click()
+        self.page.get_by_text("Exercise saved.", exact=True).wait_for()
+        self.assertTrue(self.page.locator("#puzzle-dialog").evaluate("(el) => el.open"))
+        self.assertEqual(self.page.locator("#puzzle-title").inner_text(), "Exercise 1")
+        item = self.saved_data()["sets"][0]["exercises"][0]
+        self.assertEqual((item["score"], item["seconds"]), (1, 23))
+        self.assertEqual(item["date"], self.page.evaluate("new Date().toISOString().slice(0, 10)"))
+        self.assertEqual(self.page.locator('[aria-label="Exercise 1 result"]').input_value(), "1")
+        self.assertIn("1 of 2 saved", self.page.locator("#puzzle-session-progress").inner_text())
+        self.page.locator("#puzzle-close").click()
+        self.assertFalse(self.page.locator("#puzzle-dialog").evaluate("(el) => el.open"))
+        self.page.locator('[aria-label="Open puzzle 1"]').click()
+        self.page.locator("#puzzle-board button").first.wait_for()
+        self.page.locator("#puzzle-save-next").click()
+        self.page.locator("#puzzle-title").get_by_text("Exercise 2", exact=True).wait_for()
+
     def test_focused_session_scores_saved_lines_and_saves_before_next(self):
         start = chess.STARTING_FEN
         training = self.data["sets"][0]
@@ -1005,6 +1039,8 @@ class TrackerBrowserTests(unittest.TestCase):
         check = self.page.get_by_role("button", name="Check Solution").bounding_box()
         self.assertEqual((check["width"], check["height"]), (score["width"], score["height"]))
         self.assertEqual(check["y"], score["y"])
+        self.assertEqual(check["y"], self.page.locator("#puzzle-save").bounding_box()["y"])
+        self.assertLess(self.page.locator("#puzzle-save").bounding_box()["x"], self.page.locator("#puzzle-save-next").bounding_box()["x"])
         self.assertEqual(check["y"], self.page.locator("#puzzle-save-next").bounding_box()["y"])
         button = self.page.locator("#puzzle-reveal")
         text_fits = """(button) => {
@@ -1491,6 +1527,50 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.page.locator("#set-select option").count(), 2)
         self.assertTrue(self.page.locator("#delete-set").is_enabled())
 
+    def test_motif_dropdown_is_compact_and_dismissible(self):
+        self.data["interfaceTheme"] = "dark"
+        selected = self.data["sets"][0]
+        selected["last"] = 2
+        selected["exercises"].extend({**exercise, "position": 2} for exercise in list(selected["exercises"]))
+        selected["motifs"] = {"1": ["Fork"]}
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.set_viewport_size({"width": 1280, "height": 720})
+        first = self.page.locator('#exercise-rows tr[data-position="1"]')
+        trigger = first.get_by_role("button", name="Select motifs for exercise 1")
+        row_height = first.bounding_box()["height"]
+        self.assertNotIn("Fork", trigger.inner_text())
+        trigger.click()
+        menu = first.get_by_role("group", name="Motifs for exercise 1")
+        self.assertTrue(menu.is_visible())
+        self.assertEqual(trigger.get_attribute("aria-expanded"), "true")
+        self.assertEqual(first.bounding_box()["height"], row_height)
+        self.assertTrue(menu.get_by_label("Fork", exact=True).is_checked())
+        menu.get_by_label("Pin", exact=True).check()
+        self.page.wait_for_function("!document.querySelector('#tracker-workspace').inert")
+        self.assertEqual(self.saved_data()["sets"][0]["motifs"]["1"], ["Fork", "Pin"])
+        self.assertTrue(menu.is_visible())
+        self.page.keyboard.press("Escape")
+        self.assertTrue(menu.is_hidden())
+        self.assertEqual(trigger.get_attribute("aria-expanded"), "false")
+        self.assertTrue(trigger.evaluate("(el) => document.activeElement === el"))
+        self.page.set_viewport_size({"width": 320, "height": 600})
+        trigger.scroll_into_view_if_needed()
+        trigger.click()
+        bounds = menu.bounding_box()
+        self.assertGreaterEqual(bounds["x"], 0)
+        self.assertGreaterEqual(bounds["y"], 0)
+        self.assertLessEqual(bounds["x"] + bounds["width"], 320)
+        self.assertLessEqual(bounds["y"] + bounds["height"], 600)
+        first.locator("xpath=ancestor::div[contains(@class, 'table-wrap')]").evaluate("(el) => { el.scrollLeft = 0; el.dispatchEvent(new Event('scroll')); }")
+        self.assertTrue(menu.is_hidden())
+        trigger.scroll_into_view_if_needed()
+        trigger.click()
+        self.assertTrue(menu.get_by_label("Pin", exact=True).is_checked())
+        self.page.mouse.click(2, 2)
+        self.assertTrue(menu.is_hidden())
+        self.assertEqual(trigger.get_attribute("aria-expanded"), "false")
+
     def test_motifs_are_hidden_shared_and_analyzed_by_cycle(self):
         selected = self.data["sets"][0]
         selected["exercises"][0].update(score=0, maximum=2, note="Old free text")
@@ -1500,9 +1580,9 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.wait_for_selector("#set-select option", state="attached")
         self.page.select_option("#cycle-select", "1")
         picker = self.page.locator(".motif-picker")
-        self.assertFalse(picker.evaluate("(el) => el.open"))
+        self.assertFalse(picker.locator(".motif-menu").evaluate("(el) => el.matches(':popover-open')"))
         self.assertFalse(self.page.locator("#motifs").is_visible())
-        picker.locator("summary").click()
+        picker.locator(".motif-trigger").click()
         self.assertTrue(picker.locator('input[value="Old free text"]').is_checked())
         self.assertEqual(picker.locator('input[value="Later note"]').count(), 0)
         picker.locator('input[value="Old free text"]').uncheck()
@@ -1516,11 +1596,11 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(saved["motifs"]["1"], ["Fork", "M3", "Back rank"])
         self.assertEqual(saved["exercises"][0]["note"], "Old free text")
         self.assertEqual(saved["exercises"][1]["note"], "Later note")
-        self.assertFalse(self.page.locator(".motif-picker").evaluate("(el) => el.open"))
+        self.assertFalse(self.page.locator(".motif-menu").evaluate("(el) => el.matches(':popover-open')"))
         self.page.select_option("#cycle-select", "2")
         picker = self.page.locator(".motif-picker")
-        self.assertFalse(picker.evaluate("(el) => el.open"))
-        picker.locator("summary").click()
+        self.assertFalse(picker.locator(".motif-menu").evaluate("(el) => el.matches(':popover-open')"))
+        picker.locator(".motif-trigger").click()
         for value in ("Fork", "M3", "Back rank"):
             self.assertTrue(picker.locator(f'input[value="{value}"]').is_checked())
         self.page.locator('[data-tab="motifs"]').click()
@@ -1529,7 +1609,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(sum("Fork" in row and "0.0%" in row for row in rows), 2)
         self.page.reload()
         self.page.wait_for_selector("#set-select option", state="attached")
-        self.assertFalse(self.page.locator(".motif-picker").evaluate("(el) => el.open"))
+        self.assertFalse(self.page.locator(".motif-menu").evaluate("(el) => el.matches(':popover-open')"))
         self.assertFalse(self.page.locator("#motifs").is_visible())
 
     def test_discovered_check_is_merged_into_discovered_attack(self):
@@ -1537,7 +1617,7 @@ class TrackerBrowserTests(unittest.TestCase):
         write_json(Handler.data_path, self.data)
         self.page.reload()
         self.page.wait_for_selector("#set-select option", state="attached")
-        self.page.locator(".motif-picker summary").click()
+        self.page.locator(".motif-trigger").click()
         self.assertEqual(self.page.locator('.motif-options input[value="Discovered Check"]').count(), 0)
         self.assertTrue(self.page.locator('.motif-options input[value="Discovered Attack"]').is_checked())
 
@@ -1555,7 +1635,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator("#puzzle-title").get_by_text("Exercise 2", exact=True).wait_for()
         self.page.locator("#puzzle-close").click()
         first = self.page.locator('#exercise-rows tr[data-position="1"]')
-        first.locator(".motif-picker summary").click()
+        first.locator(".motif-trigger").click()
         first.locator('.motif-options input[value="Fork"]').check()
         first.get_by_text("Motifs saved.", exact=True).wait_for()
         self.assertEqual(self.saved_data()["sets"][0]["motifs"]["1"], ["Fork"])
@@ -1570,7 +1650,7 @@ class TrackerBrowserTests(unittest.TestCase):
 
     def test_motif_autosave_failure_can_retry_without_saving_exercise_drafts(self):
         self.page.locator('[aria-label="Exercise 1 result"]').select_option("1")
-        self.page.locator(".motif-picker summary").click()
+        self.page.locator(".motif-trigger").click()
         self.page.route("**/api/data", lambda route: route.fulfill(status=500, json={"error": "Storage unavailable"}), times=1)
         self.page.locator('.motif-options input[value="Fork"]').check()
         self.page.get_by_text("Could not save motifs: Storage unavailable", exact=True).wait_for()
@@ -1591,7 +1671,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.saved_data()["sets"][0]["motifs"]["1"], ["Back rank"])
 
     def test_motif_autosave_preserves_external_changes_on_conflict(self):
-        self.page.locator(".motif-picker summary").click()
+        self.page.locator(".motif-trigger").click()
         newer = copy.deepcopy(self.data)
         newer["sets"][0]["exercises"][0]["note"] = "Updated elsewhere"
         write_json(Handler.data_path, newer)
@@ -1608,7 +1688,7 @@ class TrackerBrowserTests(unittest.TestCase):
                 ? new Promise(resolve => { window.releaseMotifSave = () => resolve(originalFetch(...args)); })
                 : originalFetch(...args);
         }""")
-        self.page.locator(".motif-picker summary").click()
+        self.page.locator(".motif-trigger").click()
         self.page.locator('.motif-options input[value="Fork"]').check()
         self.page.wait_for_function("typeof window.releaseMotifSave === 'function'")
         self.assertTrue(self.page.locator("#tracker-workspace").evaluate("(el) => el.inert"))
@@ -4205,7 +4285,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator('[data-tab="motifs"]').click()
         self.assertIn("100.0%", self.page.locator("#motif-analysis-rows").inner_text())
         self.page.locator('[data-tab="training"]').click()
-        self.page.locator(".motif-picker summary").click()
+        self.page.locator(".motif-trigger").click()
         self.page.locator('.motif-options input[value="Fork"]').uncheck()
         self.page.locator("#save-exercises").click()
         self.page.wait_for_function("document.querySelector('#notice').textContent === 'Exercises saved locally.'")
@@ -4216,11 +4296,11 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.reload()
         self.page.wait_for_selector("#set-select option", state="attached")
         self.page.select_option("#cycle-select", "1")
-        self.page.locator(".motif-picker summary").click()
+        self.page.locator(".motif-trigger").click()
         self.assertFalse(self.page.locator('.motif-options input[value="Fork"]').is_checked())
 
     def test_unsaved_motif_edits_are_protected_and_custom_text_requires_adding(self):
-        self.page.locator(".motif-picker summary").click()
+        self.page.locator(".motif-trigger").click()
         self.page.locator(".custom-motif").fill("New theme")
         self.page.locator("#save-exercises").click()
         self.assertIn("add or clear the custom motif", self.page.locator("#notice").inner_text())

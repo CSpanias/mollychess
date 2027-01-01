@@ -46,12 +46,17 @@ let tacticsSection = "woodpecker";
 let openingId = "";
 let openingBoard = null;
 let openingNoteTimer = null;
+let openingReviewDay = "";
 const legacyMotifCache = new WeakMap();
 const markdownRequests = new WeakMap();
 
 const escapeHTML = (value) => String(value ?? "").replace(/[&<>"']/g, (c) =>
   ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[c]);
 const today = () => new Date().toISOString().slice(0, 10);
+const localToday = () => {
+  const date = new Date();
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+};
 const dateNumber = (date) => Date.parse(`${date}T00:00:00Z`);
 function addDays(date, count) {
   const timestamp = dateNumber(date);
@@ -244,6 +249,11 @@ function validateData(data) {
           typeof line.text !== "string" || line.text.length > 30000 ||
           typeof line.notes !== "string" || line.notes.length > 30000 ||
           (line.source !== undefined && line.source !== "game") ||
+          (line.review !== undefined && (!line.review || typeof line.review !== "object" || Array.isArray(line.review) ||
+            !Number.isSafeInteger(line.review.interval) || line.review.interval < 0 ||
+            typeof line.review.due !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(line.review.due) ||
+            !Number.isFinite(dateNumber(line.review.due)) || new Date(dateNumber(line.review.due)).toISOString().slice(0, 10) !== line.review.due ||
+            typeof line.review.needsPractice !== "boolean")) ||
           !Array.isArray(line.moves) || (line.moves.length > 0 && (!line.text.trim() || !validStudyLines([line.moves]))) ||
           (line.moves.length === 0 && line.text.trim()) ||
           (line.moveNotes !== undefined && (!Array.isArray(line.moveNotes) ||
@@ -409,10 +419,14 @@ function dirtyOpeningNote() {
 }
 function dirtyOpening() {
   return !!$("#opening-name").value.trim() || (!!openingId && !!$("#opening-line-name").value) ||
-    dirtyOpeningNote() || (!!openingBoard && openingBoard.mode === "edit" &&
+    !!openingBoard?.pendingReview || dirtyOpeningNote() || (!!openingBoard && openingBoard.mode === "edit" &&
       $("#opening-board-name").value !== openingBoard.line.name);
 }
 function canLeaveOpening() {
+  if (openingBoard?.pendingReview) {
+    notify("Save the opening review before leaving. Use Retry saving review.", true);
+    return false;
+  }
   if (dirtyOpeningNote()) {
     void saveOpeningNote();
     notify("Saving the move note. Try again when it has saved.");
@@ -1396,20 +1410,29 @@ function openingLineGroups(lines) {
   }
   return [...groups.values()];
 }
-function renderOpeningLines(lines) {
+function openingLinePlayable(line, color) {
+  return line.moves.length > (color === "white" ? 0 : 1);
+}
+function openingReviewLabel(line, color) {
+  if (!openingLinePlayable(line, color)) return "";
+  const review = line.review, due = !review || review.due <= localToday();
+  return `${review?.needsPractice ? "Needs practice · " : ""}${due ? "Ready for review" : `Review ${review.due}`}`;
+}
+function renderOpeningLines(lines, color) {
   if (!lines.length) return '<p class="subtle">No repertoire lines yet.</p>';
   return `<div class="opening-groups">${openingLineGroups(lines).map((group) =>
     `<section class="opening-group"><h4>${escapeHTML(group.title)}</h4>${group.lines.map((line) =>
-      `<div class="opening-line-row"><strong>${escapeHTML(line.name)}</strong>
+      `<div class="opening-line-row"><strong>${escapeHTML(line.name)}</strong><span class="opening-review-status">${escapeHTML(openingReviewLabel(line, color))}</span>
         <details class="opening-actions"><summary class="button secondary" aria-label="Options for ${escapeHTML(line.name)}">⋯</summary>
           <div class="opening-actions-panel">
             <button type="button" data-opening-action="study" data-line-id="${escapeHTML(line.id)}"${line.moves.length ? "" : " disabled"}>Study</button>
-            <button type="button" data-opening-action="practice" data-line-id="${escapeHTML(line.id)}"${line.moves.length ? "" : " disabled"}>Practice</button>
+            <button type="button" data-opening-action="practice" data-line-id="${escapeHTML(line.id)}"${openingLinePlayable(line, color) ? "" : ' disabled title="Add a move for your colour to practise."'}>Practice</button>
             <button type="button" data-opening-action="edit" data-line-id="${escapeHTML(line.id)}">Edit</button>
             <button type="button" data-opening-action="delete" data-line-id="${escapeHTML(line.id)}">Delete</button>
           </div></details></div>`).join("")}</section>`).join("")}</div>`;
 }
 function renderOpenings() {
+  openingReviewDay = localToday();
   const openings = state.openings || [];
   const opening = openings.find((item) => item.id === openingId);
   const practising = openingBoard?.mode === "practice";
@@ -1421,10 +1444,13 @@ function renderOpenings() {
   $("#opening-detail-heading").hidden = practising;
   $("#opening-list").innerHTML = openings.map((item) => {
     const reviews = (state.gameReviews || []).filter((review) => review.openingLink?.openingId === item.id);
+    const due = item.lines.filter((line) => openingLinePlayable(line, item.color) && (!line.review || line.review.due <= localToday())).length;
+    const needsPractice = item.lines.filter((line) => openingLinePlayable(line, item.color) && line.review?.needsPractice).length;
     return `<article class="card opening-card" data-opening-id="${escapeHTML(item.id)}">
       <div class="card-heading"><button type="button" class="opening-card-open" data-opening-action="open-opening">
         <strong>${escapeHTML(item.name)}</strong><span>Play as ${escapeHTML(item.color)}</span>
-        <span>${item.lines.length} ${item.lines.length === 1 ? "line" : "lines"} · ${reviews.length} linked ${reviews.length === 1 ? "game" : "games"}</span></button>
+        <span>${item.lines.length} ${item.lines.length === 1 ? "line" : "lines"} · ${reviews.length} linked ${reviews.length === 1 ? "game" : "games"}</span>
+        ${due ? `<span>${due} ready for review</span>` : ""}${needsPractice ? `<span>${needsPractice} need practice</span>` : ""}</button>
         <details class="opening-actions"><summary class="button secondary" aria-label="Options for ${escapeHTML(item.name)}">⋯</summary>
           <div class="opening-actions-panel"><button type="button" data-opening-action="delete-opening">Delete opening</button></div></details></div>
     </article>`;
@@ -1444,8 +1470,8 @@ function renderOpenings() {
     <div><button type="button" class="button secondary" data-opening-action="back-to-openings">← Openings</button>
       <h2 tabindex="-1">${escapeHTML(opening.name)}</h2><p class="subtle">Play as ${escapeHTML(opening.color)}</p></div>
     <button type="button" class="button primary" data-opening-action="add-line">Add line</button></div>
-    <section class="card opening-lines"><h3>Repertoire</h3>${renderOpeningLines(repertoire)}
-      ${gameLines.length ? `<h3>From games</h3>${renderOpeningLines(gameLines)}` : ""}
+    <section class="card opening-lines"><h3>Repertoire</h3>${renderOpeningLines(repertoire, opening.color)}
+      ${gameLines.length ? `<h3>From games</h3>${renderOpeningLines(gameLines, opening.color)}` : ""}
       ${reviews.length ? `<details class="opening-linked-reviews"><summary>Linked games (${reviews.length})</summary>
         ${reviews.map((review) => {
           const line = opening.lines.find((entry) => entry.id === review.openingLink.lineId);
@@ -1468,7 +1494,7 @@ function renderOpeningBoard() {
   $("#opening-board-next").hidden = current.mode === "practice";
   $("#opening-board-back").disabled = current.loading || index === 0;
   $("#opening-board-next").disabled = current.loading || index === current.line.moves.length;
-  $("#opening-board-reset").disabled = current.loading;
+  $("#opening-board-reset").disabled = current.loading || !!current.pendingReview;
   $("#opening-board-reset").textContent = current.mode === "edit" ? "Start of line" : "Restart";
   $("#opening-board-editor").hidden = current.mode !== "edit";
   $("#opening-board-name").disabled = current.mode !== "edit" || current.loading;
@@ -1510,12 +1536,56 @@ async function loadOpeningBoard(index) {
   if (openingBoard === current && current.mode === "practice" &&
       current.index < current.line.moves.length &&
       (current.index % 2 === 0 ? "white" : "black") !== current.color) {
+    current.loading = true;
+    $("#opening-board-status").textContent = "Opponent is thinking…";
+    renderOpeningBoard();
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    if (openingBoard !== current) return;
+    current.loading = false;
     await loadOpeningBoard(current.index + 1);
+  } else if (openingBoard === current && current.mode === "practice" &&
+      current.index === current.line.moves.length && current.played && !current.failed && !current.completed) {
+    current.completed = true;
+    await saveOpeningReview(current, false);
+  }
+}
+async function saveOpeningReview(current, failed) {
+  if (!current.pendingReview) {
+    const interval = failed ? 0 : (current.line.review?.interval || 0) + 1;
+    current.pendingReview = {interval, day: localToday(), needsPractice: failed};
+  }
+  current.loading = true; analysing = true;
+  $("#opening-review-retry").hidden = true;
+  $("#opening-board-status").classList.remove("error-text");
+  $("#opening-board-status").textContent = "Saving review…";
+  renderOpeningBoard();
+  try {
+    const next = clone(state);
+    const line = next.openings.find((opening) => opening.id === openingId)?.lines.find((entry) => entry.id === current.line.id);
+    if (!line) throw new Error("This opening line no longer exists.");
+    const {interval, day, needsPractice} = current.pendingReview;
+    const due = addDays(day, needsPractice ? 1 : interval);
+    if (!Number.isSafeInteger(interval) || !/^\d{4}-\d{2}-\d{2}$/.test(due)) throw new Error("The next review date is out of range.");
+    line.review = {interval, due, needsPractice};
+    await persist(next);
+    current.line = line; current.pendingReview = null;
+    $("#opening-board-status").textContent = failed
+      ? "Not in this saved line. Marked for practice tomorrow; try again."
+      : `End of line. Next review: ${line.review.due}.`;
+    renderOpenings();
+  } catch (error) {
+    $("#opening-board-status").textContent = `Could not save review: ${error.message}`;
+    $("#opening-board-status").classList.add("error-text");
+    $("#opening-review-retry").hidden = false;
+  } finally {
+    current.loading = false; analysing = false;
+    if (openingBoard === current) renderOpeningBoard();
   }
 }
 function startOpeningBoard(line, mode, color) {
   clearTimeout(openingNoteTimer);
-  openingBoard = {line, mode, color, index: 0, selected: "", position: null, loading: false};
+  openingBoard = {line, mode, color, index: 0, selected: "", position: null, loading: false,
+    failed: false, played: false, completed: false, pendingReview: null};
   $("#opening-detail").hidden = false;
   $("#opening-board-section").hidden = false;
   $("#opening-board-title").textContent = `${line.name} · ${{study: "Study", practice: "Practice", edit: "Edit"}[mode]}`;
@@ -1526,6 +1596,7 @@ function startOpeningBoard(line, mode, color) {
   $("#opening-board-history").textContent = "";
   $("#opening-board-note").textContent = "";
   $("#opening-board-status").classList.remove("error-text");
+  $("#opening-review-retry").hidden = true;
   $("#opening-board-name").value = line.name;
   $("#opening-move-note").value = "";
   $("#opening-note-status").textContent = "";
@@ -2855,6 +2926,7 @@ function registerEvents() {
   });
   $("#opening-board-close").addEventListener("click", async () => {
     if (analysing || !(await saveOpeningNote())) return;
+    if (openingBoard?.pendingReview && !canLeaveOpening()) return;
     if (openingBoard?.mode === "edit" && $("#opening-board-name").value !== openingBoard.line.name &&
         !window.confirm("Discard the unsaved line name?")) return;
     const previous = openingBoard;
@@ -2881,7 +2953,14 @@ function registerEvents() {
   });
   $("#opening-board-reset").addEventListener("click", async () => {
     const current = openingBoard;
-    if (current && await saveOpeningNote() && openingBoard === current) void loadOpeningBoard(0);
+    if (current && !current.pendingReview && !current.loading && await saveOpeningNote() && openingBoard === current) {
+      if (current.mode === "practice") { current.failed = false; current.played = false; current.completed = false; }
+      void loadOpeningBoard(0);
+    }
+  });
+  $("#opening-review-retry").addEventListener("click", () => {
+    const current = openingBoard;
+    if (current?.pendingReview && !analysing) void saveOpeningReview(current, current.pendingReview.needsPractice);
   });
   $("#opening-move-note").addEventListener("input", () => {
     clearTimeout(openingNoteTimer);
@@ -2906,6 +2985,7 @@ function registerEvents() {
       line.notes = line.moveNotes.map((note) => note.replace(/[\r\n]+/g, " ")).join("\n");
       line.moves = moves;
       line.text = moves.map((item) => item.san).join(" ");
+      delete line.review;
       await persist(next);
       current.line = line; current.position = position; current.index = index; current.selected = "";
       $("#opening-move-note").value = index ? (openingNotes(line)[index - 1] || "") : "";
@@ -2938,7 +3018,7 @@ function registerEvents() {
   });
   $("#opening-board").addEventListener("click", async (event) => {
     const current = openingBoard, square = event.target.closest("[data-square]")?.dataset.square;
-    if (!current || current.loading || analysing || current.mode === "study" || !square ||
+    if (!current || !current.position || current.loading || current.pendingReview || analysing || current.mode === "study" || !square ||
         (current.mode === "practice" && current.index >= current.line.moves.length)) return;
     const candidates = current.position.moves.filter((move) => move.slice(0, 4) === current.selected + square);
     if (candidates.length) {
@@ -2950,10 +3030,10 @@ function registerEvents() {
         if (!move) { $("#opening-board-status").textContent = "Choose q, r, b, or n for promotion."; return; }
       }
       if (current.mode === "practice" && move !== current.line.moves[current.index].uci) {
-        $("#opening-board-status").textContent = "That move is not in this saved line. Try again.";
-        current.selected = ""; renderOpeningBoard(); return;
+        current.failed = true; current.selected = ""; renderOpeningBoard();
+        await saveOpeningReview(current, true); return;
       }
-      if (current.mode === "practice") { void loadOpeningBoard(current.index + 1); return; }
+      if (current.mode === "practice") { current.played = true; void loadOpeningBoard(current.index + 1); return; }
       if (!(await saveOpeningNote()) || openingBoard !== current) return;
       if (current.line.moves[current.index]?.uci === move) { void loadOpeningBoard(current.index + 1); return; }
       if (current.index < current.line.moves.length &&
@@ -2969,6 +3049,7 @@ function registerEvents() {
         const next = clone(state), line = next.openings.find((item) => item.id === openingId).lines.find((item) => item.id === current.line.id);
         line.moves = [...moves, {uci: move, san: position.san, marked: false}];
         line.text = line.moves.map((item) => item.san).join(" ");
+        delete line.review;
         line.moveNotes = openingNotes(line).slice(0, current.index);
         line.notes = line.moveNotes.map((note) => note.replace(/[\r\n]+/g, " ")).join("\n");
         await persist(next);
@@ -4318,8 +4399,12 @@ async function main() {
       notify(data ? "Your existing training records were preserved in the original set." : "New tracker ready. Enter your training directly in the app.");
     }
     void automaticChessRefresh();
-    setInterval(() => { void automaticChessRefresh(); }, 60000);
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) void automaticChessRefresh(); });
+    const refresh = () => {
+      if (!$("#openings-workspace").hidden && openingReviewDay !== localToday()) renderOpenings();
+      void automaticChessRefresh();
+    };
+    setInterval(refresh, 60000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
   } catch (error) { notify(`Unable to start: ${error.message}`, true); }
 }
 main();

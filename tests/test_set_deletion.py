@@ -377,6 +377,122 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.page.locator("#puzzle-lines").input_value(), "1. e4")
         self.assertEqual(self.saved_data()["sets"][0]["puzzles"]["1"], chess.STARTING_FEN)
 
+    def test_opening_review_schedule_and_opponent_delay(self):
+        self.data["openings"] = [{"id": "colle", "name": "Colle", "color": "white", "lines": [{
+            "id": "main", "name": "Main", "text": "d4 d5 Nf3", "notes": "",
+            "moves": [{"uci": uci, "san": san, "marked": False}
+                      for uci, san in (("d2d4", "d4"), ("d7d5", "d5"), ("g1f3", "Nf3"))],
+        }]}]
+        write_json(Handler.data_path, self.data)
+        self.page.clock.set_fixed_time("2027-01-01T10:00:00Z")
+        self.page.reload()
+        self.page.locator("#openings-workspace-button").click()
+        self.assertIn("1 ready for review", self.page.locator("#opening-list").inner_text())
+        self.opening_action("practice")
+        self.page.locator("#opening-board-status").get_by_text("Your move.", exact=True).wait_for()
+
+        def finish_line():
+            started = self.page.evaluate("performance.now()")
+            for square in ("d2", "d4"):
+                self.page.locator(f'#opening-board [data-square="{square}"]').click()
+            self.page.get_by_text("Opponent is thinking…", exact=True).wait_for()
+            self.assertEqual(self.page.locator("#opening-board-progress").inner_text(), "1 of 3 half-moves")
+            self.page.get_by_text("2 of 3 half-moves", exact=True).wait_for()
+            self.assertGreaterEqual(self.page.evaluate("performance.now()") - started, 900)
+            for square in ("g1", "f3"):
+                self.page.locator(f'#opening-board [data-square="{square}"]').click()
+            self.page.locator("#opening-board-status").get_by_text("Next review:", exact=False).wait_for()
+
+        finish_line()
+        line = self.saved_data()["openings"][0]["lines"][0]
+        self.assertEqual(line["review"], {"interval": 1, "due": "2027-01-02", "needsPractice": False})
+        self.page.locator("#opening-board-reset").click()
+        self.page.get_by_text("0 of 3 half-moves", exact=True).wait_for()
+        finish_line()
+        self.assertEqual(self.saved_data()["openings"][0]["lines"][0]["review"],
+                         {"interval": 2, "due": "2027-01-03", "needsPractice": False})
+        self.page.locator("#opening-board-close").click()
+        self.assertIn("Review 2027-01-03", self.page.locator("#opening-view").inner_text())
+        self.page.clock.set_fixed_time("2027-01-03T10:00:00Z")
+        self.page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        self.assertIn("Ready for review", self.page.locator("#opening-view").inner_text())
+        self.page.reload()
+        self.page.clock.set_fixed_time("2027-01-03T10:00:00Z")
+        self.page.locator("#openings-workspace-button").click()
+        self.assertIn("1 ready for review", self.page.locator("#opening-list").inner_text())
+        self.opening_action("practice")
+        self.page.locator("#opening-board-status").get_by_text("Your move.", exact=True).wait_for()
+        for square in ("e2", "e4"):
+            self.page.locator(f'#opening-board [data-square="{square}"]').click()
+        self.page.get_by_text("Not in this saved line. Marked for practice tomorrow; try again.").wait_for()
+        self.assertEqual(self.saved_data()["openings"][0]["lines"][0]["review"],
+                         {"interval": 0, "due": "2027-01-04", "needsPractice": True})
+        for square in ("d2", "d4"):
+            self.page.locator(f'#opening-board [data-square="{square}"]').click()
+        self.page.get_by_text("2 of 3 half-moves", exact=True).wait_for()
+        for square in ("g1", "f3"):
+            self.page.locator(f'#opening-board [data-square="{square}"]').click()
+        self.page.locator("#opening-board-status").get_by_text("End of line.", exact=True).wait_for()
+        self.assertTrue(self.saved_data()["openings"][0]["lines"][0]["review"]["needsPractice"])
+        self.page.locator("#opening-board-close").click()
+        self.assertIn("Needs practice", self.page.locator("#opening-view").inner_text())
+        self.opening_action("practice")
+        self.page.locator("#opening-board-status").get_by_text("Your move.", exact=True).wait_for()
+        finish_line()
+        self.assertEqual(self.saved_data()["openings"][0]["lines"][0]["review"],
+                         {"interval": 1, "due": "2027-01-04", "needsPractice": False})
+
+    def test_opening_review_save_failure_can_retry(self):
+        self.data["openings"] = [{"id": "colle", "name": "Colle", "color": "white", "lines": [{
+            "id": "main", "name": "Main", "text": "d4", "notes": "",
+            "moves": [{"uci": "d2d4", "san": "d4", "marked": False}],
+        }]}]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.locator("#openings-workspace-button").click()
+        self.opening_action("practice")
+        self.page.locator("#opening-board-status").get_by_text("Your move.", exact=True).wait_for()
+        self.page.route("**/api/data", lambda route: route.fulfill(status=500, json={"error": "Storage unavailable"}), times=1)
+        for square in ("e2", "e4"):
+            self.page.locator(f'#opening-board [data-square="{square}"]').click()
+        self.page.get_by_text("Could not save review: Storage unavailable", exact=True).wait_for()
+        self.page.locator("#opening-board-close").click()
+        self.assertTrue(self.page.locator("#opening-board-section").is_visible())
+        self.assertNotIn("review", self.saved_data()["openings"][0]["lines"][0])
+        self.page.locator("#opening-review-retry").click()
+        self.page.get_by_text("Not in this saved line. Marked for practice tomorrow; try again.").wait_for()
+        self.assertTrue(self.saved_data()["openings"][0]["lines"][0]["review"]["needsPractice"])
+        self.page.locator("#opening-board-close").click()
+        self.assertTrue(self.page.locator("#opening-view").is_visible())
+
+    def test_opening_review_backup_and_line_edit(self):
+        self.data["openings"] = [{"id": "colle", "name": "Colle", "color": "white", "lines": [{
+            "id": "main", "name": "Main", "text": "d4 d5", "notes": "",
+            "moves": [{"uci": uci, "san": san, "marked": False}
+                      for uci, san in (("d2d4", "d4"), ("d7d5", "d5"))],
+            "review": {"interval": 3, "due": "2027-01-04", "needsPractice": False},
+        }]}]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        invalid = copy.deepcopy(self.data)
+        invalid["openings"][0]["lines"][0]["review"]["due"] = "2027-02-30"
+        self.assertIn("invalid openings", self.page.evaluate(
+            "(data) => { try { validateData(data); return 'valid'; } catch (e) { return e.message; } }", invalid))
+        with self.page.expect_download() as backup_event:
+            self.page.locator("#backup-button").click()
+        with open(backup_event.value.path(), encoding="utf-8") as file:
+            self.assertEqual(json.load(file)["openings"][0]["lines"][0]["review"]["interval"], 3)
+        self.page.locator("#openings-workspace-button").click()
+        self.opening_action("edit")
+        self.page.locator("#opening-board button").first.wait_for()
+        self.page.locator("#opening-move-note").fill("Centre")
+        self.page.get_by_text("Note saved.", exact=True).wait_for()
+        self.assertEqual(self.saved_data()["openings"][0]["lines"][0]["review"]["interval"], 3)
+        for square in ("g1", "f3"):
+            self.page.locator(f'#opening-board [data-square="{square}"]').click()
+        self.page.get_by_text("Black to move. Move saved.", exact=True).wait_for()
+        self.assertNotIn("review", self.saved_data()["openings"][0]["lines"][0])
+
     def test_opening_lines_notes_and_manual_practice(self):
         self.page.locator("#openings-workspace-button").click()
         self.page.locator("#opening-create-menu > summary").click()
@@ -411,7 +527,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.page.locator("#opening-board-close").inner_text(), "Back to lines")
         for square in ("e2", "e4"):
             self.page.locator(f'#opening-board [data-square="{square}"]').click()
-        self.page.get_by_text("That move is not in this saved line. Try again.").wait_for()
+        self.page.get_by_text("Not in this saved line. Marked for practice tomorrow; try again.").wait_for()
         self.assertEqual(self.page.locator("#opening-board-history").inner_text(), "Starting position")
         for square in ("d2", "d4"):
             self.page.locator(f'#opening-board [data-square="{square}"]').click()
@@ -425,7 +541,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.get_by_text("2 of 3 half-moves").wait_for()
         for square in ("g1", "f3"):
             self.page.locator(f'#opening-board [data-square="{square}"]').click()
-        self.page.get_by_text("End of line.").wait_for()
+        self.page.locator("#opening-board-status").get_by_text("End of line.", exact=False).wait_for()
         self.assertEqual(self.page.locator("#opening-board-history").inner_text(), "1. d4 d5 2. Nf3")
         self.page.locator("#opening-board-close").click()
         self.assertTrue(self.page.locator("#opening-view").is_visible())
@@ -436,6 +552,19 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.wait_for_selector("#set-select option", state="attached")
         self.assertEqual(self.saved_data()["openings"][0]["lines"][0]["notes"], "Control the centre\n\nDevelop")
         self.assertTrue(self.page.locator("#opening-list [data-opening-id]").is_visible())
+
+    def test_opening_review_ignores_lines_without_a_move_for_the_player(self):
+        self.data["openings"] = [{"id": "black", "name": "Black", "color": "black", "lines": [{
+            "id": "main", "name": "Incomplete", "text": "e4", "notes": "",
+            "moves": [{"uci": "e2e4", "san": "e4", "marked": False}],
+        }]}]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.locator("#openings-workspace-button").click()
+        self.assertNotIn("ready for review", self.page.locator("#opening-list").inner_text())
+        self.page.locator('[data-opening-action="open-opening"]').click()
+        self.page.get_by_label("Options for Incomplete").click()
+        self.assertTrue(self.page.locator('[data-opening-action="practice"]').is_disabled())
 
     def test_opening_practice_plays_first_move_for_black(self):
         self.page.locator("#openings-workspace-button").click()
@@ -455,9 +584,10 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.get_by_text("White to move. Move saved.", exact=True).wait_for()
         self.opening_action("practice")
         self.page.get_by_text("1 of 2 half-moves").wait_for()
+        self.assertNotIn("review", self.saved_data()["openings"][0]["lines"][0])
         for square in ("e7", "e5"):
             self.page.locator(f'#opening-board [data-square="{square}"]').click()
-        self.page.get_by_text("End of line.").wait_for()
+        self.page.locator("#opening-board-status").get_by_text("End of line.", exact=False).wait_for()
         self.page.locator("#home-workspace-button").click()
         self.page.locator("#openings-workspace-button").click()
         self.assertTrue(self.page.locator("#opening-list").is_visible())

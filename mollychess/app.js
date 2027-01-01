@@ -2846,7 +2846,7 @@ function registerEvents() {
       resetOpeningLineForm(); $("#opening-line-form").hidden = true;
       startOpeningBoard(line, "edit", opening.color);
       renderOpenings();
-      $("#opening-board-section").scrollIntoView({behavior: "smooth", block: "start"});
+      $("#opening-board").scrollIntoView({behavior: "smooth", block: "center"});
       notify("Line created. Play moves on the board; each move saves automatically.");
     } catch (error) { notify(error.message, true); }
     finally { analysing = false; setBusy(button, false); }
@@ -2927,7 +2927,7 @@ function registerEvents() {
     renderOpenings();
     if (action === "add-line") $("#opening-line-name").focus();
     else {
-      $("#opening-board-section").scrollIntoView({behavior: "smooth", block: "start"});
+      $("#opening-board").scrollIntoView({behavior: "smooth", block: "center"});
       if (action === "practice") $("#opening-board-close").focus({preventScroll: true});
     }
   });

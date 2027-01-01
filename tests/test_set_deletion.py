@@ -115,6 +115,23 @@ class TrackerBrowserTests(unittest.TestCase):
         button.locator("xpath=ancestor::details").locator("summary").click()
         button.click()
 
+    def test_opening_board_is_centred_when_opened(self):
+        self.data["openings"] = [{"id": "colle", "name": "Colle", "color": "white", "lines": [
+            {"id": "main", "name": "Main", "text": "d4", "notes": "",
+             "moves": [{"uci": "d2d4", "san": "d4", "marked": False}]}]}]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.wait_for_selector("#set-select option", state="attached")
+        self.page.locator("#openings-workspace-button").click()
+        for height in (768, 500):
+            self.page.set_viewport_size({"width": 1460, "height": height})
+            self.opening_action("study")
+            self.page.wait_for_function("""() => {
+                const box = document.querySelector('#opening-board').getBoundingClientRect();
+                return box.top >= 0 && box.bottom <= innerHeight &&
+                    Math.abs(box.top - (innerHeight - box.bottom)) <= 4;
+            }""")
+
     def select_review(self, value):
         self.open_games()
         self.page.locator("#analysis-select").select_option(value)

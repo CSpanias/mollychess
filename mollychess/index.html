@@ -374,15 +374,14 @@
     <section id="settings-workspace" hidden>
       <section class="card">
         <h3>Interface</h3>
-        <div class="settings-form">
-          <label>Colour theme
-            <select id="interface-theme">
-              <option value="light">Light</option>
-              <option value="dark">Dark</option>
-              <option value="system">System</option>
-            </select>
-          </label>
-        </div>
+        <fieldset id="interface-theme" class="theme-setting">
+          <legend>Colour theme</legend>
+          <div class="theme-options">
+            <label><input type="radio" name="interface-theme" value="light" checked><span>Light</span></label>
+            <label><input type="radio" name="interface-theme" value="dark"><span>Dark</span></label>
+            <label><input type="radio" name="interface-theme" value="system"><span>System</span></label>
+          </div>
+        </fieldset>
       </section>
       <section class="card">
         <h3>Game Analysis</h3>

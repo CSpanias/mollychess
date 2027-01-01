@@ -62,6 +62,9 @@ const isInteger = (v, min = 0) => Number.isInteger(v) && v >= min;
 function applyInterfaceTheme(theme) {
   document.documentElement.dataset.theme = theme === "system" ? (systemDarkMode.matches ? "dark" : "light") : theme;
 }
+function selectInterfaceTheme(theme) {
+  $(`#interface-theme input[value="${theme}"]`).checked = true;
+}
 systemDarkMode.addEventListener("change", () => {
   if ((state?.interfaceTheme ?? "light") === "system") applyInterfaceTheme("system");
 });
@@ -1758,7 +1761,7 @@ function openWorkspace(id, position = null, replayTarget = null) {
   if (id === "openings") renderOpenings();
   if (id === "settings") {
     $("#explorer-depth-setting").value = state.analysisSettings?.explorerDepth ?? DEFAULT_EXPLORER_DEPTH;
-    $("#interface-theme").value = state.interfaceTheme ?? "light";
+    selectInterfaceTheme(state.interfaceTheme ?? "light");
   }
   $("#home-workspace").hidden = id !== "home";
   $("#tracker-workspace").hidden = id !== "tracker";
@@ -3248,23 +3251,29 @@ function registerEvents() {
     }
   });
   $("#interface-theme").addEventListener("change", async (event) => {
-    const input = event.currentTarget, theme = input.value;
+    const group = event.currentTarget, theme = event.target.value;
     if (analysing) {
-      input.value = state.interfaceTheme ?? "light";
+      selectInterfaceTheme(state.interfaceTheme ?? "light");
       notify("Wait for the current operation before changing the interface theme.", true);
       return;
     }
-    if (!INTERFACE_THEMES.includes(theme)) { input.value = state.interfaceTheme ?? "light"; notify("Invalid interface theme.", true); return; }
-    analysing = true; input.disabled = true;
+    if (!INTERFACE_THEMES.includes(theme)) { selectInterfaceTheme(state.interfaceTheme ?? "light"); notify("Invalid interface theme.", true); return; }
+    const restoreFocus = group.contains(document.activeElement);
+    analysing = true; group.disabled = true;
     try {
       const next = clone(state);
       next.interfaceTheme = theme;
       await persist(next);
       applyInterfaceTheme(theme);
     } catch (error) {
-      input.value = state.interfaceTheme ?? "light";
+      selectInterfaceTheme(state.interfaceTheme ?? "light");
       notify(`Could not save interface theme: ${error.message}`, true);
-    } finally { analysing = false; input.disabled = false; }
+    } finally {
+      analysing = false; group.disabled = false;
+      if (restoreFocus && document.activeElement === document.body && !$("#settings-workspace").hidden) {
+        group.querySelector("input:checked").focus({preventScroll: true});
+      }
+    }
   });
   $("#analysis-settings-form").addEventListener("submit", async (event) => {
     event.preventDefault();

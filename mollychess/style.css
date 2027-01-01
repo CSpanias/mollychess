@@ -97,6 +97,7 @@ main:has(#journal-workspace:not([hidden]) #journal-entry:not([hidden])){max-widt
 #set-select{field-sizing:content;max-width:calc(100vw - 120px)}.tracker-toolbar{grid-template-columns:minmax(0,max-content) minmax(0,1fr) auto}.tracker-selectors,.tracker-selectors label{min-width:0}#cycle-stats{justify-self:start;width:fit-content;max-width:100%}@media(max-width:1300px){.tracker-toolbar{grid-template-columns:minmax(0,1fr) auto}}@media(max-width:650px){#cycle-stats{width:fit-content}}
 .recent-games-list{max-height:320px}.recent-games-list th{position:sticky;top:0;background:#fff;z-index:1}
 #puzzle-analysis-lines{display:grid;gap:7px}#puzzle-analysis-status.error-text{color:#8f3426}#puzzle-analysis-retry{margin-top:10px}
+.theme-setting{border:0;padding:0;margin:16px 0 0}.theme-setting legend{padding:0;margin:0 0 7px;font-size:12px;font-weight:700;color:#526b60}.theme-options{display:inline-flex;max-width:100%;padding:3px;gap:2px;border-radius:20px;background:#e8eee8}.theme-options label{position:relative;display:block;cursor:pointer}.theme-options input{position:absolute;width:1px;height:1px;opacity:0}.theme-options span{display:block;padding:7px 14px;border-radius:16px;color:#526b60;font-size:13px;font-weight:700;text-align:center}.theme-options input:checked+span{background:#256b51;color:#fff}.theme-options input:focus-visible+span{outline:2px solid #3b9676;outline-offset:2px}.theme-setting:disabled .theme-options{opacity:.6}
 
 :root[data-theme="dark"]{color-scheme:dark;color:#e3ebe5;background:#111b18}
 :root[data-theme="dark"] :is(.card,.stat,.home-card,.opening-card,.opening-group,.journal-card,.journal-paper,.journal-empty,#cycle-stats,.game-replay-moves,.game-replay-opening,#game-replay-assessment,.review-notes,.explorer-line,.explorer-line>button,.study-position-button,.analysis-menu-panel,.review-opening-panel,.replay-journal-panel,.analysis-info p,.opening-create-panel,.opening-actions-panel,.opening-actions-panel button,.journal-links-panel,.chess-refresh-info p,#custom-puzzle-dialog){background-color:#1d2c26;border-color:#3b5044;color:#e3ebe5}
@@ -119,3 +120,7 @@ main:has(#journal-workspace:not([hidden]) #journal-entry:not([hidden])){max-widt
 :root[data-theme="dark"] #cycle-stats .stat{background:none}
 :root[data-theme="dark"] .replay-engine-switch input{background:#62756a}
 :root[data-theme="dark"] .replay-engine-switch input:checked{background:#438d69}
+:root[data-theme="dark"] .theme-setting legend{color:#b4c7ba}
+:root[data-theme="dark"] .theme-options{background:#17251f}
+:root[data-theme="dark"] .theme-options span{color:#b4c7ba}
+:root[data-theme="dark"] .theme-options input:checked+span{background:#256b51;color:#fff}

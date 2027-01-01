@@ -222,7 +222,7 @@
         <div id="custom-puzzle-list"></div>
       </section>
       <dialog id="custom-practice" aria-labelledby="custom-practice-title">
-        <div class="card-heading"><h3 id="custom-practice-title"></h3><button type="button" class="button secondary" id="custom-practice-close">Close puzzle</button></div>
+        <div class="card-heading"><h3 id="custom-practice-title"></h3><div class="explorer-controls"><button type="button" class="button primary" id="custom-practice-next">Next puzzle</button><button type="button" class="button secondary" id="custom-practice-close">Close puzzle</button></div></div>
         <div class="custom-practice-layout">
           <div>
             <p id="custom-practice-turn" class="puzzle-turn"></p><div id="custom-practice-board"></div>
@@ -240,6 +240,7 @@
               <button type="button" class="button secondary" data-custom-action="reveal">Check solution</button>
             </div>
             <p id="custom-practice-status" role="status"></p>
+            <p id="custom-practice-save-status" class="error-text" role="status"></p>
             <pre id="custom-practice-solution" hidden></pre>
           </div>
         </div>

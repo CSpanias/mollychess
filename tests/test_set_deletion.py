@@ -2746,6 +2746,81 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.saved_data()["customPuzzles"][0]["text"], "1... e5")
         self.assertEqual(self.saved_data()["customPuzzles"][0]["categories"], ["Deflection", "Skewer"])
 
+    def test_custom_practice_next_and_priority(self):
+        self.data["customPuzzles"] = [{
+            "id": identifier, "name": name, "fen": chess.STARTING_FEN, "source": "Saved position",
+            "text": "1. e4", "lines": [[{"uci": "e2e4", "san": "e4", "marked": False}]],
+        } for identifier, name in (("first", "First"), ("second", "Second"), ("third", "Third"))]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.locator("#tactics-custom").click()
+        self.page.locator('[data-custom-open="first"]').click()
+        self.page.locator("#custom-practice-board button").first.wait_for()
+        self.page.locator('[data-custom-action="check"]').click()
+        self.assertIn("Play a line", self.page.locator("#custom-practice-status").inner_text())
+        self.page.locator('#custom-practice-board [data-square="d2"]').click()
+        self.page.locator('#custom-practice-board [data-square="d4"]').click()
+        self.page.wait_for_function("document.querySelector('#custom-practice-history').textContent.includes('d4')")
+        self.page.locator('[data-custom-action="check"]').click()
+        self.page.wait_for_function("!document.querySelector('#custom-practice').inert")
+        self.assertTrue(self.saved_data()["customPuzzles"][0]["needsPractice"])
+        self.assertIn("Needs practice", self.page.locator(".custom-puzzle-row").first.inner_text())
+        self.page.locator('[data-custom-action="reset"]').click()
+        self.page.wait_for_function("document.querySelector('#custom-practice-history').textContent === ''")
+        self.page.locator('#custom-practice-board [data-square="e2"]').click()
+        self.page.locator('#custom-practice-board [data-square="e4"]').click()
+        self.page.wait_for_function("document.querySelector('#custom-practice-history').textContent.includes('e4')")
+        self.page.locator('[data-custom-action="check"]').click()
+        self.assertEqual(self.page.locator("#custom-practice-status").inner_text(), "Correct ✓")
+        self.assertTrue(self.saved_data()["customPuzzles"][0]["needsPractice"])
+        self.page.locator("#custom-practice-next").click()
+        self.assertEqual(self.page.locator("#custom-practice-title").inner_text(), "Second")
+        self.page.locator("#custom-practice-board button").first.wait_for()
+        self.page.locator('[data-custom-action="reveal"]').click()
+        self.page.wait_for_function("!document.querySelector('#custom-practice').inert")
+        self.assertTrue(self.saved_data()["customPuzzles"][1]["needsPractice"])
+        self.page.locator("#custom-practice-next").click()
+        self.assertEqual(self.page.locator("#custom-practice-title").inner_text(), "Third")
+        self.assertTrue(self.page.locator("#custom-practice-next").is_disabled())
+        self.page.locator("#custom-practice-close").click()
+        self.page.reload()
+        self.page.locator("#tactics-custom").click()
+        self.assertEqual(self.page.locator(".custom-puzzle-row strong").all_inner_texts(), ["First", "Second", "Third"])
+        self.page.locator('[data-custom-open="first"]').click()
+        self.page.locator("#custom-practice-board button").first.wait_for()
+        self.page.locator('#custom-practice-board [data-square="e2"]').click()
+        self.page.locator('#custom-practice-board [data-square="e4"]').click()
+        self.page.wait_for_function("document.querySelector('#custom-practice-history').textContent.includes('e4')")
+        self.page.locator('[data-custom-action="check"]').click()
+        self.page.wait_for_function("!document.querySelector('#custom-practice').inert")
+        self.assertFalse(self.saved_data()["customPuzzles"][0]["needsPractice"])
+        self.page.locator('[data-custom-action="reveal"]').click()
+        self.assertFalse(self.saved_data()["customPuzzles"][0]["needsPractice"])
+        self.page.locator("#custom-practice-close").click()
+        self.assertEqual(self.page.locator(".custom-puzzle-row strong").all_inner_texts(), ["Second", "First", "Third"])
+        self.page.locator('[data-custom-edit="second"]').click()
+        self.page.locator('#custom-puzzle-form button[type="submit"]').click()
+        self.page.wait_for_function("!document.querySelector('#custom-puzzle-dialog').open")
+        self.assertTrue(self.saved_data()["customPuzzles"][1]["needsPractice"])
+
+    def test_custom_puzzle_can_report_priority_save_failure(self):
+        self.data["customPuzzles"] = [{
+            "id": "one", "name": "One", "fen": chess.STARTING_FEN, "source": "Saved position",
+            "text": "1. e4", "lines": [[{"uci": "e2e4", "san": "e4", "marked": False}]],
+        }]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.locator("#tactics-custom").click()
+        self.page.locator('[data-custom-open="one"]').click()
+        self.page.locator("#custom-practice-board button").first.wait_for()
+        self.page.route("**/api/data", lambda route: route.fulfill(status=500, json={"error": "Storage unavailable"}), times=1)
+        self.page.locator('[data-custom-action="reveal"]').click()
+        self.page.get_by_text("Could not save practice status: Storage unavailable", exact=False).wait_for()
+        self.assertNotIn("needsPractice", self.saved_data()["customPuzzles"][0])
+        self.page.locator('[data-custom-action="reveal"]').click()
+        self.page.wait_for_function("!document.querySelector('#custom-practice').inert")
+        self.assertTrue(self.saved_data()["customPuzzles"][0]["needsPractice"])
+
     def test_existing_custom_puzzle_can_be_categorized(self):
         self.data["customPuzzles"] = [{
             "id": "legacy", "name": "Old puzzle", "fen": chess.STARTING_FEN, "source": "Saved position",

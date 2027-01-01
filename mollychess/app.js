@@ -166,6 +166,7 @@ function validateData(data) {
           typeof item.fen !== "string" || !item.fen.trim() || item.fen.length > 120 ||
           typeof item.source !== "string" || item.source.length > 500 ||
           typeof item.text !== "string" || !item.text.trim() || item.text.length > 30000 ||
+          (item.needsPractice !== undefined && typeof item.needsPractice !== "boolean") ||
           !validStudyLines(item.lines)) return true;
       ids.add(item.id); return false;
     })) throw new Error("Backup contains invalid custom puzzles.");
@@ -1605,18 +1606,41 @@ function openCustomEditor(item) {
   $("#custom-puzzle-name").focus();
 }
 function closeCustomPractice() {
+  if (customPractice?.saving) return;
   customPractice?.controller?.abort();
   customPractice = null;
   if ($("#custom-practice").open) $("#custom-practice").close();
 }
-function renderCustomPuzzles() {
+function orderedCustomPuzzles() {
   const items = state.customPuzzles || [];
+  return [...items.filter((item) => item.needsPractice), ...items.filter((item) => !item.needsPractice)];
+}
+function renderCustomPuzzles() {
+  const items = orderedCustomPuzzles();
   $("#custom-puzzle-list").innerHTML = items.length ? items.map((item) =>
-    `<div class="custom-puzzle-row"><div><strong>${escapeHTML(item.name)}</strong><p class="subtle">${escapeHTML(item.source)}</p></div>
+    `<div class="custom-puzzle-row"><div><strong>${escapeHTML(item.name)}</strong>${item.needsPractice ? ' <span class="error-text">Needs practice</span>' : ""}<p class="subtle">${escapeHTML(item.source)}</p></div>
       <div class="explorer-controls"><button type="button" class="button primary" data-custom-open="${escapeHTML(item.id)}">Practice</button>
       <button type="button" class="button secondary" data-custom-edit="${escapeHTML(item.id)}">Edit</button>
       <button type="button" class="button secondary" data-custom-delete="${escapeHTML(item.id)}">Delete</button></div></div>`).join("")
     : '<p class="subtle">Save a position from Game Analysis to create your first puzzle.</p>';
+}
+async function saveCustomPracticeStatus(current, needsPractice) {
+  const item = (state.customPuzzles || []).find((entry) => entry.id === current.item.id);
+  if (!item || !!item.needsPractice === needsPractice) return;
+  current.saving = true; analysing = true;
+  $("#custom-practice").inert = true;
+  $("#custom-practice-save-status").textContent = "";
+  try {
+    const next = clone(state);
+    next.customPuzzles.find((entry) => entry.id === item.id).needsPractice = needsPractice;
+    await persist(next);
+    renderCustomPuzzles();
+  } catch (error) {
+    $("#custom-practice-save-status").textContent = `Could not save practice status: ${error.message}. Try checking again.`;
+  } finally {
+    current.saving = false; analysing = false;
+    $("#custom-practice").inert = false;
+  }
 }
 function renderCustomPractice() {
   const current = customPractice;
@@ -1654,14 +1678,17 @@ async function loadCustomPosition(history, move = null) {
     if (customPractice === current && current.controller === controller) current.loading = false;
   }
 }
-function openCustomPractice(item) {
+function openCustomPractice(item, queue = orderedCustomPuzzles().map((puzzle) => puzzle.id)) {
   closeCustomPractice();
   customPractice = {item, color: item.fen.split(" ")[1] === "b" ? "black" : "white",
+    queue, failed: false, solved: false, saving: false,
     history: [{fen: item.fen}], position: null, selected: "", controller: null, loading: false};
   $("#custom-practice-title").textContent = item.name;
+  $("#custom-practice-next").disabled = queue.indexOf(item.id) >= queue.length - 1;
   $("#custom-practice-board").replaceChildren();
   $("#custom-practice-turn").textContent = "";
   $("#custom-practice-history").textContent = "";
+  $("#custom-practice-save-status").textContent = "";
   $("#custom-practice-solution").hidden = true;
   $("#custom-practice-solution").textContent = item.text;
   $("#custom-practice").showModal();
@@ -2556,6 +2583,7 @@ function registerEvents() {
       if (customDraft.id && index < 0) throw new Error("This puzzle no longer exists.");
       const item = {id: customDraft.id || crypto.randomUUID(), name, categories: [...customDraft.categories], fen: customDraft.fen,
         source: customDraft.source, text, lines};
+      if (index >= 0 && items[index].needsPractice !== undefined) item.needsPractice = items[index].needsPractice;
       if (index < 0) items.push(item); else items[index] = item;
       validateData(next);
       await persist(next);
@@ -2585,6 +2613,13 @@ function registerEvents() {
     finally { analysing = false; button.disabled = false; }
   });
   $("#custom-practice-close").addEventListener("click", closeCustomPractice);
+  $("#custom-practice-next").addEventListener("click", () => {
+    const current = customPractice;
+    if (!current || current.saving) return;
+    const nextId = current.queue[current.queue.indexOf(current.item.id) + 1];
+    const item = (state.customPuzzles || []).find((entry) => entry.id === nextId);
+    if (item) openCustomPractice(item, current.queue);
+  });
   $("#custom-practice").addEventListener("cancel", (event) => {
     event.preventDefault();
     closeCustomPractice();
@@ -2611,13 +2646,19 @@ function registerEvents() {
       $(`#custom-practice-board [data-square="${square}"]`)?.focus();
     }
   });
-  $("#custom-practice").addEventListener("click", (event) => {
+  $("#custom-practice").addEventListener("click", async (event) => {
     const action = event.target.closest("[data-custom-action]")?.dataset.customAction, current = customPractice;
-    if (!action || !current?.position || current.loading) return;
+    if (!action || !current?.position || current.loading || current.saving) return;
     if (action === "back" && current.history.length > 1) void loadCustomPosition(current.history.slice(0, -1));
     if (action === "reset" && current.history.length > 1) void loadCustomPosition(current.history.slice(0, 1));
     if (action === "flip") { current.color = current.color === "white" ? "black" : "white"; renderCustomPractice(); }
-    if (action === "reveal") $("#custom-practice-solution").hidden = false;
+    if (action === "reveal") {
+      $("#custom-practice-solution").hidden = false;
+      if (!current.solved) {
+        current.failed = true;
+        await saveCustomPracticeStatus(current, true);
+      }
+    }
     if (action === "check") {
       const moves = current.history.slice(1).map((move) => move.uci);
       const matches = current.item.lines.filter((line) => moves.every((move, index) => line[index]?.uci === move));
@@ -2627,6 +2668,13 @@ function registerEvents() {
       $("#custom-practice-status").textContent = !moves.length ? "Play a line before checking." :
         correct ? "Correct ✓" :
         matches.length ? "This line matches so far. Continue the line." : "Wrong ✗";
+      if (moves.length && !matches.length) {
+        current.failed = true; current.solved = false;
+        await saveCustomPracticeStatus(current, true);
+      } else if (correct) {
+        current.solved = true;
+        if (!current.failed) await saveCustomPracticeStatus(current, false);
+      }
     }
   });
   document.addEventListener("click", (event) => {

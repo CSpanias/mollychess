@@ -14,9 +14,9 @@
     <nav class="workspace-nav" aria-label="Workspaces">
       <button id="home-workspace-button" class="workspace-link active" type="button" aria-current="page">Home</button>
       <button id="tracker-workspace-button" class="workspace-link" type="button">Tactics</button>
-      <button id="journal-workspace-button" class="workspace-link" type="button">Journal</button>
       <button id="openings-workspace-button" class="workspace-link" type="button">Openings</button>
       <button id="analysis-workspace-button" class="workspace-link" type="button">Analysis</button>
+      <button id="journal-workspace-button" class="workspace-link" type="button">Journal</button>
       <button id="settings-workspace-button" class="workspace-link settings-link" type="button" aria-label="Settings" title="Settings">⚙</button>
     </nav>
   </header>
@@ -36,10 +36,19 @@
       <div class="home-grid">
         <section class="home-card">
           <div class="home-card-top"><span class="home-icon" aria-hidden="true">♘</span><span class="home-tag">TACTICAL TRAINING</span></div>
-          <h3>Woodpecker Tracker</h3><p>Repeat your puzzle sets, record each solve, and follow your progress across cycles.</p>
+          <h3>Tactics</h3><h4>Woodpecker Tracker</h4><p>Repeat your puzzle sets, record each solve, and follow your progress across cycles.</p>
           <p id="home-training-status" class="home-card-detail"></p>
           <button type="button" class="home-card-link" data-open-workspace="tracker">Open tracker <span aria-hidden="true">→</span></button>
-          <button type="button" class="button primary home-cta" data-open-workspace="tracker">Continue training</button>
+          <h4>Custom Puzzles</h4><p id="home-custom-status" class="home-card-detail"></p>
+          <button type="button" class="home-card-link" id="home-custom-open">Open custom puzzles <span aria-hidden="true">→</span></button>
+          <button type="button" class="button primary home-cta" data-start-review="custom">Start review</button>
+        </section>
+        <section class="home-card">
+          <div class="home-card-top"><span class="home-icon" aria-hidden="true">♙</span><span class="home-tag">OPENING PRACTICE</span></div>
+          <h3>Openings</h3><p>Study your repertoire and review lines when they are due.</p>
+          <p id="home-openings-status" class="home-card-detail"></p>
+          <button type="button" class="home-card-link" data-open-workspace="openings">Open openings <span aria-hidden="true">→</span></button>
+          <button type="button" class="button primary home-cta" data-start-review="openings">Start review</button>
         </section>
         <section class="home-card">
           <div class="home-card-top"><span class="home-icon analysis-icon" aria-hidden="true">♟</span><span class="home-tag">POST-GAME REVIEW</span></div>
@@ -219,7 +228,7 @@
     </div>
     <section id="custom-puzzles" hidden>
       <section class="card">
-        <div class="card-heading"><h3>Custom Puzzles</h3></div>
+        <div class="card-heading"><h3>Custom Puzzles</h3><button type="button" class="button primary" data-start-review="custom">Start review</button></div>
         <div id="custom-puzzle-list"></div>
       </section>
       <dialog id="custom-practice" aria-labelledby="custom-practice-title">
@@ -335,6 +344,7 @@
     </section>
     <section id="openings-workspace" hidden>
       <div id="opening-heading" class="section-title">
+        <button type="button" class="button primary" data-start-review="openings">Start review</button>
         <details id="opening-create-menu" class="opening-create-menu">
           <summary class="button primary">Add opening</summary>
           <form id="opening-create-form" class="opening-create-panel stack">
@@ -355,7 +365,7 @@
             <button type="button" id="opening-line-cancel" class="button secondary">Cancel</button></div>
         </form>
         <section id="opening-board-section" class="position-explorer" hidden>
-          <div class="card-heading"><h4 id="opening-board-title"></h4><button type="button" id="opening-board-close" class="button secondary">Close board</button></div>
+          <div class="card-heading"><h4 id="opening-board-title"></h4><div class="explorer-controls"><button type="button" id="opening-review-next" class="button primary" hidden>Next line</button><button type="button" id="opening-board-close" class="button secondary">Close board</button></div></div>
           <p id="opening-board-status" role="status"></p>
           <button type="button" id="opening-review-retry" class="button secondary" hidden>Retry saving review</button>
           <div class="opening-board-layout"><div id="opening-board"></div><div>

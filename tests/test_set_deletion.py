@@ -253,7 +253,8 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertTrue(self.page.locator("#puzzle-session").is_hidden())
         self.page.locator("#puzzle-close").click()
         self.page.locator("#home-workspace-button").click()
-        self.page.locator(".home-cta").click()
+        self.page.locator('[data-open-workspace="tracker"]').click()
+        self.page.locator(".open-puzzle").first.click()
         self.page.locator("#puzzle-board button").first.wait_for()
         self.assertTrue(self.page.locator("#puzzle-solutions").is_hidden())
         for expected, source, target in (("", "e2", "e4"), ("", "e7", "e5"), ("1", "g1", "f3")):
@@ -1375,12 +1376,11 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.page.locator("#setup .intro").count(), 0)
         self.assertFalse(self.page.locator("#backup-button").is_visible())
         self.assertIn("0 / 1 scored", self.page.locator("#home-training-status").inner_text())
-        self.page.locator(".home-cta").click()
+        self.page.locator('[data-open-workspace="tracker"]').click()
         self.assertTrue(self.page.locator("#cycle-stats").is_visible())
         self.assertTrue(self.page.locator("#exercise-rows").is_visible())
         self.assertEqual(self.page.locator("#setup .intro").count(), 0)
         self.assertTrue(self.page.locator("#backup-button").is_visible())
-        self.page.locator("#puzzle-close").click()
         self.page.locator(".timer-button").click()
         self.page.locator("#home-workspace-button").click()
         self.assertTrue(self.page.locator("#tracker-workspace").is_visible())
@@ -1600,7 +1600,7 @@ class TrackerBrowserTests(unittest.TestCase):
     def test_navigation_order_and_brand_home_guard(self):
         nav = self.page.locator(".workspace-nav")
         self.assertEqual(nav.locator(".workspace-link:not(.settings-link)").all_inner_texts(),
-                         ["Home", "Tactics", "Journal", "Openings", "Analysis"])
+                         ["Home", "Tactics", "Openings", "Analysis", "Journal"])
         self.page.locator('[aria-label="Exercise 1 result"]').select_option("1")
         self.page.once("dialog", lambda dialog: dialog.dismiss())
         self.page.locator("#home-brand").click()
@@ -1637,7 +1637,7 @@ class TrackerBrowserTests(unittest.TestCase):
                 self.page.set_viewport_size({"width": width, "height": height})
                 cards = self.page.locator(".home-grid").bounding_box()
                 self.assertLess(cards["y"], height)
-                self.assertTrue(self.page.locator(".home-cta").is_visible())
+                self.assertTrue(self.page.locator(".home-cta").first.is_visible())
                 self.assertTrue(self.page.locator('.home-card-link[data-open-workspace="tracker"]').is_visible())
                 self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"), width)
 
@@ -3002,16 +3002,14 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.page.locator("#custom-practice [role=timer]").count(), 0)
         self.page.locator('#custom-practice-board [data-square="c7"]').click()
         self.page.locator('#custom-practice-board [data-square="c5"]').click()
-        self.page.wait_for_function("document.querySelector('#custom-practice-turn').textContent === 'White to move'")
+        self.page.wait_for_function("document.querySelector('#custom-practice-history').textContent.includes('Nf3')")
+        self.page.wait_for_function("document.querySelector('#custom-practice-status').textContent === ''")
         first_square = self.page.locator("#custom-practice-board [data-square]").first.get_attribute("data-square")
         self.page.locator('[data-custom-action="flip"]').click()
         self.assertNotEqual(self.page.locator("#custom-practice-board [data-square]").first.get_attribute("data-square"), first_square)
         self.page.locator('[data-custom-action="flip"]').click()
         self.page.locator('[data-custom-action="check"]').click()
-        self.assertIn("matches so far", self.page.locator("#custom-practice-status").inner_text())
-        self.page.locator('#custom-practice-board [data-square="g1"]').click()
-        self.page.locator('#custom-practice-board [data-square="f3"]').click()
-        self.page.wait_for_function("document.querySelector('#custom-practice-history').textContent.includes('Nf3')")
+        self.assertIn("Correct", self.page.locator("#custom-practice-status").inner_text())
         self.page.locator('[data-custom-action="back"]').click()
         self.page.wait_for_function("!document.querySelector('#custom-practice-history').textContent.includes('Nf3')")
         self.page.locator('#custom-practice-board [data-square="g1"]').click()
@@ -3076,6 +3074,71 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.get_by_text("Backup restored.", exact=True).wait_for()
         self.assertEqual(self.saved_data()["customPuzzles"][0]["text"], "1... e5")
         self.assertEqual(self.saved_data()["customPuzzles"][0]["categories"], ["Deflection", "Skewer"])
+
+    def test_home_review_queues_only_include_eligible_items(self):
+        self.data["customPuzzles"] = [{
+            "id": identifier, "name": identifier, "fen": chess.STARTING_FEN, "source": "",
+            "text": "1. e4", "lines": [[{"uci": "e2e4", "san": "e4", "marked": False}]],
+            "needsPractice": identifier != "clean",
+        } for identifier in ("failed", "clean", "another")]
+        self.data["openings"] = [{
+            "id": identifier, "name": identifier, "color": "white", "lines": [{
+                "id": identifier, "name": identifier, "text": "d4", "notes": "",
+                "moves": [{"uci": "d2d4", "san": "d4", "marked": False}],
+                **({"review": {"interval": 0, "due": "2099-01-01", "needsPractice": True}}
+                   if identifier == "future" else {}),
+            }],
+        } for identifier in ("due", "future", "new")]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.locator("#home-workspace-button").click()
+        self.assertEqual(self.page.locator(".workspace-link:not(.settings-link)").all_inner_texts(),
+                         ["Home", "Tactics", "Openings", "Analysis", "Journal"])
+        self.assertEqual(self.page.locator(".home-card h3").all_inner_texts(),
+                         ["Tactics", "Openings", "Game Analysis", "Chess Journal"])
+        self.assertIn("2 need practice", self.page.locator("#home-custom-status").inner_text())
+        self.page.locator('#home-workspace [data-start-review="custom"]').click()
+        self.assertEqual(self.page.locator("#custom-practice-title").inner_text(), "failed")
+        self.page.locator("#custom-practice-next").click()
+        self.assertEqual(self.page.locator("#custom-practice-title").inner_text(), "another")
+        self.assertTrue(self.page.locator("#custom-practice-next").is_disabled())
+        self.page.locator("#custom-practice-close").click()
+        self.page.locator("#home-workspace-button").click()
+        self.assertIn("2 lines ready", self.page.locator("#home-openings-status").inner_text())
+        self.page.locator('#home-workspace [data-start-review="openings"]').click()
+        self.page.locator("#opening-board-status").get_by_text("Your move.", exact=True).wait_for()
+        self.assertIn("due", self.page.locator("#opening-board-title").inner_text())
+        for square in ("d2", "d4"):
+            self.page.locator(f'#opening-board [data-square="{square}"]').click()
+        self.page.locator("#opening-board-status").get_by_text("End of line. Next review: ", exact=False).wait_for()
+        self.page.locator("#opening-review-next").click()
+        self.page.locator("#opening-board-status").get_by_text("Your move.", exact=True).wait_for()
+        self.assertIn("new", self.page.locator("#opening-board-title").inner_text())
+        self.assertTrue(self.page.locator("#opening-review-next").is_disabled())
+
+    def test_custom_puzzle_autoplays_first_matching_opponent_reply(self):
+        self.data["customPuzzles"] = [{
+            "id": "reply", "name": "Reply", "fen": chess.STARTING_FEN, "source": "",
+            "text": "1. e4 e5\n1. e4 c5", "lines": [
+                [{"uci": "e2e4", "san": "e4", "marked": False},
+                 {"uci": "e7e5", "san": "e5", "marked": False}],
+                [{"uci": "e2e4", "san": "e4", "marked": False},
+                 {"uci": "c7c5", "san": "c5", "marked": False}],
+            ],
+        }]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.locator("#tracker-workspace-button").click()
+        self.page.locator("#tactics-custom").click()
+        self.page.locator("[data-custom-open]").click()
+        self.page.locator("#custom-practice-board button").first.wait_for()
+        for square in ("e2", "e4"):
+            self.page.locator(f'#custom-practice-board [data-square="{square}"]').click()
+        self.page.get_by_text("Opponent is thinking…", exact=True).wait_for()
+        self.assertNotIn("e5", self.page.locator("#custom-practice-history").inner_text())
+        self.page.wait_for_function("document.querySelector('#custom-practice-history').textContent.includes('e5')")
+        self.page.locator('[data-custom-action="check"]').click()
+        self.assertIn("Correct", self.page.locator("#custom-practice-status").inner_text())
 
     def test_custom_practice_next_and_priority(self):
         self.data["customPuzzles"] = [{

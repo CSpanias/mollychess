@@ -1380,6 +1380,11 @@ function renderHome() {
   $("#home-training-status").textContent = `${set.name} · Cycle ${cycleNo} · ${completed} / ${items.length} scored`;
   $("#home-analysis-status").textContent = `${reviews} saved ${reviews === 1 ? "review" : "reviews"}`;
   $("#home-journal-status").textContent = `${notes} saved ${notes === 1 ? "note" : "notes"}`;
+  const custom = (state.customPuzzles || []).filter((item) => item.needsPractice).length;
+  const due = openingReviewQueue().length;
+  $("#home-custom-status").textContent = `${custom} need practice`;
+  $("#home-openings-status").textContent = `${due} ${due === 1 ? "line" : "lines"} ready for review`;
+  updateReviewButtons();
   const date = today(), day = new Date(`${date}T00:00:00Z`).getUTCDay();
   const week = addDays(date, -((day + 6) % 7)), end = addDays(week, 6);
   const plan = state.weeklyPlans?.[week] || {reviewsDone: 0, reviewsTarget: 0, studyDone: 0, studyTarget: 0};
@@ -1416,6 +1421,27 @@ function openingLineGroups(lines) {
 function openingLinePlayable(line, color) {
   return line.moves.length > (color === "white" ? 0 : 1);
 }
+function openingReviewQueue() {
+  return (state.openings || []).flatMap((opening) => opening.lines
+    .filter((line) => openingLinePlayable(line, opening.color) && (!line.review || line.review.due <= localToday()))
+    .map((line) => ({openingId: opening.id, lineId: line.id})));
+}
+function updateReviewButtons() {
+  for (const button of document.querySelectorAll("[data-start-review]")) {
+    button.disabled = button.dataset.startReview === "custom"
+      ? !(state.customPuzzles || []).some((item) => item.needsPractice) : !openingReviewQueue().length;
+  }
+}
+function openOpeningReview(queue, index) {
+  const entry = queue[index];
+  const opening = state.openings.find((item) => item.id === entry.openingId);
+  const line = opening.lines.find((item) => item.id === entry.lineId);
+  openingId = opening.id;
+  startOpeningBoard(line, "practice", opening.color, queue, index);
+  renderOpenings();
+  $("#opening-board").scrollIntoView({behavior: "smooth", block: "center"});
+  $("#opening-board-close").focus({preventScroll: true});
+}
 function openingReviewLabel(line, color) {
   if (!openingLinePlayable(line, color)) return "";
   const review = line.review, due = !review || review.due <= localToday();
@@ -1435,6 +1461,7 @@ function renderOpeningLines(lines, color) {
           </div></details></div>`).join("")}</section>`).join("")}</div>`;
 }
 function renderOpenings() {
+  updateReviewButtons();
   openingReviewDay = localToday();
   const openings = state.openings || [];
   const opening = openings.find((item) => item.id === openingId);
@@ -1501,6 +1528,8 @@ function renderOpeningBoard() {
   $("#opening-board-next").disabled = current.loading || !!current.pendingReview ||
     index >= (current.mode === "practice" ? current.frontier : current.line.moves.length);
   $("#opening-board-reset").disabled = current.loading || !!current.pendingReview;
+  $("#opening-review-next").disabled = current.loading || !!current.pendingReview ||
+    !current.reviewQueue || current.reviewIndex >= current.reviewQueue.length - 1;
   $("#opening-board-reset").textContent = current.mode === "edit" ? "Start of line" : "Restart";
   $("#opening-board-editor").hidden = current.mode !== "edit";
   $("#opening-board-name").disabled = current.mode !== "edit" || current.loading;
@@ -1591,10 +1620,12 @@ async function saveOpeningReview(current, failed) {
     if (openingBoard === current) renderOpeningBoard();
   }
 }
-function startOpeningBoard(line, mode, color) {
+function startOpeningBoard(line, mode, color, reviewQueue = null, reviewIndex = 0) {
   clearTimeout(openingNoteTimer);
   openingBoard = {line, mode, color, index: 0, selected: "", position: null, loading: false,
-    failed: false, played: false, completed: false, pendingReview: null, frontier: 0};
+    failed: false, played: false, completed: false, pendingReview: null, frontier: 0, reviewQueue, reviewIndex};
+  $("#opening-review-next").hidden = !reviewQueue;
+  $("#opening-review-next").disabled = true;
   $("#opening-detail").hidden = false;
   $("#opening-board-section").hidden = false;
   $("#opening-board-title").textContent = `${line.name} · ${{study: "Study", practice: "Practice", edit: "Edit"}[mode]}`;
@@ -1711,6 +1742,7 @@ function orderedCustomPuzzles() {
   return [...items.filter((item) => item.needsPractice), ...items.filter((item) => !item.needsPractice)];
 }
 function renderCustomPuzzles() {
+  updateReviewButtons();
   const items = orderedCustomPuzzles();
   $("#custom-puzzle-list").innerHTML = items.length ? items.map((item) =>
     `<div class="custom-puzzle-row"><div><strong>${escapeHTML(item.name)}</strong>${item.needsPractice ? ' <span class="error-text">Needs practice</span>' : ""}<p class="subtle">${escapeHTML(item.source)}</p></div>
@@ -1748,7 +1780,7 @@ function renderCustomPractice() {
   $('[data-custom-action="back"]').disabled = current.history.length < 2;
   $('[data-custom-action="reset"]').disabled = current.history.length < 2;
 }
-async function loadCustomPosition(history, move = null) {
+async function loadCustomPosition(history, move = null, autoplay = !!move) {
   const current = customPractice;
   current.controller?.abort();
   const controller = new AbortController();
@@ -1765,6 +1797,18 @@ async function loadCustomPosition(history, move = null) {
     current.history = move ? [...history, {uci: move, san: position.san, fen: position.fen}] : history;
     renderCustomPractice();
     $("#custom-practice-status").textContent = "";
+    if (autoplay && !position.result && position.turn.toLowerCase() !== current.playerColor) {
+      const played = current.history.slice(1).map((entry) => entry.uci);
+      const line = current.item.lines.find((entry) => played.every((uci, index) => entry[index]?.uci === uci));
+      const reply = line?.[played.length]?.uci;
+      if (reply) {
+        $("#custom-practice-status").textContent = "Opponent is thinking…";
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        if (customPractice !== current || controller.signal.aborted) return;
+        current.loading = false;
+        await loadCustomPosition(current.history, reply, false);
+      }
+    }
   } catch (error) {
     if (error.name !== "AbortError" && customPractice === current && current.controller === controller && !controller.signal.aborted) {
       $("#custom-practice-status").textContent = `Unable to load position: ${error.message}`;
@@ -1776,6 +1820,7 @@ async function loadCustomPosition(history, move = null) {
 function openCustomPractice(item, queue = orderedCustomPuzzles().map((puzzle) => puzzle.id)) {
   closeCustomPractice();
   customPractice = {item, color: item.fen.split(" ")[1] === "b" ? "black" : "white",
+    playerColor: item.fen.split(" ")[1] === "b" ? "black" : "white",
     queue, failed: false, solved: false, saving: false,
     history: [{fen: item.fen}], position: null, selected: "", controller: null, loading: false};
   $("#custom-practice-title").textContent = item.name;
@@ -2985,6 +3030,12 @@ function registerEvents() {
     const current = openingBoard;
     if (current?.pendingReview && !analysing) void saveOpeningReview(current, current.pendingReview.needsPractice);
   });
+  $("#opening-review-next").addEventListener("click", () => {
+    const current = openingBoard;
+    if (analysing || !current?.reviewQueue || current.loading || !canLeaveOpening() ||
+        current.reviewIndex >= current.reviewQueue.length - 1) return;
+    openOpeningReview(current.reviewQueue, current.reviewIndex + 1);
+  });
   $("#opening-move-note").addEventListener("input", () => {
     clearTimeout(openingNoteTimer);
     $("#opening-note-status").textContent = "Unsaved note…";
@@ -3143,14 +3194,29 @@ function registerEvents() {
   for (const id of ["motif-cycle", "motif-sort"]) $(`#${id}`).addEventListener("change", renderMotifAnalysis);
   for (const button of document.querySelectorAll("[data-open-workspace]")) {
     button.addEventListener("click", () => {
-      if (!openWorkspace(button.dataset.openWorkspace) || !button.classList.contains("home-cta")) return;
-      setTacticsSection("woodpecker");
-      const items = exercisesFor(cycleNo), index = items.findIndex((item) => item.score === null);
-      if (index < 0) { notify("This cycle is complete. Choose another cycle in the tracker."); return; }
-      document.querySelector('[data-tab="training"]').click();
-      groupNo = Math.floor(index / GROUP_SIZE);
-      renderTraining();
-      openPuzzle(items[index].position, !selectedSet().puzzles?.[items[index].position]);
+      if (openWorkspace(button.dataset.openWorkspace) && button.dataset.openWorkspace === "tracker") setTacticsSection("woodpecker");
+    });
+  }
+  $("#home-custom-open").addEventListener("click", () => {
+    if (openWorkspace("tracker")) setTacticsSection("custom");
+  });
+  for (const button of document.querySelectorAll("[data-start-review]")) {
+    button.addEventListener("click", () => {
+      if (analysing) return;
+      const custom = button.dataset.startReview === "custom", workspace = custom ? "tracker" : "openings";
+      if ($(`#${workspace}-workspace`).hidden && !openWorkspace(workspace)) return;
+      if (custom) {
+        setTacticsSection("custom");
+        if (tacticsSection !== "custom") return;
+        const items = orderedCustomPuzzles().filter((item) => item.needsPractice);
+        if (!items.length) { notify("No custom puzzles need practice."); return; }
+        openCustomPractice(items[0], items.map((item) => item.id));
+      } else {
+        if (!canLeaveOpening()) return;
+        const queue = openingReviewQueue();
+        if (!queue.length) { notify("No opening lines are due for review."); return; }
+        openOpeningReview(queue, 0);
+      }
     });
   }
   for (const field of ["notes", "cue"]) {

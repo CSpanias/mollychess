@@ -1524,8 +1524,9 @@ function renderOpeningBoard() {
   $("#opening-board-bar").value = completed;
   $("#opening-board-history").textContent = current.line.moves.slice(0, index).map((move, ply) =>
     `${ply % 2 === 0 ? `${Math.floor(ply / 2) + 1}. ` : ""}${move.san}`).join(" ") || "Starting position";
-  const note = current.mode === "study" && index
+  const note = current.mode === "study" && index && !current.editingNote
     ? (openingNotes(current.line)[index - 1] || "") : "";
+  $("#opening-board-note").hidden = current.mode !== "study" || current.editingNote || !note;
   if (current.renderedNote !== note) {
     current.renderedNote = note;
     void renderMarkdown($("#opening-board-note"), note);

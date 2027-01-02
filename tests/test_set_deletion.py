@@ -783,6 +783,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.assertEqual(self.page.locator("#opening-note-edit").inner_text(), "Edit note")
         self.assertTrue(self.page.locator("#opening-note-editor").is_hidden())
         self.page.locator("#opening-note-edit").click()
+        self.assertTrue(preview.is_hidden())
         field = self.page.locator("#opening-move-note")
         self.assertEqual(field.input_value(), markdown)
         self.page.clock.install(time="2027-01-02T12:00:00Z")
@@ -804,6 +805,7 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator("#opening-note-edit").click()
         field.fill("Black **claims space**")
         self.page.get_by_text("Note saved.", exact=True).wait_for()
+        self.assertTrue(preview.is_hidden())
         self.page.locator("#opening-note-done").click()
         self.assertTrue(self.page.locator("#opening-note-editor").is_hidden())
         self.assertEqual(self.page.locator("#opening-note-edit").inner_text(), "Edit note")
@@ -849,10 +851,11 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.unroute("**/api/data")
         self.page.locator("#opening-note-retry").click()
         self.page.get_by_text("Note saved.", exact=True).wait_for()
-        self.page.locator("#opening-board-note strong").get_by_text("this idea", exact=True).wait_for()
+        self.assertTrue(self.page.locator("#opening-board-note").is_hidden())
         self.assertEqual(self.saved_data()["openings"][0]["lines"][0]["moveNotes"], ["Keep **this idea**"])
         self.page.locator("#opening-note-done").click()
         self.assertTrue(self.page.locator("#opening-note-editor").is_hidden())
+        self.page.locator("#opening-board-note strong").get_by_text("this idea", exact=True).wait_for()
 
     def test_opening_history_numbers_complete_and_partial_moves(self):
         board = chess.Board()

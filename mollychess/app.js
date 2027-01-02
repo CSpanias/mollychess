@@ -1538,7 +1538,12 @@ function renderOpeningBoard() {
   $("#opening-board-editor").hidden = current.mode !== "edit";
   $("#opening-board-name").disabled = current.mode !== "edit" || current.loading;
   $("#opening-board-rename").disabled = current.mode !== "edit" || current.loading;
-  $("#opening-note-editor").hidden = current.mode === "practice" || !index;
+  const canEditNote = current.mode !== "practice" && index > 0;
+  $("#opening-note-editor").hidden = !canEditNote || !current.editingNote;
+  $("#opening-note-edit").hidden = !canEditNote || current.editingNote;
+  $("#opening-note-edit").textContent = openingNotes(current.line)[index - 1] ? "Edit note" : "Add note";
+  $("#opening-note-edit").disabled = current.loading;
+  $("#opening-note-done").disabled = current.loading;
   $("#opening-move-note").disabled = current.mode === "practice" || !index || current.loading;
   $("#opening-board-remove").disabled = !index || current.loading;
 }
@@ -1554,6 +1559,7 @@ async function loadOpeningBoard(index, navigating = false) {
     });
     const position = await response.json();
     if (openingBoard !== current) return;
+    if (index !== current.index) current.editingNote = current.mode === "edit";
     current.position = position; current.index = index; current.selected = "";
     if (current.mode === "practice" && !navigating) current.frontier = Math.max(current.frontier, index);
     if (current.mode !== "practice") {
@@ -1628,7 +1634,8 @@ async function saveOpeningReview(current, failed) {
 function startOpeningBoard(line, mode, color, reviewQueue = null, reviewIndex = 0) {
   clearTimeout(openingNoteTimer);
   openingBoard = {line, mode, color, index: 0, selected: "", position: null, loading: false,
-    failed: false, played: false, completed: false, pendingReview: null, frontier: 0, reviewQueue, reviewIndex};
+    failed: false, played: false, completed: false, pendingReview: null, frontier: 0, reviewQueue, reviewIndex,
+    editingNote: mode === "edit"};
   $("#opening-review-next").hidden = !reviewQueue;
   $("#opening-review-next").disabled = true;
   $("#opening-detail").hidden = false;
@@ -1642,7 +1649,7 @@ function startOpeningBoard(line, mode, color, reviewQueue = null, reviewIndex = 
   $("#opening-board-history").textContent = "";
   void renderMarkdown($("#opening-board-note"), "");
   $("#opening-note-editor").hidden = true;
-  $("#opening-note-editor").open = mode === "edit";
+  $("#opening-note-edit").hidden = true;
   $("#opening-board-status").classList.remove("error-text");
   $("#opening-review-retry").hidden = true;
   $("#opening-board-name").value = line.name;
@@ -3048,6 +3055,20 @@ function registerEvents() {
     clearTimeout(openingNoteTimer);
     $("#opening-note-status").textContent = "Unsaved note…";
     openingNoteTimer = setTimeout(() => { void saveOpeningNote(); }, 500);
+  });
+  $("#opening-note-edit").addEventListener("click", () => {
+    const current = openingBoard;
+    if (analysing || !current || current.loading || current.mode === "practice" || !current.index) return;
+    current.editingNote = true;
+    renderOpeningBoard();
+    $("#opening-move-note").focus({preventScroll: true});
+  });
+  $("#opening-note-done").addEventListener("click", async () => {
+    const current = openingBoard;
+    if (analysing || !current || current.loading || !(await saveOpeningNote()) || openingBoard !== current) return;
+    current.editingNote = false;
+    renderOpeningBoard();
+    $("#opening-note-edit").focus({preventScroll: true});
   });
   $("#opening-note-retry").addEventListener("click", () => { void saveOpeningNote(); });
   $("#opening-board-remove").addEventListener("click", async (event) => {

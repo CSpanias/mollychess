@@ -385,6 +385,34 @@ def exploration_position(fen, moves):
     }
 
 
+def position_pgn(fen, moves, pgn=None):
+    exploration_board(fen, moves)
+    starting_board = chess.Board(fen)
+    target_fen = starting_board.fen()
+    prefix = []
+    source = None
+    if pgn is not None:
+        source, game_moves = check_game_pgn(pgn)
+        starting_board = source.board()
+        cursor = starting_board.copy()
+        for move in game_moves:
+            if cursor.fen() == target_fen:
+                break
+            prefix.append(move)
+            cursor.push(move)
+        if cursor.fen() != target_fen:
+            raise ValueError("The position does not belong to this game.")
+    game = chess.pgn.Game()
+    if source:
+        game.headers.update(source.headers)
+    game.setup(starting_board)
+    node = game
+    for move in prefix + [chess.Move.from_uci(move) for move in moves]:
+        node = node.add_variation(move)
+    game.headers["Result"] = node.board().result()
+    return game.accept(chess.pgn.StringExporter(headers=True, variations=False, comments=False))
+
+
 def parse_study_lines(fen, text, allow_first_mark=False):
     exploration_board(fen, [])
     if not isinstance(text, str) or not text.strip() or len(text) > 30000:
@@ -713,6 +741,10 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(body, dict):
                     raise ValueError("Invalid position request.")
                 return self.send_json(200, exploration_position(body.get("fen"), body.get("moves")))
+            if self.path == "/api/position-pgn":
+                if not isinstance(body, dict):
+                    raise ValueError("Invalid PGN request.")
+                return self.send_json(200, {"pgn": position_pgn(body.get("fen"), body.get("moves"), body.get("pgn"))})
             if self.path == "/api/import-puzzle":
                 if not isinstance(body, dict):
                     raise ValueError("Invalid puzzle request.")

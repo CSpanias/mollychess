@@ -1,4 +1,5 @@
 import copy
+import io
 import json
 import tempfile
 import threading
@@ -7,6 +8,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import chess
+import chess.pgn
 try:
     from playwright.sync_api import sync_playwright
 except ImportError:
@@ -783,7 +785,17 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.locator("#opening-note-edit").click()
         field = self.page.locator("#opening-move-note")
         self.assertEqual(field.input_value(), markdown)
-        field.fill("**Updated** plan")
+        self.page.clock.install(time="2027-01-02T12:00:00Z")
+        self.page.clock.pause_at("2027-01-02T12:00:01Z")
+        field.fill("**Updated** pla")
+        self.page.clock.run_for(2999)
+        self.assertEqual(self.saved_data()["openings"][0]["lines"][0]["moveNotes"][0], markdown)
+        field.press("n")
+        self.page.clock.run_for(2999)
+        self.assertEqual(self.saved_data()["openings"][0]["lines"][0]["moveNotes"][0], markdown)
+        self.page.clock.run_for(1)
+        self.page.get_by_text("Note saved.", exact=True).wait_for()
+        self.page.clock.resume()
         self.page.locator("#opening-board-next").click()
         self.page.wait_for_function("document.querySelector('#opening-board-history').textContent === '1. d4 d5'")
         self.assertEqual(field.input_value(), "")
@@ -3160,6 +3172,100 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.get_by_text("Backup restored.", exact=True).wait_for()
         self.assertEqual(self.saved_data()["customPuzzles"][0]["text"], "1... e5")
         self.assertEqual(self.saved_data()["customPuzzles"][0]["categories"], ["Deflection", "Skewer"])
+
+    def capture_position_pgn(self, board):
+        self.page.evaluate("""() => {
+            window.copiedPgn = null;
+            Object.defineProperty(navigator, 'clipboard', {configurable: true,
+                value: {writeText: async (text) => { window.copiedPgn = text; }}});
+        }""")
+        self.page.locator(f'[data-copy-pgn="{board}"]').click()
+        self.page.wait_for_function("typeof window.copiedPgn === 'string'")
+        game = chess.pgn.read_game(io.StringIO(self.page.evaluate("window.copiedPgn")))
+        self.assertFalse(game.errors)
+        return game
+
+    def test_copy_pgn_for_puzzles_and_openings_uses_only_displayed_moves(self):
+        black_start = "7k/8/8/8/8/8/P7/7K b - - 0 42"
+        self.data["sets"][0]["puzzles"] = {"1": chess.STARTING_FEN}
+        self.data["customPuzzles"] = [{
+            "id": "black", "name": "Black puzzle", "fen": black_start, "source": "",
+            "text": "42... Kg8 43. a4", "lines": [[
+                {"uci": "h8g8", "san": "Kg8", "marked": False},
+                {"uci": "a2a4", "san": "a4", "marked": False}]],
+        }]
+        self.data["openings"] = [{"id": "colle", "name": "Colle", "color": "white", "lines": [{
+            "id": "main", "name": "Main", "text": "d4 d5 Nf3", "notes": "",
+            "moves": [{"uci": uci, "san": san, "marked": False}
+                      for uci, san in (("d2d4", "d4"), ("d7d5", "d5"), ("g1f3", "Nf3"))],
+        }]}]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.locator(".open-puzzle").first.click()
+        self.page.locator("#puzzle-board button").first.wait_for()
+        self.assertEqual(list(self.capture_position_pgn("puzzle").mainline_moves()), [])
+        for square in ("e2", "e4"):
+            self.page.locator(f'#puzzle-board [data-square="{square}"]').click()
+        self.page.wait_for_function("document.querySelector('#puzzle-history').textContent.includes('e4')")
+        self.assertEqual([move.uci() for move in self.capture_position_pgn("puzzle").mainline_moves()], ["e2e4"])
+        self.page.locator("#puzzle-close").click()
+        self.page.locator("#tactics-custom").click()
+        self.page.locator("[data-custom-open]").click()
+        self.page.locator("#custom-practice-board button").first.wait_for()
+        game = self.capture_position_pgn("custom")
+        self.assertEqual(game.board().fen(), black_start)
+        self.assertEqual(list(game.mainline_moves()), [])
+        for square in ("h8", "g8"):
+            self.page.locator(f'#custom-practice-board [data-square="{square}"]').click()
+        self.page.wait_for_function("document.querySelector('#custom-practice-history').textContent.includes('a4')")
+        game = self.capture_position_pgn("custom")
+        self.assertEqual([move.uci() for move in game.mainline_moves()], ["h8g8", "a2a4"])
+        self.assertEqual(game.board().fullmove_number, 42)
+        self.page.locator("#custom-practice-close").click()
+        self.page.locator("#openings-workspace-button").click()
+        self.opening_action("study")
+        self.page.locator("#opening-board-next").click()
+        self.page.wait_for_function("document.querySelector('#opening-board-history').textContent === '1. d4'")
+        game = self.capture_position_pgn("opening")
+        self.assertEqual([move.uci() for move in game.mainline_moves()], ["d2d4"])
+        self.page.locator("#opening-board-back").click()
+        self.page.wait_for_function("document.querySelector('#opening-board-history').textContent === 'Starting position'")
+        self.assertEqual(list(self.capture_position_pgn("opening").mainline_moves()), [])
+
+    def test_copy_pgn_for_analysis_includes_game_prefix_and_handles_clipboard_failure(self):
+        review = game_review("copy", "Alice")
+        review["pgn"] = '[White "Alice"]\n[Black "B"]\n\n1. e4 e5 2. Nf3 Nc6 1-0'
+        self.data["gameReviews"] = [review]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.locator("#analysis-workspace-button").click()
+        self.select_review("copy")
+        self.page.locator("#game-replay-board button").first.wait_for()
+        self.page.locator("#game-replay-next").click()
+        self.page.wait_for_function("document.querySelector('#game-replay-current').textContent.includes('e4')")
+        game = self.capture_position_pgn("replay")
+        self.assertEqual([move.uci() for move in game.mainline_moves()], ["e2e4"])
+        self.assertEqual(game.headers["Result"], "*")
+        for square in ("c7", "c5"):
+            self.page.locator(f'#game-replay-board [data-square="{square}"]').click()
+        self.page.wait_for_function("document.querySelector('#game-replay-variation').textContent.includes('c5')")
+        game = self.capture_position_pgn("replay")
+        self.assertEqual([move.uci() for move in game.mainline_moves()], ["e2e4", "c7c5"])
+        self.assertEqual(game.headers["White"], "Alice")
+        self.open_study()
+        self.page.locator("#position-explorer .explorer-position button").first.wait_for()
+        for square in ("d2", "d4"):
+            self.page.locator(f'#position-explorer [data-square="{square}"]').click()
+        self.page.wait_for_function("document.querySelector('.explorer-history').textContent.includes('d4')")
+        self.assertEqual([move.uci() for move in self.capture_position_pgn("study").mainline_moves()], ["d2d4"])
+        self.page.evaluate("""() => {
+            navigator.clipboard.writeText = async () => { throw new Error('Permission denied'); };
+        }""")
+        self.page.locator('[data-copy-pgn="study"]').click()
+        self.page.get_by_text("Could not copy PGN: Permission denied", exact=True).wait_for()
+        self.assertEqual(self.page.locator('[data-copy-pgn="study"]').inner_text(), "Copy PGN")
+        self.assertFalse(self.page.locator('[data-copy-pgn="study"]').is_disabled())
+        self.assertEqual(list(self.capture_position_pgn("study").mainline_moves())[0].uci(), "d2d4")
 
     def test_home_review_queues_only_include_eligible_items(self):
         self.data["customPuzzles"] = [{

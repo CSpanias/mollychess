@@ -595,6 +595,7 @@ async function loadExplorerPosition(move, history, variation = []) {
   current.controller = controller;
   const panel = $("#position-explorer");
   current.playedReady = false;
+  current.positionReady = false;
   $("#snapshot-study").disabled = true;
   panel.querySelectorAll(".explorer-line").forEach((line) => { line.hidden = true; });
   panel.querySelector(".played-result").hidden = history.length !== 1 || !!move;
@@ -617,6 +618,7 @@ async function loadExplorerPosition(move, history, variation = []) {
     const position = await response.json();
     if (explorer !== current || controller.signal.aborted) return;
     current.position = position;
+    current.positionReady = true;
     $("#snapshot-study").disabled = !!position.result;
     current.selected = "";
     current.history = move ? [...history, {fen: position.fen, san: position.san, uci: move}] : history;
@@ -1234,7 +1236,7 @@ function renderGameReplay(studyIndex = null, replayTarget = null) {
   $("#analysis-review").innerHTML = `<article id="game-replay">
     <div class="review-heading"><div class="review-title"><div><p class="eyebrow">YOUR GAME</p><h3>${escapeHTML(review.white)} vs ${escapeHTML(review.black)}</h3></div>
         <label class="replay-engine-switch" hidden><input type="checkbox" id="replay-engine-toggle" role="switch"><span>Engine</span></label></div>
-      <div class="review-heading-actions"><button type="button" class="button secondary" id="snapshot-replay" data-snapshot-puzzle disabled>Save as puzzle</button><div id="replay-opening-control"></div>
+      <div class="review-heading-actions">${copyPgnControl("replay")}<button type="button" class="button secondary" id="snapshot-replay" data-snapshot-puzzle disabled>Save as puzzle</button><div id="replay-opening-control"></div>
         <details id="game-replay-journal" hidden${pendingJournalLinkId ? " open" : ""}><summary class="button secondary">Link journal notes</summary>
           <div class="replay-journal-panel"><p class="hint">Links refer to the current position in the game.</p><div id="replay-journal-links"></div></div></details>
       </div></div>
@@ -1333,7 +1335,7 @@ function renderReviewPosition() {
   $("#analysis-review").innerHTML = `<article class="review-move" data-index="${index}">
     <div class="review-heading"><div><p class="eyebrow">POSITION ${index + 1} OF ${review.moves.length}</p>
     <h3>Move ${escapeHTML(move.moveNumber)}${review.color === "black" ? "..." : "."}</h3></div>
-    <div class="position-navigation"><button type="button" class="button secondary" id="snapshot-study" data-snapshot-puzzle disabled>Save as puzzle</button><div id="study-opening-control"></div><button type="button" class="button secondary" data-return-game>Full game</button>
+    <div class="position-navigation">${copyPgnControl("study")}<button type="button" class="button secondary" id="snapshot-study" data-snapshot-puzzle disabled>Save as puzzle</button><div id="study-opening-control"></div><button type="button" class="button secondary" data-return-game>Full game</button>
     <button type="button" class="button secondary" data-position="previous" ${index === 0 ? "disabled" : ""}>Previous position</button>
     <button type="button" class="button secondary" data-position="next" ${index === review.moves.length - 1 ? "disabled" : ""}>Next position</button></div></div>
     <section id="position-explorer" class="position-explorer">
@@ -2220,6 +2222,29 @@ function moveText(fen, moves) {
     return `${ply % 2 === 0 ? `${number}. ` : index === 0 ? `${number}... ` : ""}${move.san}`;
   }).join(" ");
 }
+function copyPgnControl(board) {
+  return `<span class="pgn-copy-control"><button type="button" class="button pgn-copy-button" data-copy-pgn="${board}">Copy PGN</button><span class="pgn-copy-status" role="status"></span></span>`;
+}
+function displayedPgnPosition(board) {
+  if (board === "puzzle" && puzzle?.position && !puzzle.loading) {
+    return {fen: numberedFen(puzzle.history[0].fen, selectedSet().solutions?.[puzzle.number]?.text),
+      moves: puzzle.history.slice(1).map((move) => move.uci)};
+  }
+  if (board === "custom" && customPractice?.position && !customPractice.loading) {
+    return {fen: numberedFen(customPractice.item.fen, customPractice.item.text),
+      moves: customPractice.history.slice(1).map((move) => move.uci)};
+  }
+  if (board === "opening" && openingBoard?.position && !openingBoard.loading) {
+    return {fen: STARTING_FEN, moves: openingBoard.line.moves.slice(0, openingBoard.index).map((move) => move.uci)};
+  }
+  if (board === "replay" && gameReplay && gameVariation?.position && !gameVariation.loading) {
+    return {fen: gameVariation.rootFen, moves: gameVariation.history.map((move) => move.uci), pgn: selectedReview().pgn};
+  }
+  if (board === "study" && explorer?.position && explorer.positionReady) {
+    return {fen: explorer.history[0].fen, moves: explorer.history.slice(1).map((move) => move.uci), pgn: selectedReview().pgn};
+  }
+  throw new Error("Wait for the position to finish loading before copying.");
+}
 function renderPuzzle() {
   if (!puzzle) return;
   const position = puzzle.position;
@@ -2727,6 +2752,29 @@ async function analyseSelectedGame(pgn, color, button, sourceGame = null, existi
   }
 }
 function registerEvents() {
+  document.addEventListener("click", async (event) => {
+    const button = event.target.closest("[data-copy-pgn]");
+    if (!button || button.disabled) return;
+    button.dataset.label = button.textContent;
+    const status = button.parentElement.querySelector(".pgn-copy-status");
+    status.textContent = "";
+    status.classList.remove("error-text");
+    try {
+      const position = displayedPgnPosition(button.dataset.copyPgn);
+      if (!navigator.clipboard?.writeText) throw new Error("Clipboard access is unavailable. Open the app on localhost or HTTPS.");
+      setBusy(button, true, "Copying…");
+      const response = await request("/api/position-pgn", position);
+      const result = await response.json();
+      if (typeof result.pgn !== "string" || !result.pgn.trim()) throw new Error("The server returned an invalid PGN.");
+      await navigator.clipboard.writeText(result.pgn);
+      status.textContent = "Copied.";
+    } catch (error) {
+      status.classList.add("error-text");
+      status.textContent = `Could not copy PGN: ${error.message}`;
+    } finally {
+      setBusy(button, false);
+    }
+  });
   for (const button of document.querySelectorAll("button")) button.dataset.label = button.textContent;
   resetOpeningLineForm();
   $("#tactics-woodpecker").addEventListener("click", () => setTacticsSection("woodpecker"));
@@ -3054,7 +3102,7 @@ function registerEvents() {
   $("#opening-move-note").addEventListener("input", () => {
     clearTimeout(openingNoteTimer);
     $("#opening-note-status").textContent = "Unsaved note…";
-    openingNoteTimer = setTimeout(() => { void saveOpeningNote(); }, 500);
+    openingNoteTimer = setTimeout(() => { void saveOpeningNote(); }, 3000);
   });
   $("#opening-note-edit").addEventListener("click", () => {
     const current = openingBoard;

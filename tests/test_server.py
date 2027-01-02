@@ -11,11 +11,43 @@ from unittest.mock import patch
 
 import chess
 import chess.engine
-from mollychess.server import Handler, analyse_game, default_data_path, exploration_position, explain_move, game_continuation, game_replay, import_puzzle, main, move_assessment, parse_study_lines, review_candidate, score_details, stream_position
+from mollychess.server import Handler, analyse_game, default_data_path, exploration_position, explain_move, game_continuation, game_replay, import_puzzle, main, move_assessment, parse_study_lines, position_pgn, review_candidate, score_details, stream_position
 
 
 class AnalysisTests(unittest.TestCase):
     pgn = '[White "A"]\n[Black "B"]\n[Result "1-0"]\n\n1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0'
+
+    def test_position_pgn_roundtrips_setup_moves_and_finished_positions(self):
+        black_start = "7k/8/8/8/8/8/P7/7K b - - 0 42"
+        for fen, moves in ((chess.STARTING_FEN, []), (black_start, ["h8g8", "a2a4"]),
+                           (chess.STARTING_FEN, ["f2f3", "e7e5", "g2g4", "d8h4"])):
+            with self.subTest(fen=fen, moves=moves):
+                text = position_pgn(fen, moves)
+                game = chess.pgn.read_game(io.StringIO(text))
+                self.assertFalse(game.errors)
+                self.assertEqual(game.board().fen(), fen)
+                self.assertEqual([move.uci() for move in game.mainline_moves()], moves)
+                self.assertEqual(game.end().board().fen(), exploration_position(fen, moves)["fen"])
+                self.assertEqual(game.headers["Result"], "0-1" if len(moves) == 4 else "*")
+                if fen == black_start:
+                    self.assertEqual(game.headers["SetUp"], "1")
+                    self.assertIn("42... Kg8", text)
+
+    def test_position_pgn_exports_game_prefix_and_tried_line_without_future_moves(self):
+        root = chess.Board()
+        root.push_san("e4")
+        game = chess.pgn.read_game(io.StringIO(position_pgn(root.fen(), ["c7c5"], self.pgn)))
+        self.assertEqual([move.uci() for move in game.mainline_moves()], ["e2e4", "c7c5"])
+        self.assertEqual(game.headers["White"], "A")
+        self.assertEqual(game.headers["Result"], "*")
+        for fen, moves, pgn in (("bad", [], None), (chess.STARTING_FEN, ["e2e5"], None),
+                                (root.fen(), [], "invalid"), (chess.Board().fen(), "e4", None)):
+            with self.subTest(fen=fen, moves=moves, pgn=pgn), self.assertRaises(ValueError):
+                position_pgn(fen, moves, pgn)
+        unrelated = chess.Board()
+        unrelated.push_san("d4")
+        with self.assertRaisesRegex(ValueError, "does not belong"):
+            position_pgn(unrelated.fen(), [], self.pgn)
 
     def test_study_lines_validate_variations_and_marked_moves(self):
         lines = parse_study_lines(chess.STARTING_FEN, "1. e4 e5! 2. Nf3!\n1. e4 c5 2. Nf3")

@@ -414,7 +414,7 @@ function openingNotes(line) {
   return line.moveNotes || line.notes.split("\n");
 }
 function dirtyOpeningNote() {
-  return !!openingBoard && openingBoard.mode === "edit" && openingBoard.index > 0 &&
+  return !!openingBoard && ["study", "edit"].includes(openingBoard.mode) && openingBoard.index > 0 &&
     $("#opening-move-note").value !== (openingNotes(openingBoard.line)[openingBoard.index - 1] || "");
 }
 function dirtyOpening() {
@@ -1522,8 +1522,12 @@ function renderOpeningBoard() {
   $("#opening-board-bar").value = completed;
   $("#opening-board-history").textContent = current.line.moves.slice(0, index).map((move, ply) =>
     `${ply % 2 === 0 ? `${Math.floor(ply / 2) + 1}. ` : ""}${move.san}`).join(" ") || "Starting position";
-  $("#opening-board-note").textContent = current.mode === "study" && index
+  const note = current.mode === "study" && index
     ? (openingNotes(current.line)[index - 1] || "") : "";
+  if (current.renderedNote !== note) {
+    current.renderedNote = note;
+    void renderMarkdown($("#opening-board-note"), note);
+  }
   $("#opening-board-back").disabled = current.loading || !!current.pendingReview || index === 0;
   $("#opening-board-next").disabled = current.loading || !!current.pendingReview ||
     index >= (current.mode === "practice" ? current.frontier : current.line.moves.length);
@@ -1534,7 +1538,8 @@ function renderOpeningBoard() {
   $("#opening-board-editor").hidden = current.mode !== "edit";
   $("#opening-board-name").disabled = current.mode !== "edit" || current.loading;
   $("#opening-board-rename").disabled = current.mode !== "edit" || current.loading;
-  $("#opening-move-note").disabled = current.mode !== "edit" || !index || current.loading;
+  $("#opening-note-editor").hidden = current.mode === "practice" || !index;
+  $("#opening-move-note").disabled = current.mode === "practice" || !index || current.loading;
   $("#opening-board-remove").disabled = !index || current.loading;
 }
 async function loadOpeningBoard(index, navigating = false) {
@@ -1551,7 +1556,7 @@ async function loadOpeningBoard(index, navigating = false) {
     if (openingBoard !== current) return;
     current.position = position; current.index = index; current.selected = "";
     if (current.mode === "practice" && !navigating) current.frontier = Math.max(current.frontier, index);
-    if (current.mode === "edit") {
+    if (current.mode !== "practice") {
       $("#opening-move-note").value = index ? (openingNotes(current.line)[index - 1] || "") : "";
       $("#opening-note-status").textContent = "";
       $("#opening-note-retry").hidden = true;
@@ -1635,7 +1640,9 @@ function startOpeningBoard(line, mode, color, reviewQueue = null, reviewIndex = 
   $("#opening-board-count").textContent = "";
   $("#opening-board-bar").value = 0;
   $("#opening-board-history").textContent = "";
-  $("#opening-board-note").textContent = "";
+  void renderMarkdown($("#opening-board-note"), "");
+  $("#opening-note-editor").hidden = true;
+  $("#opening-note-editor").open = mode === "edit";
   $("#opening-board-status").classList.remove("error-text");
   $("#opening-review-retry").hidden = true;
   $("#opening-board-name").value = line.name;
@@ -1681,6 +1688,7 @@ async function saveOpeningNote() {
   } finally {
     current.loading = false; analysing = false;
     $("#opening-move-note").readOnly = false;
+    if (openingBoard === current) renderOpeningBoard();
   }
 }
 function customPuzzleCategories(item) {

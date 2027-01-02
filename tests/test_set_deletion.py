@@ -756,6 +756,81 @@ class TrackerBrowserTests(unittest.TestCase):
         self.page.wait_for_function("document.querySelector('#opening-board-history').textContent === '1. e4'")
         self.assertEqual(self.page.locator("#opening-move-note").input_value(), "Updated idea")
 
+    def test_opening_study_renders_markdown_and_edits_each_move_note(self):
+        markdown = "## Plan\n\n- **Develop** the knight\n\n| Move | Idea |\n| --- | --- |\n| Nc3 | Centre |"
+        review = {"interval": 2, "due": "2027-01-04", "needsPractice": False}
+        self.data["openings"] = [{"id": "colle", "name": "Colle", "color": "white", "lines": [{
+            "id": "main", "name": "Main", "text": "d4 d5", "notes": "",
+            "moves": [{"uci": "d2d4", "san": "d4", "marked": False},
+                      {"uci": "d7d5", "san": "d5", "marked": False}],
+            "moveNotes": [markdown, ""], "review": review,
+        }]}]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.locator("#openings-workspace-button").click()
+        self.opening_action("study")
+        self.page.locator("#opening-board-status").get_by_text("White to move.", exact=True).wait_for()
+        self.assertTrue(self.page.locator("#opening-note-editor").is_hidden())
+        self.page.locator("#opening-board-next").click()
+        preview = self.page.locator("#opening-board-note")
+        preview.locator("table").wait_for()
+        self.assertEqual(preview.locator("h2").inner_text(), "Plan")
+        self.assertEqual(preview.locator("li strong").inner_text(), "Develop")
+        self.assertEqual(preview.locator("td").all_inner_texts(), ["Nc3", "Centre"])
+        self.assertTrue(self.page.locator("#opening-board-editor").is_hidden())
+        self.page.locator("#opening-note-editor > summary").click()
+        field = self.page.locator("#opening-move-note")
+        self.assertEqual(field.input_value(), markdown)
+        field.fill("**Updated** plan")
+        self.page.locator("#opening-board-next").click()
+        self.page.wait_for_function("document.querySelector('#opening-board-history').textContent === '1. d4 d5'")
+        self.assertEqual(field.input_value(), "")
+        self.assertEqual(preview.inner_text(), "")
+        field.fill("Black **claims space**")
+        self.page.get_by_text("Note saved.", exact=True).wait_for()
+        self.assertEqual(preview.locator("strong").inner_text(), "claims space")
+        self.page.locator("#opening-board-back").click()
+        preview.locator("strong").get_by_text("Updated", exact=True).wait_for()
+        self.assertEqual(field.input_value(), "**Updated** plan")
+        line = self.saved_data()["openings"][0]["lines"][0]
+        self.assertEqual(line["moveNotes"], ["**Updated** plan", "Black **claims space**"])
+        self.assertEqual(line["review"], review)
+        self.page.reload()
+        self.page.locator("#openings-workspace-button").click()
+        self.opening_action("study")
+        self.page.locator("#opening-board-next").click()
+        preview.locator("strong").get_by_text("Updated", exact=True).wait_for()
+        self.opening_action("practice")
+        self.page.locator("#opening-board-status").get_by_text("Your move.", exact=True).wait_for()
+        self.assertTrue(self.page.locator("#opening-note-editor").is_hidden())
+        self.assertEqual(preview.inner_text(), "")
+
+    def test_opening_study_note_save_failure_retains_text_and_blocks_navigation(self):
+        self.data["openings"] = [{"id": "colle", "name": "Colle", "color": "white", "lines": [{
+            "id": "main", "name": "Main", "text": "d4", "notes": "",
+            "moves": [{"uci": "d2d4", "san": "d4", "marked": False}],
+        }]}]
+        write_json(Handler.data_path, self.data)
+        self.page.reload()
+        self.page.locator("#openings-workspace-button").click()
+        self.opening_action("study")
+        self.page.locator("#opening-board-next").click()
+        self.page.locator("#opening-note-editor > summary").click()
+        field = self.page.locator("#opening-move-note")
+        self.page.route("**/api/data", lambda route: route.fulfill(status=500, json={"error": "Storage unavailable"}))
+        field.fill("Keep **this idea**")
+        self.page.get_by_text("Could not save note: Storage unavailable", exact=True).wait_for()
+        self.page.locator("#opening-board-back").click()
+        self.page.get_by_text("Could not save note: Storage unavailable", exact=True).wait_for()
+        self.assertEqual(field.input_value(), "Keep **this idea**")
+        self.assertEqual(self.page.locator("#opening-board-history").inner_text(), "1. d4")
+        self.assertEqual(self.saved_data()["openings"][0]["lines"][0]["notes"], "")
+        self.page.unroute("**/api/data")
+        self.page.locator("#opening-note-retry").click()
+        self.page.get_by_text("Note saved.", exact=True).wait_for()
+        self.page.locator("#opening-board-note strong").get_by_text("this idea", exact=True).wait_for()
+        self.assertEqual(self.saved_data()["openings"][0]["lines"][0]["moveNotes"], ["Keep **this idea**"])
+
     def test_opening_history_numbers_complete_and_partial_moves(self):
         board = chess.Board()
         moves = []
